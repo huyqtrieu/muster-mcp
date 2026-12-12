@@ -1,0 +1,90 @@
+[
+  {
+    "brief_cap": 5000,
+    "default_task": "exercise",
+    "done": ["Check the example.", "List the changed files."],
+    "id": "fixture-author",
+    "instructions": "Keep edits in the example.",
+    "kind": "agent",
+    "kits": ["starter"],
+    "native": {
+      "description": "Writes sample standards.",
+      "disallowedTools": ["Bash", "NotebookEdit"],
+      "model": "inherit",
+      "omit_claude_md": true,
+      "tools": ["Read", "Write"]
+    },
+    "rules": ["sample/**"],
+    "skip": false
+  },
+  {
+    "absent": ["sample/other"],
+    "expect": ["sample/cafe"],
+    "id": "sample-edit",
+    "kind": "fixture",
+    "path": "example/input.txt",
+    "project": "sample-project",
+    "role": "fixture-author",
+    "stacks": ["sample-stack"],
+    "task": "Exercise a sample."
+  },
+  {
+    "description": "Two synthetic snippets.",
+    "files": [
+      { "path": "snippet.txt", "sha256": "c73806bd70fa0b00e6ffd6db9a04d640a2c61d91c1332eefe384ffec3b072b01" },
+      { "path": "nested/example.txt", "sha256": "f277076b9a04e90c4e5c4d8c08090e0b4f4621943c3278d3bbdbf2796c1e27d7" }
+    ],
+    "id": "starter",
+    "kind": "kit",
+    "name": "Example starter",
+    "summary": "Sample files",
+    "when": { "stacks": ["sample-stack"] }
+  },
+  {
+    "config": {
+      "do_not_touch": ["generated/**"],
+      "folders": { "docs": "Synthetic notes", "examples": "Example inputs" },
+      "lint": "check-example-style",
+      "run": "show-example",
+      "test": "run-example-tests"
+    },
+    "id": "sample-project",
+    "kind": "project",
+    "log_paths": false,
+    "match": { "remotes": ["sample.invalid:demo/project"], "roots": ["demo"] },
+    "mode": "inject",
+    "stack_overrides": { "examples": ["sample-stack"] },
+    "ungated": ["notes/**"]
+  },
+  {
+    "body": "Café guidance.\nUse a sample.\n",
+    "id": "sample/cafe",
+    "keywords": ["café", "sample"],
+    "kind": "rule",
+    "level": "should",
+    "slot": "example-slot",
+    "summary": "Café summary",
+    "tasks": ["exercise"],
+    "when": { "paths": ["example/**", "example/z/**"], "projects": ["sample-project"], "stacks": ["sample-stack"] }
+  },
+  {
+    "brief_chars": 6000,
+    "compact_chars": 8000,
+    "id": "settings",
+    "inject_on_read": true,
+    "kind": "settings",
+    "pull_chars": 8000,
+    "read_chars": 4000,
+    "tasks": { "exercise": ["exercise", "try"] }
+  },
+  {
+    "detect": [
+      { "contains": ["alpha", "beta"], "file": "example.txt" },
+      { "dep": "sample-tool", "file": "package.json", "major": 2 }
+    ],
+    "facts": "Use the sample tooling.",
+    "id": "sample-stack",
+    "kind": "stack",
+    "kits": ["starter"]
+  }
+]

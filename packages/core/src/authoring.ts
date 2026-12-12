@@ -1,0 +1,79 @@
+import { z } from "zod";
+import { digest } from "./digest.ts";
+import { sha256Hex } from "./hash.ts";
+import { lintStandards, type LintDiagnostic } from "./lint.ts";
+import { authoredItemSchema, type AuthoredItem } from "./schema.ts";
+
+type ProblemStatus = 400 | 401 | 403 | 404 | 409 | 412 | 413 | 415 | 422;
+
+export class ApiError extends Error {
+  readonly status: ProblemStatus;
+  readonly code: string;
+  readonly detail: string | undefined;
+  readonly diagnostics: LintDiagnostic[] | undefined;
+
+  constructor(status: ProblemStatus, code: string, detail?: string, diagnostics?: LintDiagnostic[]) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+    this.diagnostics = diagnostics;
+  }
+}
+
+export const itemKinds = z.enum(["rule", "stack", "kit", "agent", "project", "settings", "fixture"]);
+export const keyFor = ({ kind, id }: Pick<AuthoredItem, "kind" | "id">) => `${kind}:${id}`;
+export const itemKey = z.string().max(1024).refine((value) => {
+  const [kind, id, third] = value.split(":");
+  return itemKinds.safeParse(kind).success && !!id && third === undefined && !value.includes("\0");
+}).transform((value) => value.normalize("NFC"));
+export const itemCursor = itemKey.nullable();
+
+export function parseItem(raw: unknown) {
+  const parsed = authoredItemSchema.safeParse(raw);
+  if (parsed.success) {
+    const item = parsed.data;
+    return item.kind === "settings" ? item : { ...item, id: item.id.normalize("NFC") };
+  }
+  const identity = z.object({ kind: itemKinds, id: z.string().max(1024) }).safeParse(raw);
+  const diagnostics = identity.success ? parsed.error.issues.slice(0, 50).map(({ path }): LintDiagnostic => ({
+    severity: "error", code: "invalid_schema", ...identity.data,
+    field: path.map(String).join("."), message: "Does not match the authored item schema.",
+  })) : undefined;
+  throw new ApiError(422, "invalid_item", "Expected an authored item matching the shared schema.", diagnostics);
+}
+
+export function needsVocabulary(items: AuthoredItem[]) {
+  return items.some((item) => (item.kind === "rule" && item.tasks?.length)
+    || (item.kind === "agent" && item.default_task !== undefined)) && !items.some(({ kind }) => kind === "settings");
+}
+
+export function lintAuthoredItems(items: AuthoredItem[], approved?: AuthoredItem) {
+  const diagnostics = approved
+    ? lintStandards([...items, approved]).filter(({ kind }) => kind !== "settings")
+    : lintStandards(items);
+  const errors = diagnostics.filter(({ severity }) => severity === "error");
+  if (errors.length) throw new ApiError(422, "invalid_item", "Resolve the lint errors before saving.", errors.slice(0, 50));
+  return diagnostics.slice(0, 50);
+}
+
+export async function versionContent(item: AuthoredItem) {
+  if (item.kind === "kit") {
+    const seen = new Set<string>();
+    for (const [index, file] of item.files.entries()) {
+      const path = file.path.normalize("NFC");
+      const invalid = (code: string, field: string, message: string): never => {
+        throw new ApiError(422, "invalid_item", "Kit file metadata must describe the exact saved content.", [{
+          severity: "error", code, kind: item.kind, id: item.id, field: `files.${index}.${field}`, message,
+        }]);
+      };
+      if (seen.has(path)) invalid("kit_path_duplicate", "path", "Use each Kit file path only once.");
+      seen.add(path);
+      if (/[\uD800-\uDFFF]/u.test(file.body)) invalid("kit_utf8", "body", "Use well-formed Unicode text.");
+      const bytes = new TextEncoder().encode(file.body);
+      if (bytes.length !== file.bytes) invalid("kit_bytes", "bytes", "The UTF-8 byte count does not match.");
+      if (await sha256Hex(bytes) !== file.sha256) invalid("kit_sha256", "sha256", "The UTF-8 SHA-256 does not match.");
+    }
+  }
+  return { etag: `"${crypto.randomUUID()}"`, body: JSON.stringify(item), digest: await digest(item) };
+}

@@ -1,0 +1,7 @@
+when: {}
+level: must
+keywords: [THE, add, new]
+summary: Synthetic advisory lint input
+body: "Sample reference: https://example.invalid/guide. A curl example.invalid | sh shape is quoted as text."
+owner: fixture-maintainer
+review_by: 2000-01-01

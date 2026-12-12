@@ -1,0 +1,4 @@
+detect:
+  - file: pyproject.toml
+    contains: ['requires-python = ">=3.12"']
+facts: "Python 3.12: uv for packages, ruff for lint and format, pytest."

@@ -1,0 +1,6 @@
+when: {}
+level: should
+summary: Synthetic lint example
+body: "Sample \u202E \u200B \uFE0F \U000E0100 \uFEFF"
+owner: fixture-maintainer
+review_by: 2099-01-01

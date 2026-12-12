@@ -1,0 +1,19 @@
+{
+  "name": "@std/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "CLOUDFLARE_SEND_METRICS=false WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler dev --local --ip 127.0.0.1 --var LOCAL_DEMO_AUTH:enabled",
+    "db:migrate": "CLOUDFLARE_SEND_METRICS=false WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler d1 migrations apply DB --local",
+    "typecheck": "CLOUDFLARE_SEND_METRICS=false WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler types --strict-vars=false && tsc -p tsconfig.json",
+    "test": "CLOUDFLARE_SEND_METRICS=false node --test"
+  },
+  "dependencies": {
+    "@std/core": "workspace:*",
+    "hono": "4.13.24",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.1"
+  }
+}

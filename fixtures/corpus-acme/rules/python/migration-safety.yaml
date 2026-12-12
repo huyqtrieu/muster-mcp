@@ -1,0 +1,7 @@
+when: { stacks: [python] }
+level: should
+tasks: [migration]
+summary: Keep Alembic migrations reversible.
+body: Check both upgrade and downgrade with a representative schema.
+owner: fixture-maintainer
+review_by: "2099-01-01"

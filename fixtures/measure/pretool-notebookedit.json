@@ -1,0 +1,8 @@
+{
+  "hook_event_name": "PreToolUse",
+  "tool_name": "NotebookEdit",
+  "tool_input": {
+    "notebook_path": "notebooks/demo.ipynb",
+    "new_source": "SYNTHETIC_NOTEBOOK_SOURCE_CANARY"
+  }
+}

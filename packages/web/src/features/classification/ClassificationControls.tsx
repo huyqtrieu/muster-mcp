@@ -1,0 +1,52 @@
+import { useId } from "react";
+import { classificationFacets, classificationSelectionLimit, type Classification, type ClassificationLabel } from "@std/core/classification";
+import { useResource } from "../../shared/hooks/use-resource.ts";
+import { visibleText } from "../../shared/text.ts";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { Badge, ChoiceMultiSelect } from "../../shared/ui/primitives.tsx";
+import { facetNames, labelsPath } from "./classification.ts";
+import { ClassificationLabelText, StackIcon } from "./StackIcon.tsx";
+
+export const classificationCount = (value?: Classification) =>
+  classificationFacets.reduce((total, facet) => total + (value?.[facet]?.length ?? 0), 0);
+
+export const ClassificationChips = ({ value, limit = 3 }: { value?: Classification; limit?: number }) => {
+  const selections = classificationFacets.flatMap((facet) => (value?.[facet] ?? []).map((label) => ({ facet, label })));
+  if (!selections.length) return null;
+  return <span className="classification-chips">
+    {selections.slice(0, limit).map(({ facet, label }) => <Badge key={`${facet}:${label}`} variant="outline"
+      title={`${facetNames[facet]}: ${visibleText(label)}`}><ClassificationLabelText facet={facet} value={label} /></Badge>)}
+    {selections.length > limit && <Badge>+{selections.length - limit}</Badge>}
+  </span>;
+};
+
+export const ClassificationControls = ({ value, onChange, disabled }: {
+  value?: Classification; onChange: (value: Classification) => void; disabled?: boolean;
+}) => {
+  const { state, reload } = useResource<{ labels: ClassificationLabel[] }>(labelsPath);
+  const id = useId();
+  if ("loading" in state) return <p className="muted text-sm" role="status">Loading labels...</p>;
+  if ("error" in state) return <Failure error={state.error} retry={reload} />;
+  if (!state.data.labels.length && !classificationCount(value)) {
+    return <p className="muted text-sm">No labels yet. An admin can add them in Classification.</p>;
+  }
+  return <div className="classification-controls">
+    {classificationFacets.map((facet) => {
+      const current = value?.[facet] ?? [];
+      const choices = [...new Set([...state.data.labels.filter((entry) => entry.facet === facet).map((entry) => entry.value), ...current])].sort();
+      const limitReached = current.length >= classificationSelectionLimit;
+      const fieldId = `${id}-${facet}`;
+      return <div className="field" key={facet}>
+        <label htmlFor={fieldId}>{facetNames[facet]}</label>
+        <ChoiceMultiSelect id={fieldId} label={facetNames[facet]} value={current} disabled={disabled || !choices.length}
+          placeholder={choices.length ? "Select labels" : "No labels"}
+          options={choices.map((choice) => ({
+            value: choice, label: visibleText(choice), disabled: limitReached && !current.includes(choice),
+            icon: facet === "stacks" ? <StackIcon value={choice} /> : undefined,
+          }))}
+          onValueChange={(selected) => onChange({ ...value, [facet]: [...selected].sort() })} />
+        {limitReached && <small className="muted">Up to {classificationSelectionLimit} labels per group.</small>}
+      </div>;
+    })}
+  </div>;
+};

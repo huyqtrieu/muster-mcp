@@ -1,0 +1,26 @@
+name: muster-mcp-ui-preview
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.preview
+    environment:
+      CI: "1"
+      CLOUDFLARE_SEND_METRICS: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+      STD_DOCKER_PREVIEW: "1"
+    ports:
+      - "127.0.0.1:8788:8787"
+    volumes:
+      - preview-data:/preview-state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/me').then(async response => { if (response.status !== 401 || !(await response.json()).devSignIn) throw new Error('Demo sign-in is not ready'); }).catch(error => { console.error(error.message); process.exitCode = 1; });"]
+      interval: 3s
+      timeout: 2s
+      start_period: 15s
+      retries: 15
+
+volumes:
+  preview-data:

@@ -1,0 +1,9 @@
+when: { paths: ["app/api/**"] }
+level: must
+keywords: [paging, cursor pagination]
+summary: Page list endpoints by opaque cursor.
+body: >-
+  List endpoints page by an opaque cursor, never by offset. Accept `cursor` and `limit` (default 50, max 200).
+  Return `{items, next_cursor}`; next_cursor is null on the last page. Encode the cursor with app/api/cursor.py.
+owner: fixture-maintainer
+review_by: "2099-01-01"

@@ -1,0 +1,13 @@
+instructions: >-
+  You implement one change at a time in the files named in your task. Read the code you change and its tests first.
+  Keep public signatures stable unless the task says otherwise. Report what you changed and what you did not do.
+done:
+  - the project test command passes
+  - the lint command reports no errors
+  - every new public function has a test
+  - the summary lists changed files and open questions
+default_task: feature
+rules: []
+kits: [pagination]
+brief_cap: 6000
+skip: false

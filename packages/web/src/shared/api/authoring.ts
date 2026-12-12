@@ -1,0 +1,111 @@
+import type { AuthoredItem, Classification, LintDiagnostic } from "@std/core";
+
+export type TeamRole = "member" | "maintainer" | "admin";
+export type Identity = { email: string; role: TeamRole };
+export type Kind = AuthoredItem["kind"];
+
+export const canAuthor = (identity: Identity): boolean => {
+  return identity.role === "member" || identity.role === "maintainer" || identity.role === "admin";
+};
+
+export const isActor = (identity: Identity, email: string): boolean => {
+  return identity.email.trim().toLowerCase() === email.trim().toLowerCase();
+};
+
+export const kindNames = {
+  rule: "Rule",
+  agent: "Agent Profile",
+  stack: "Stack",
+  kit: "Kit",
+  project: "Project",
+  settings: "Settings",
+  fixture: "Fixture",
+} satisfies Record<Kind, string>;
+
+export const kindOptions = (Object.keys(kindNames) as Kind[]).map((value) => ({ value, label: kindNames[value] }));
+
+export interface ItemSummary {
+  key: string;
+  kind: Kind;
+  id: string;
+  draftVersion: number | null;
+  approvedVersion: number | null;
+  etag: string | null;
+  classification?: Classification;
+}
+
+export type ItemPage = { items: ItemSummary[]; next: string | null };
+
+export type VersionInfo = { version: number; digest: string; author: string; createdAt: string };
+export type ItemVersion = VersionInfo & { item: AuthoredItem };
+export type Draft = ItemVersion & { etag: string };
+export type SavedDraft = { key: string; draft: Draft; warnings: LintDiagnostic[] };
+export type ItemDetail = {
+  key: string;
+  kind: Kind;
+  id: string;
+  draft: Draft | null;
+  approved: ItemVersion | null;
+  versions: VersionInfo[];
+};
+
+export const itemPath = (key: string) => {
+  return `/items/${encodeURIComponent(key)}`;
+};
+
+export type ChangeStatus = "open" | "approved" | "rejected";
+export type ChangeSummary = {
+  id: string;
+  title: string;
+  status: ChangeStatus;
+  author: string;
+  reviewer: string | null;
+  note: string | null;
+  createdAt: string;
+};
+export type ChangeItem = { key: string; version: number; before: AuthoredItem | null; after: AuthoredItem };
+export type ChangeDetail = ChangeSummary & { items: ChangeItem[] };
+
+export const changePath = (id: string) => {
+  return `/changes/${encodeURIComponent(id)}`;
+};
+
+type Problem = {
+  error?: string;
+  detail?: string;
+  devSignIn?: boolean;
+  diagnostics?: unknown;
+};
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly problem: Problem) {
+    super(problem.detail || problem.error || `HTTP ${status}`);
+  }
+}
+
+export const request = async <T>(path: string, {
+  method = "GET", signal, body, ifMatch,
+}: {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  signal?: AbortSignal;
+  body?: unknown;
+  ifMatch?: string;
+} = {}): Promise<T> => {
+  const headers = new Headers({ Accept: "application/json" });
+  if (method !== "GET") headers.set("Content-Type", "application/json");
+  if (ifMatch !== undefined) headers.set("If-Match", ifMatch);
+  const response = await fetch(`/api${path}`, {
+    method, headers, signal, mode: "same-origin", credentials: "same-origin", cache: "no-store",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 204) return undefined as T;
+  const json: unknown = await response.json().catch(() => undefined);
+  if (typeof json !== "object" || json === null || Array.isArray(json)) {
+    throw new ApiError(response.status, {
+      detail: response.ok ? "The authoring API did not return JSON. Open the console from the server that hosts /api."
+        : "The server did not return error details.",
+    });
+  }
+  if (!response.ok) throw new ApiError(response.status, json as Problem);
+  return json as T;
+};

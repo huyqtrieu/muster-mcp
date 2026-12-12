@@ -1,0 +1,43 @@
+name: muster-mcp-nest-preview
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.nest
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://muster_demo@db:5432/muster_demo
+      LOCAL_DEMO_AUTH: enabled
+      LOCAL_MCP: enabled
+      HOST: 0.0.0.0
+      PORT: "8789"
+      WEB_DIRECTORY: /app/packages/web/dist
+      STD_DOCKER_PREVIEW: nest
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8789:8789"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8789/healthz').then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; });"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+  db:
+    image: postgres:17
+    environment:
+      # Demo only; the database port is not published to the host.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_USER: muster_demo
+      POSTGRES_DB: muster_demo
+    volumes:
+      - nest-preview-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "muster_demo", "-d", "muster_demo"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  nest-preview-data:

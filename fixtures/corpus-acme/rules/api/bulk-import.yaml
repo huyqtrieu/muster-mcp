@@ -1,0 +1,7 @@
+when: { paths: ["app/api/**"] }
+level: should
+keywords: [import, bulk]
+summary: Validate every bulk import row.
+body: Collect and return validation errors before committing a bulk import.
+owner: fixture-maintainer
+review_by: "2099-01-01"

@@ -1,0 +1,8 @@
+- id: sample-edit
+  project: sample-project
+  role: fixture-author
+  path: example/input.txt
+  stacks: [sample-stack]
+  task: Exercise a sample.
+  expect: [sample/cafe]
+  absent: [sample/other]

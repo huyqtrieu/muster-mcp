@@ -1,0 +1,31 @@
+[standards brief] role coder | project acme-api | snapshot v1 | task feature,test | paths app/api/orders.py
+Use this brief as your working standard. Call pull for anything it lists as available.
+
+ROLE coder
+You implement one change at a time in the files named in your task. Read the code you change and its tests first. Keep public signatures stable unless the task says otherwise. Report what you changed and what you did not do.
+Done when:
+- the project test command passes
+- the lint command reports no errors
+- every new public function has a test
+- the summary lists changed files and open questions
+
+STACK fastapi: FastAPI 0.115 uses Pydantic v2 models.
+STACK python: Python 3.12: uv for packages, ruff for lint and format, pytest.
+
+PROJECT acme-api
+- test: uv run pytest -q
+- lint: uv run ruff check . && uv run ruff format --check .
+- folders: app/api = HTTP handlers only; app/db = SQLAlchemy models; app/domain = business logic; migrations = Alembic
+- do not touch: .env*, app/legacy/**, migrations/versions/**
+
+RULES (4 of 6 rules in scope; musts first)
+[must api/cursor-pagination@0de842578cc7] List endpoints page by an opaque cursor, never by offset. Accept `cursor` and `limit` (default 50, max 200). Return `{items, next_cursor}`; next_cursor is null on the last page. Encode the cursor with app/api/cursor.py.
+[must python/tooling@d7c203683655] Manage dependencies with uv only. Never call pip. Add a package with `uv add <name>`; never edit uv.lock by hand.
+[must acme-api/http-errors@7d0134f69b12] Handlers raise ApiError(code, message) from app/api/errors.py. Never return a bare dict with an error field. Codes are snake_case and listed in errors.py.
+[should python/pytest-style@8570d09cd89b] One test module per handler module; use the `client` fixture. (pull id rule:python/pytest-style for the full text)
+
+KITS (pull id to get one)
+- kit:fastapi-endpoint: router, schema and test skeleton for a new endpoint
+- kit:pagination: cursor encode and decode helper with tests
+
+MORE: pull {role:"coder", path} for another file, {id} for a kit or rule, {role:"coder", task} for another task.

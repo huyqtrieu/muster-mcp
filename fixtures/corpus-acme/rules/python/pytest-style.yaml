@@ -1,0 +1,9 @@
+when: { stacks: [python] }
+level: should
+tasks: [feature, bugfix, test]
+summary: "One test module per handler module; use the `client` fixture."
+body: >-
+  Put tests for each handler module in its own test module. Use the `client` fixture and cover both successful
+  and unsuccessful responses.
+owner: fixture-maintainer
+review_by: "2099-01-01"

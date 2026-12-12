@@ -1,0 +1,15 @@
+match:
+  remotes: []
+  roots: ["**/corpus-acme-repo"]
+mode: inject
+config:
+  test: uv run pytest -q
+  lint: uv run ruff check . && uv run ruff format --check .
+  folders:
+    app/api: HTTP handlers only
+    app/domain: business logic
+    app/db: SQLAlchemy models
+    migrations: Alembic
+  do_not_touch: ["migrations/versions/**", ".env*", "app/legacy/**"]
+ungated: []
+stack_overrides: {}

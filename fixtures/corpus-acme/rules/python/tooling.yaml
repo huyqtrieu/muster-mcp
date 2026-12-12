@@ -1,0 +1,7 @@
+when: { stacks: [python] }
+level: must
+summary: Manage Python dependencies with uv.
+body: >-
+  Manage dependencies with uv only. Never call pip. Add a package with `uv add <name>`; never edit uv.lock by hand.
+owner: fixture-maintainer
+review_by: "2099-01-01"

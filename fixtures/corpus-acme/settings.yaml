@@ -1,0 +1,12 @@
+brief_chars: 6000
+read_chars: 4000
+pull_chars: 8000
+compact_chars: 8000
+inject_on_read: true
+tasks:
+  feature: [implement, add, build, create, new]
+  bugfix: [fix, bug, broken, regression, error]
+  refactor: [refactor, rename, extract, cleanup]
+  test: [test, tests, coverage]
+  migration: [migration, alembic, schema]
+  review: [review, audit]

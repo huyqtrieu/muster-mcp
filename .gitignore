@@ -1,0 +1,12 @@
+/.worktrees/
+/.local-archive/
+/.scratch/
+node_modules/
+.DS_Store
+/.wrangler/
+/packages/worker/.wrangler/
+/packages/worker/.dev.vars*
+/packages/worker/.env*
+/packages/web/dist/
+/packages/server/dist/
+/spike/

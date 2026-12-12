@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "std-admin-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "dev": { "ip": "127.0.0.1", "port": 8787 },
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "vars": { "LOCAL_DEMO_AUTH": "disabled" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "std-authoring-local",
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ]
+}

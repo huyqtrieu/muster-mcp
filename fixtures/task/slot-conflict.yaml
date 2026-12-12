@@ -1,0 +1,8 @@
+- id: task-slot-conflict
+  project: sample-project
+  role: fixture-author
+  path: src/example.ts
+  stacks: [sample-stack]
+  task: Try an example.
+  expect: [weak-check, lower-style]
+  absent: [required-check]

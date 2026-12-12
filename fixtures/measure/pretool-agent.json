@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Agent",
+  "agent_id": "synthetic-agent-01",
+  "transcript_path": "SYNTHETIC_TRANSCRIPT_REFERENCE_NOT_READ",
+  "tool_input": {
+    "subagent_type": "fixture-reviewer",
+    "prompt": "SYNTHETIC_PROMPT_CANARY 🧪"
+  }
+}

@@ -1,0 +1,130 @@
+import { randomUUID } from "node:crypto";
+import { Injectable } from "@nestjs/common";
+import type { AuthoredItem } from "@std/core";
+import { ApiError, itemKey } from "@std/core/authoring";
+import { DataSource, type EntityManager } from "typeorm";
+import { z } from "zod";
+import type { Actor } from "../auth/actor.ts";
+import { AuthService } from "../auth/auth.service.ts";
+import { Versions } from "../catalog/item-version.entity.ts";
+import { Items } from "../catalog/item.entity.ts";
+import { Audits } from "../database/audit.entity.ts";
+import { ChangeItems, type ChangeItem } from "./change-item.entity.ts";
+import { Changes, type Change } from "./change.entity.ts";
+
+const submitBody = z.strictObject({
+  title: z.string().trim().min(1).max(200).refine((value) => !value.includes("\0")),
+  items: z.array(z.strictObject({ key: itemKey, etag: z.string().min(1).max(128) })).min(1).max(50),
+});
+const reviewBody = z.strictObject({
+  decision: z.enum(["approve", "reject"]),
+  note: z.string().max(2000).refine((value) => !value.includes("\0")).optional(),
+});
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+
+const summary = ({ id, title, status, author, reviewer, note, createdAt }: Change) =>
+  ({ id, title, status, author, reviewer, note, createdAt: createdAt.toISOString() });
+const staleDraft = () => new ApiError(412, "draft_conflict", "Reload the selected drafts.");
+
+const lockItems = async (tx: EntityManager, keys: string[]) => {
+  const rows = await tx.getRepository(Items).createQueryBuilder("i")
+    .where("i.key IN (:...keys)", { keys }).orderBy("i.key").setLock("pessimistic_write").getMany();
+  return new Map(rows.map((item) => [item.key, item]));
+};
+
+const detail = async (db: EntityManager, change: Change) => {
+  const items = await db.getRepository(ChangeItems).createQueryBuilder("ci")
+    .innerJoin(Versions.options.name, "av", "av.itemKey = ci.itemKey AND av.version = ci.toVersion")
+    .leftJoin(Versions.options.name, "bv", "bv.itemKey = ci.itemKey AND bv.version = ci.beforeVersion")
+    .select("ci.itemKey", "key").addSelect("ci.toVersion", "version")
+    .addSelect("bv.body", "before").addSelect("av.body", "after")
+    .where("ci.changeId = :id", { id: change.id }).orderBy("ci.position")
+    .getRawMany<{ key: string; version: number; before: string | null; after: string }>();
+  return {
+    ...summary(change),
+    items: items.map(({ key, version, before, after }) => ({
+      key, version, before: before === null ? null : JSON.parse(before) as AuthoredItem, after: JSON.parse(after) as AuthoredItem,
+    })),
+  };
+};
+
+@Injectable()
+export class ChangesService {
+  constructor(private readonly db: DataSource, private readonly auth: AuthService) {}
+
+  async list() {
+    const changes = await this.db.manager.find(Changes, { order: { createdAt: "DESC", id: "DESC" } });
+    return { changes: changes.map(summary) };
+  }
+
+  async get(id: string) {
+    const change = uuid.test(id) ? await this.db.manager.findOneBy(Changes, { id }) : null;
+    if (!change) throw new ApiError(404, "not_found");
+    return detail(this.db.manager, change);
+  }
+
+  async submit(actor: Actor, raw: unknown) {
+    const parsed = submitBody.safeParse(raw);
+    if (!parsed.success) throw new ApiError(422, "invalid_change", "Provide a title and up to 50 draft selections.");
+    const { items, title } = parsed.data;
+    const keys = items.map(({ key }) => key);
+    if (new Set(keys).size !== keys.length) throw new ApiError(422, "duplicate_item", "Select each item only once.");
+    if (keys.some((key) => key.includes("\0"))) throw staleDraft();
+    return this.auth.mutate(actor, async (tx) => {
+      const current = await lockItems(tx, keys);
+      const change: Change = {
+        id: randomUUID(), title, status: "open", author: actor.email, reviewer: null,
+        note: null, createdAt: new Date(), reviewedAt: null,
+      };
+      const selected: ChangeItem[] = [];
+      let foreign = false;
+      let approved = false;
+      for (const [position, { key, etag }] of items.entries()) {
+        const item = current.get(key);
+        if (item?.draftVersion == null) throw staleDraft();
+        const draft = await tx.findOneBy(Versions, { itemKey: key, version: item.draftVersion });
+        if (draft?.etag !== etag) throw staleDraft();
+        foreign ||= draft.author !== actor.email;
+        approved ||= item.draftVersion === item.approvedVersion;
+        selected.push({
+          changeId: change.id, itemKey: key, position, beforeVersion: item.approvedVersion, toVersion: item.draftVersion,
+        });
+      }
+      if (foreign) throw new ApiError(403, "forbidden", "Only the author of a draft can submit it.");
+      if (approved) throw new ApiError(409, "already_approved", "Select a draft that is not already approved.");
+      await tx.insert(Changes, change);
+      await tx.insert(ChangeItems, selected);
+      return detail(tx, change);
+    });
+  }
+
+  async review(actor: Actor, id: string, raw: unknown) {
+    if (actor.role === "member") throw new ApiError(403, "forbidden");
+    const parsed = reviewBody.safeParse(raw);
+    if (!parsed.success) throw new ApiError(422, "invalid_review", "Provide a decision and optional note.");
+    if (!uuid.test(id)) throw new ApiError(404, "not_found");
+    const { decision, note } = parsed.data;
+    return this.auth.mutate(actor, async (tx) => {
+      const change = await tx.findOne(Changes, { where: { id }, lock: { mode: "pessimistic_write" } });
+      if (!change) throw new ApiError(404, "not_found");
+      if (change.author === actor.email) throw new ApiError(403, "forbidden", "The author cannot review their own Change.");
+      if (change.status !== "open") throw new ApiError(409, "change_closed", "This Change has already been reviewed.");
+
+      if (decision === "approve") {
+        const items = await tx.findBy(ChangeItems, { changeId: id });
+        const locked = await lockItems(tx, items.map(({ itemKey }) => itemKey));
+        if (items.some(({ itemKey, beforeVersion }) => locked.get(itemKey)?.approvedVersion !== beforeVersion)) {
+          throw new ApiError(409, "stale_basis", "An approved item changed. Submit a new Change from the current basis.");
+        }
+        for (const { itemKey, toVersion } of items) {
+          await tx.update(Items, { key: itemKey }, { approvedVersion: toVersion });
+        }
+      }
+      const status = decision === "approve" ? "approved" : "rejected";
+      const update = { status, reviewer: actor.email, note: note ?? null, reviewedAt: new Date() } as const;
+      await tx.update(Changes, { id }, update);
+      await tx.insert(Audits, { ts: update.reviewedAt, actor: actor.email, action: "change_reviewed", object: id, detail: { status } });
+      return detail(tx, { ...change, ...update });
+    });
+  }
+}

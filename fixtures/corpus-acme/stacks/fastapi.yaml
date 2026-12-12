@@ -1,0 +1,5 @@
+detect:
+  - file: pyproject.toml
+    contains: ["fastapi==0.115.0"]
+facts: "FastAPI 0.115 uses Pydantic v2 models."
+kits: [fastapi-endpoint]

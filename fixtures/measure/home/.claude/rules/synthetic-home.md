@@ -1,0 +1,12 @@
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.
+Fixture-only rule text. Synthetic example number.

@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "agent_id": "synthetic-agent-01",
+  "tool_input": {
+    "file_path": "src/demo.ts",
+    "old_string": "SYNTHETIC_OLD_SOURCE",
+    "new_string": "SYNTHETIC_NEW_SOURCE"
+  },
+  "tool_response": {
+    "content": "SYNTHETIC_OUTPUT_CANARY 🧪"
+  }
+}

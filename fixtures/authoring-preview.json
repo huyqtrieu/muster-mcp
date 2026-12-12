@@ -1,0 +1,29 @@
+{
+  "items": [
+    { "kind": "rule", "id": "demo/api/cursor-pagination", "when": {}, "level": "must", "summary": "Use cursors for collection endpoints.", "body": "Return an opaque next cursor. Treat an empty page as a valid result.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/api/problem-details", "when": {}, "level": "should", "summary": "Keep API error responses consistent.", "body": "Use the shared problem-details format and preserve meaningful HTTP status codes.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/api/input-validation", "when": {}, "level": "must", "summary": "Validate input at the request boundary.", "body": "Parse request data before applying business rules. Return field-level feedback when validation fails.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/code/strict-types", "when": {}, "level": "should", "summary": "Represent valid states explicitly.", "body": "Use discriminated unions for distinct outcomes instead of nullable combinations.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/code/portable-config", "when": {}, "level": "should", "summary": "Keep machine-specific paths out of shared settings.", "body": "Use project-relative selectors and make local overrides explicit.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/docs/configuration-guide", "when": {}, "level": "should", "summary": "Document defaults with examples.", "body": "Put an example next to the setting and note behavior when a value is omitted.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/docs/decision-records", "when": {}, "level": "should", "summary": "Record important technical trade-offs.", "body": "State the decision and the constraints that made it preferable.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/review/visible-diffs", "when": {}, "level": "should", "summary": "Review behavior changes before style changes.", "body": "Describe changes in behavior first, then call out maintenance trade-offs.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/testing/public-contracts", "when": {}, "level": "should", "summary": "Test the behavior callers rely on.", "body": "Use representative fixtures and exercise one public boundary per test.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/testing/boundary-cases", "when": {}, "level": "should", "summary": "Include empty and boundary values in tests.", "body": "Cover zero, one, and maximum values where they change behavior.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/testing/small-fixtures", "when": {}, "level": "should", "summary": "Keep sample inputs readable.", "body": "Use named fixtures so the business case is recognizable in failures.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "rule", "id": "demo/ui/loading-states", "when": {}, "level": "should", "summary": "Make loading and empty views distinct.", "body": "Keep controls stable while results load, and explain what can populate an empty view.", "owner": "member@example.test", "review_by": "2099-12-01" },
+    { "kind": "project", "id": "demo-api", "match": { "remotes": [], "roots": ["**/demo-api"] }, "mode": "inject", "config": { "test": "pnpm test:api", "lint": "pnpm lint:api" }, "ungated": [], "stack_overrides": {}, "log_paths": false },
+    { "kind": "project", "id": "demo-console", "match": { "remotes": [], "roots": ["**/demo-console"] }, "mode": "inject", "config": { "test": "pnpm test", "lint": "pnpm lint" }, "ungated": [], "stack_overrides": {}, "log_paths": false },
+    { "kind": "agent", "id": "demo-coder", "instructions": "Implement requested behavior with focused changes.", "done": ["Relevant tests pass.", "Summarize behavior changes."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false },
+    { "kind": "agent", "id": "demo-reviewer", "instructions": "Check public behavior and boundary cases before reviewing style.", "done": ["Review the diff.", "Point to the relevant rule."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false },
+    { "kind": "agent", "id": "demo-documenter", "instructions": "Write examples that use the project's current conventions.", "done": ["The example matches the actual configuration."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false }
+  ],
+  "actions": [
+    { "type": "change", "title": "Establish shared API conventions", "keys": ["rule:demo/api/cursor-pagination", "rule:demo/api/problem-details", "rule:demo/api/input-validation"], "status": "approved", "note": "The scope and boundary behavior are clear." },
+    { "type": "change", "title": "Publish project and role guidance", "keys": ["project:demo-api", "project:demo-console", "agent:demo-coder", "agent:demo-reviewer"], "status": "approved", "note": "Project commands and role descriptions are ready." },
+    { "type": "revise-rule", "key": "rule:demo/api/cursor-pagination", "body": "Return an opaque next cursor. Cover empty pages, clamped sizes, and the final page." },
+    { "type": "change", "title": "Clarify pagination edge cases", "keys": ["rule:demo/api/cursor-pagination"], "status": "open" },
+    { "type": "change", "title": "Document UI loading states", "keys": ["rule:demo/ui/loading-states"], "status": "open" },
+    { "type": "change", "title": "Add examples for review guidance", "keys": ["rule:demo/review/visible-diffs"], "status": "rejected", "note": "Add concrete review examples before resubmitting." }
+  ]
+}

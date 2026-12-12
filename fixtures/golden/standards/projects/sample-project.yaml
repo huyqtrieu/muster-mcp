@@ -1,0 +1,15 @@
+match:
+  remotes: ["sample.invalid:demo/project"]
+  roots: [demo]
+mode: inject
+config:
+  test: run-example-tests
+  lint: check-example-style
+  run: show-example
+  folders:
+    examples: Example inputs
+    docs: Synthetic notes
+  do_not_touch: ["generated/**"]
+ungated: ["notes/**"]
+stack_overrides:
+  examples: [sample-stack]

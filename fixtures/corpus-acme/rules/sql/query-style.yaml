@@ -1,0 +1,6 @@
+when: { paths: ["app/db/**"] }
+level: must
+summary: Bind SQL parameters.
+body: Use bound parameters rather than formatting user values into SQL.
+owner: fixture-maintainer
+review_by: "2099-01-01"

@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "InstructionsLoaded",
+  "agent_id": "synthetic-agent-01",
+  "file_path": ".claude/rules/synthetic-typescript.md",
+  "load_reason": "path_glob_match",
+  "trigger_file_path": "src/demo.ts",
+  "globs": ["src/**/*.ts"],
+  "content": "SYNTHETIC_RULE_BODY_CANARY"
+}

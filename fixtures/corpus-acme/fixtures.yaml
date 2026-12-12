@@ -1,0 +1,8 @@
+- id: coder-orders
+  project: acme-api
+  role: coder
+  path: app/api/orders.py
+  stacks: [python, fastapi]
+  task: implement cursor paging in app/api/orders.py, add tests
+  expect: [python/tooling, acme-api/http-errors, api/cursor-pagination, python/pytest-style]
+  absent: [sql/query-style, api/bulk-import, python/migration-safety]

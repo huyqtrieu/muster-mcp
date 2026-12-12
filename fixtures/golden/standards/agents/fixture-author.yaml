@@ -1,0 +1,17 @@
+kind: agent
+id: fixture-author
+instructions: Keep edits in the example.
+done:
+  - Check the example.
+  - List the changed files.
+default_task: exercise
+rules: ["sample/**"]
+kits: [starter]
+brief_cap: 5000
+skip: false
+native:
+  description: Writes sample standards.
+  model: inherit
+  tools: [Write, Read]
+  disallowedTools: [NotebookEdit, Bash]
+  omit_claude_md: true

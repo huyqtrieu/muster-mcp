@@ -1,0 +1,22 @@
+FROM node:22.23.3-bookworm-slim
+
+RUN corepack enable && install -d -o node -g node /app
+WORKDIR /app
+USER node
+
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY --chown=node:node packages/core/package.json packages/core/
+COPY --chown=node:node packages/server/package.json packages/server/
+COPY --chown=node:node packages/web/package.json packages/web/
+RUN pnpm install --frozen-lockfile
+
+COPY --chown=node:node packages/core/src/ packages/core/src/
+COPY --chown=node:node packages/server/tsconfig.json packages/server/
+COPY --chown=node:node packages/server/src/ packages/server/src/
+COPY --chown=node:node packages/web/index.html packages/web/vite.config.ts packages/web/tsconfig.json packages/web/
+COPY --chown=node:node packages/web/src/ packages/web/src/
+COPY --chown=node:node fixtures/authoring-preview.json fixtures/
+RUN pnpm build:server && pnpm build:app
+
+WORKDIR /app/packages/server
+CMD ["/bin/sh", "-ec", "node dist/migrate.js && exec node dist/main.js"]

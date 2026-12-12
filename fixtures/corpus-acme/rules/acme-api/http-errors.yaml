@@ -1,0 +1,8 @@
+when: { projects: [acme-api], stacks: [fastapi], paths: ["app/api/**"] }
+level: must
+summary: Raise ApiError from handlers.
+body: >-
+  Handlers raise ApiError(code, message) from app/api/errors.py. Never return a bare dict with an error field.
+  Codes are snake_case and listed in errors.py.
+owner: fixture-maintainer
+review_by: "2099-01-01"

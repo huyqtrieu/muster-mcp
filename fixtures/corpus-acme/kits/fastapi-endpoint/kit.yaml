@@ -1,0 +1,5 @@
+name: FastAPI endpoint sample
+description: A synthetic endpoint starter for the example corpus.
+summary: router, schema and test skeleton for a new endpoint
+when: { paths: ["app/api/**"], stacks: [fastapi] }
+files: []

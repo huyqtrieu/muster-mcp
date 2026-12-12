@@ -1,0 +1,14 @@
+when:
+  projects: [sample-project]
+  stacks: [sample-stack]
+  paths: ["example/z/**", "example/**", "example/**"]
+slot: example-slot
+level: should
+tasks: [exercise]
+keywords: [Sample, café]
+summary: Café summary
+body: |
+  Café guidance.
+  Use a sample.
+owner: fixture-maintainer
+review_by: 2099-01-01

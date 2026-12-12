@@ -1,0 +1,7 @@
+brief_chars: 6000
+read_chars: 4000
+pull_chars: 8000
+compact_chars: 8000
+inject_on_read: true
+tasks:
+  exercise: [Try, exercise, exercise]

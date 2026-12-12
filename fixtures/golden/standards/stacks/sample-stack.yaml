@@ -1,0 +1,8 @@
+detect:
+  - file: example.txt
+    contains: [alpha, beta]
+  - file: package.json
+    dep: sample-tool
+    major: 2
+facts: Use the sample tooling.
+kits: [starter]

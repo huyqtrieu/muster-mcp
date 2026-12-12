@@ -1,0 +1,26 @@
+{
+  "name": "muster-mcp",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=22.18.0",
+    "pnpm": "12.28.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "node --test",
+    "test:postgres": "STD_AUTHORING_BACKEND=postgres node --test packages/worker/test/authoring.test.mjs packages/server/test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "build:app": "pnpm --dir packages/web build",
+    "build:server": "pnpm --filter @std/server build",
+    "preview:nest": "docker compose --project-name muster-mcp-nest-preview --env-file /dev/null -f docker/compose.nest.yaml up --build --wait",
+    "preview:worker": "docker compose --project-name muster-mcp-ui-preview --env-file /dev/null -f docker/compose.preview.yaml up --build --wait",
+    "dev:app": "pnpm build:app && pnpm --dir packages/worker db:migrate && pnpm --dir packages/worker dev"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "esbuild": "0.27.2",
+    "typescript": "7.0.2"
+  }
+}

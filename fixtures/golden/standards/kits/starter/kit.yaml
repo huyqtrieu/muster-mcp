@@ -1,0 +1,7 @@
+name: Example starter
+description: Two synthetic snippets.
+summary: Sample files
+when: { stacks: [sample-stack] }
+files:
+  - path: snippet.txt
+  - path: nested/example.txt

@@ -1,0 +1,5 @@
+name: Pagination sample
+description: A synthetic pagination starter for the example corpus.
+summary: cursor encode and decode helper with tests
+when: { paths: ["app/api/**"], stacks: [fastapi] }
+files: []
