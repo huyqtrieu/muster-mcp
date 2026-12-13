@@ -36,11 +36,23 @@ try {
   } else if (args[0] === "export") {
     const { exportStandards } = await loadCommand(() => import("./cli/export.ts"));
     await exportStandards(args.slice(1));
+  } else if (args[0] === "pull") {
+    const { pull } = await loadCommand(() => import("./cli/pull.ts"));
+    await pull(args.slice(1));
+  } else if (args[0] === "workflow" && args[1] === "prepare") {
+    const { prepare } = await loadCommand(() => import("./cli/workflow-prepare.ts"));
+    await prepare(args.slice(2));
+  } else if (args[0] === "workflow" && args[1] === "pull") {
+    const { pull } = await loadCommand(() => import("./cli/workflow-pull.ts"));
+    process.exitCode = await pull(args.slice(2));
+  } else if (args[0] === "workflow" && (args[1] === "start" || args[1] === "validate")) {
+    const workflow = await loadCommand(() => import("./cli/workflow-handoff.ts"));
+    await workflow[args[1]](args.slice(2));
   } else if (args.length === 1 && args[0] === "doctor") {
     const { doctor } = await loadCommand(() => import("./cli/doctor.ts"));
     await doctor();
   } else {
-    console.error("Usage: std --version | std build <standards-dir> | std build --reset-local | std why <path> [--role <role>] | std brief --role <role> --task <sentence> [paths...] | std export --help | std doctor");
+    console.error("Usage: std --version | std build <standards-dir> | std build --reset-local | std why <path> [--role <role>] | std brief --role <role> --task <sentence> [paths...] | std export --help | std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>)) | std workflow prepare --dest <new-directory> [--inventory <file>] (--config <file> | --role <role> --task <text> [paths...]) | std workflow pull <workflow-key> --server <origin> --dest <new-directory> (--task <text> | --task-file <file>) [--role <role>] [--inventory <file>] [paths...] | std workflow start --bundle <dir> --run <new-dir> --inventory <file> | std workflow validate --bundle <dir> --run <dir> --inventory <file> --assets <dir> [--input <run-relative-json>] (prints \"Next step: <step>\", or \"Next steps: <a>, <b>\" when a format 2 workflow has several ready) | std doctor");
     process.exitCode = 1;
   }
 } catch (error) {

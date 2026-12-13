@@ -1,11 +1,13 @@
-import { Copy, Plug } from "lucide-react";
+import { Copy, KeyRound, Plug } from "lucide-react";
 import { useState } from "react";
+import type { RegisterDepartureGuard } from "../../app/use-workspace-navigation.ts";
 import type { Identity } from "../../shared/api/authoring.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { displayDate, visibleText } from "../../shared/text.ts";
 import { Failure, Loading } from "../../shared/ui/feedback.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button } from "../../shared/ui/primitives.tsx";
+import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { JsonSource, SourceDisclosure } from "../../shared/ui/source.tsx";
 import { AdminMcpTokens } from "./AdminMcpTokens.tsx";
 import { tokenPath, type McpToken } from "./tokens.ts";
@@ -15,7 +17,8 @@ const AssignedTokens = () => {
   return <section className="panel flow" aria-labelledby="assigned-heading">
     <h2 id="assigned-heading">Tokens assigned to you</h2>
     {"loading" in state ? <Loading what="assigned tokens" /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
-      state.data.tokens.length === 0 ? <p className="muted">No active tokens. Ask a workspace admin to issue one.</p> :
+      state.data.tokens.length === 0 ? <EmptyState framed={false} icon={KeyRound} title="No active tokens."
+        description="Ask a workspace admin to issue one, then set it as MUSTER_MCP_TOKEN in your client." /> :
         <ul className="records">
           {state.data.tokens.map((token) => <li key={token.id} className="record">
             <div className="record-primary"><strong>{visibleText(token.name)}</strong><small><code>{token.prefix}</code></small></div>
@@ -57,11 +60,11 @@ const ClientSetup = () => {
   </section>;
 };
 
-export const ConnectMcp = ({ identity }: { identity: Identity }) => (
+export const ConnectMcp = ({ identity, registerDepartureGuard }: { identity: Identity; registerDepartureGuard: RegisterDepartureGuard }) => (
   <>
     <PageHeading title="Connect MCP"
       action={<Badge variant="outline"><Plug size={13} aria-hidden="true" />Local preview</Badge>} />
-    {identity.role === "admin" && <AdminMcpTokens />}
+    {identity.role === "admin" && <AdminMcpTokens registerDepartureGuard={registerDepartureGuard} />}
     <ClientSetup />
     {identity.role !== "admin" && <AssignedTokens />}
   </>

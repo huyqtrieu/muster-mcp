@@ -2,6 +2,7 @@ import picomatch from "picomatch/posix.js";
 import { normalizeKeyword, normalizeText } from "./normalize.ts";
 import { isRelativePath } from "./path.ts";
 import type { AuthoredItem } from "./schema.ts";
+import { lintWorkflow } from "./workflow-graph.ts";
 
 export interface LintDiagnostic {
   severity: "error" | "warning";
@@ -140,6 +141,23 @@ function lintCaps(item: AuthoredItem, report: Report): void {
     case "project":
       if (item.config) cap("project_config_limit", "config", projectSectionSize(item.id, item.config), 600);
       break;
+    case "skill":
+    case "template":
+      // The console lists the item by name, so a name of spaces is no name.
+      if (item.name.trim() === "") {
+        report("error", `${item.kind}_name`, "name", item.kind === "skill" ? "Name the Skill." : "Name the Template.");
+      }
+      // A staged SKILL.md's front matter needs a real description, so blank is not enough.
+      if (item.description.trim() === "") {
+        report("error", `${item.kind}_description`, "description",
+          item.kind === "skill" ? "Describe when to use the Skill." : "Describe what the Template's output is for.");
+      }
+      if (item.body.trim() === "") {
+        report("error", `${item.kind}_body`, "body",
+          item.kind === "skill" ? "Write the Skill's instructions." : "Write the format of the Template's output.");
+      }
+      cap(`${item.kind}_body_limit`, "body", chars(item.body), 20000);
+      break;
   }
 }
 
@@ -232,13 +250,23 @@ function lintAdvisories(item: AuthoredItem, tasks: ReadonlySet<string> | undefin
   }
 }
 
-/** Lint schema-validated items; `today` is an ISO date and defaults to the current UTC date. */
-export function lintStandards(items: readonly AuthoredItem[], { today = new Date().toISOString().slice(0, 10) }: {
+/**
+ * Lint schema-validated items; `today` is an ISO date and defaults to the current UTC date. `catalog` says the items are
+ * the whole catalog (a build or a pull), so a workflow step naming a Skill or Template it lacks is an error even when it has
+ * none of that kind; a lone draft can't tell, so it skips that check.
+ */
+export function lintStandards(items: readonly AuthoredItem[], { today = new Date().toISOString().slice(0, 10), catalog = false }: {
   today?: string;
+  catalog?: boolean;
 } = {}): LintDiagnostic[] {
   const settings = items.find((item) => item.kind === "settings");
   const tasks = settings && new Set(Object.keys(settings.tasks).map(normalizeText));
   const nativeRoles = new Set<string>();
+  // A lone workflow (a draft lint on save) cannot tell which profiles exist, so it skips the missing-profile check.
+  const agents = items.filter((item) => item.kind === "agent");
+  const agentProfiles = agents.length ? new Set(agents.map(({ id }) => id)) : null;
+  const ids = (kind: "skill" | "template") => catalog ? new Set(items.flatMap((item) => item.kind === kind ? [item.id] : [])) : null;
+  const references = { agentProfiles, skills: ids("skill"), templates: ids("template") };
   const diagnostics: LintDiagnostic[] = [];
   for (const item of items) {
     const report: Report = (severity, code, field, message) => {
@@ -248,6 +276,7 @@ export function lintStandards(items: readonly AuthoredItem[], { today = new Date
     lintCaps(item, report);
     lintSelectors(item, report);
     lintAdvisories(item, tasks, today, report);
+    if (item.kind === "workflow") diagnostics.push(...lintWorkflow(item, references));
     if (item.kind === "agent" && item.native) nativeRoles.add(item.id);
   }
   const firstExcess = [...nativeRoles].sort()[nativeRoleTarget];

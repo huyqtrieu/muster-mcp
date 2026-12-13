@@ -1,19 +1,25 @@
 import { Injectable } from "@nestjs/common";
 import { isClassifiable, type AuthoredItem } from "@std/core";
-import { ApiError, itemCursor, itemKey, itemKinds, keyFor, lintAuthoredItems, needsVocabulary, parseItem, versionContent } from "@std/core/authoring";
+import { ApiError, itemKey, keyFor, lintAuthoredItems, needsVocabulary, parseCatalogQuery, parseItem, versionContent } from "@std/core/authoring";
+import { decodeCatalogSummary, readCatalogPage } from "@std/core/catalog";
 import { DataSource } from "typeorm";
 import type { Actor } from "../auth/actor.ts";
 import { AuthService } from "../auth/auth.service.ts";
+import { liveReviewItems } from "../changes/live-review.ts";
 import { checkRegisteredLabels } from "../classification/registered-labels.ts";
 import { ApprovedStandardsService } from "./approved-standards.service.ts";
 import { classificationFromQuery, filterClassification, omitEmptyClassification } from "./classification-query.ts";
 import { Versions, type Version } from "./item-version.entity.ts";
 import { Items, type Item } from "./item.entity.ts";
 
-const pageSize = 50;
-type Summary = Item & { etag: string | null; classification: Version["classification"] };
+type CatalogRow = Item & { etag: string | null; classification: Version["classification"]; summaryJson: string | null };
 type History = Pick<Version, "version" | "digest" | "author" | "createdAt">;
 
+// Stored Rules are serialized from the strict schema, where only the top-level Summary has this key.
+// Keep it escaped: a version can contain escapes that PostgreSQL JSONB cannot decode.
+const ruleSummaryToken = String.raw`CASE WHEN i.kind = 'rule' THEN
+  substring(v.body FROM $summary$"summary"[[:space:]]*:[[:space:]]*("(?:[^"\\]|\\.)*")$summary$)
+END`;
 const history = ({ version, digest, author, createdAt }: History) => ({ version, digest, author, createdAt: createdAt.toISOString() });
 const present = (row: History & { body: string }) => ({ ...history(row), item: JSON.parse(row.body) as AuthoredItem });
 const conflict = () => new ApiError(412, "draft_conflict", "The draft has changed. Reload the item before saving.");
@@ -27,30 +33,28 @@ export class CatalogService {
   ) {}
 
   async list(query: URLSearchParams) {
-    const kind = query.get("kind") || null;
-    const q = query.get("q")?.trim() || null;
-    const after = itemCursor.safeParse(query.get("after") || null);
-    if ((kind && !itemKinds.safeParse(kind).success) || (q && (q.length > 1024 || q.includes("\0"))) || !after.success) {
-      throw new ApiError(422, "invalid_query");
-    }
-
+    const { kind, q, after } = parseCatalogQuery(query);
     const list = this.db.getRepository(Items).createQueryBuilder("i")
       .leftJoin(Versions.options.name, "v", "v.itemKey = i.key AND v.version = i.draftVersion")
       .select("i.key", "key").addSelect("i.kind", "kind").addSelect("i.id", "id")
       .addSelect("i.draftVersion", "draftVersion").addSelect("i.approvedVersion", "approvedVersion")
-        .addSelect("v.classification", "classification")
-      .addSelect("v.etag", "etag").orderBy("i.key").limit(pageSize + 1);
+      .addSelect("v.classification", "classification").addSelect(ruleSummaryToken, "summaryJson")
+      .addSelect("v.etag", "etag").orderBy("i.key");
     if (kind) list.andWhere("i.kind = :kind", { kind });
-    if (q) list.andWhere("strpos(lower(i.id), lower(:q)) > 0", { q });
-    if (after.data !== null) list.andWhere("i.key > :after", { after: after.data });
     filterClassification(list, classificationFromQuery(query));
-    const records = await list.getRawMany<Summary>();
-    const items = records.slice(0, pageSize).map(omitEmptyClassification);
-    return { items, next: records.length > pageSize ? items.at(-1)?.key ?? null : null };
+    return readCatalogPage({ q, after }, async (cursor, limit) => {
+      const chunk = list.clone().limit(limit);
+      if (cursor !== null) chunk.andWhere("i.key > :cursor", { cursor });
+      return (await chunk.getRawMany<CatalogRow>()).map(({ summaryJson, ...row }) =>
+        omitEmptyClassification({ ...row, summary: decodeCatalogSummary({ kind: row.kind, summaryJson }) }));
+    });
   }
 
   async get(key: string) {
     if (key.includes("\0")) throw new ApiError(404, "not_found");
+    const activeReview = liveReviewItems(this.db.manager)
+      .andWhere("ci.itemKey = i.key AND ci.toVersion = i.draftVersion")
+      .select("c.id").orderBy("c.createdAt", "ASC").addOrderBy("c.id", "ASC").limit(1);
     const rows = await this.db.getRepository(Items).createQueryBuilder("i")
       .innerJoin(Versions.options.name, "v", "v.itemKey = i.key")
       .select("i.kind", "kind").addSelect("i.id", "id")
@@ -58,8 +62,9 @@ export class CatalogService {
       .addSelect("v.version", "version").addSelect("v.digest", "digest").addSelect("v.author", "author")
       .addSelect("v.createdAt", "createdAt").addSelect("v.etag", "etag")
       .addSelect("CASE WHEN v.version IN (i.draftVersion, i.approvedVersion) THEN v.body END", "body")
+      .addSelect(`CASE WHEN v.version = i.draftVersion THEN (${activeReview.getQuery()}) END`, "changeId")
       .where("i.key = :key", { key }).orderBy("v.version", "DESC")
-      .getRawMany<Omit<Item, "key"> & History & { body: string | null; etag: string }>();
+      .getRawMany<Omit<Item, "key"> & History & { body: string | null; etag: string; changeId: string | null }>();
     const first = rows[0];
     if (!first) throw new ApiError(404, "not_found");
     const draft = rows.find((row) => row.version === first.draftVersion);
@@ -68,6 +73,7 @@ export class CatalogService {
       key, kind: first.kind, id: first.id,
       draft: draft?.body ? { ...present({ ...draft, body: draft.body }), etag: draft.etag } : null,
       approved: approved?.body ? present({ ...approved, body: approved.body }) : null,
+      review: draft?.changeId ? { changeId: draft.changeId, version: draft.version } : null,
       versions: rows.map(history),
     };
   }

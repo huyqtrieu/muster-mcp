@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { Controller, Get, Inject, Res } from "@nestjs/common";
 import type { Response } from "express";
 
@@ -10,6 +9,6 @@ export class ConsoleController {
 
   @Get()
   index(@Res() res: Response) {
-    res.set("Cache-Control", "no-cache").sendFile(join(this.webDirectory, "index.html"));
+    res.set("Cache-Control", "no-cache").sendFile("index.html", { root: this.webDirectory });
   }
 }

@@ -3,7 +3,7 @@ import { digest } from "./digest.ts";
 import { matchesAny } from "./glob.ts";
 import { lintStandards, type LintDiagnostic } from "./lint.ts";
 import { resolveRules } from "./resolve.ts";
-import { snapshotCompatibility, usesNativeEffort, type AuthoredItem, type Snapshot } from "./schema.ts";
+import { isSkillOrTemplate, snapshotCompatibility, usesNativeEffort, type AuthoredItem, type Snapshot } from "./schema.ts";
 
 type Compiled<T> = T extends AuthoredItem ? T & { digest: string } : never;
 type CompileDiagnostic = Omit<LintDiagnostic, "kind"> & { kind: LintDiagnostic["kind"] | "snapshot" };
@@ -76,10 +76,10 @@ function validateFixtures(snapshot: Snapshot, diagnostics: CompileDiagnostic[]):
 
 /** Compile schema-validated authored items. A fixed version yields a deterministic snapshot. */
 export async function compileStandards(items: readonly AuthoredItem[], {
-  version, today,
-}: { version: number; today?: string }): Promise<CompileResult> {
+  version, today, org = "local",
+}: { version: number; today?: string; org?: string }): Promise<CompileResult> {
   const ordered = [...items].sort((a, b) => compareText(a.id, b.id) || compareText(a.kind, b.kind));
-  const diagnostics: CompileDiagnostic[] = lintStandards(ordered, { today }).map((entry) =>
+  const diagnostics: CompileDiagnostic[] = lintStandards(ordered, { today, catalog: true }).map((entry) =>
     entry.code === "unknown_task" ? { ...entry, severity: "error" as const } : entry);
   if (diagnostics.some(({ severity }) => severity === "error")) return { diagnostics };
   const compiled = await Promise.all(ordered.map(compileItem));
@@ -90,16 +90,18 @@ export async function compileStandards(items: readonly AuthoredItem[], {
   }] };
 
   const profiles = compiled.filter((item) => item.kind === "agent");
-  const compatibility = profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
+  const compatibility = compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills
+    : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
   const roles = Object.fromEntries(compiled.filter((item) => item.kind === "rule").flatMap((rule) => {
     const bindings = profiles.filter((profile) => matchesAny(rule.id, profile.rules)).map(({ id }) => id);
     return bindings.length ? [[rule.id, bindings]] : [];
   }));
   const snapshot: Snapshot = {
-    ...compatibility, lint: 1, org: "local", version, changes: [], settings, roles,
+    ...compatibility, lint: 1, org, version, changes: [], settings, roles,
     stacks: compiled.filter((item) => item.kind === "stack"),
     projects: compiled.filter((item) => item.kind === "project"),
-    items: compiled.filter((item) => item.kind === "rule" || item.kind === "kit" || item.kind === "agent"),
+    items: compiled.filter((item) => item.kind === "rule" || item.kind === "kit" || item.kind === "agent"
+      || item.kind === "skill" || item.kind === "template"),
     fixtures: compiled.filter((item) => item.kind === "fixture"),
   };
   validateFixtures(snapshot, diagnostics);

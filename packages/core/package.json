@@ -5,7 +5,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./authoring": "./src/authoring.ts",
-    "./classification": "./src/classification.ts"
+    "./catalog": "./src/catalog.ts",
+    "./classification": "./src/classification.ts",
+    "./providers": "./src/providers.ts",
+    "./workflow": "./src/workflow.ts",
+    "./workflow-graph": "./src/workflow-graph.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

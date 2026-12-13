@@ -10,11 +10,18 @@ import { ClassificationLabelText, StackIcon } from "./StackIcon.tsx";
 export const classificationCount = (value?: Classification) =>
   classificationFacets.reduce((total, facet) => total + (value?.[facet]?.length ?? 0), 0);
 
-export const ClassificationChips = ({ value, limit = 3 }: { value?: Classification; limit?: number }) => {
+export const ClassificationChips = ({ value, selected, limit = 3 }: {
+  value?: Classification; selected?: Classification; limit?: number;
+}) => {
   const selections = classificationFacets.flatMap((facet) => (value?.[facet] ?? []).map((label) => ({ facet, label })));
   if (!selections.length) return null;
+  const prioritized = classificationFacets.flatMap((facet) => {
+    const match = selections.find((entry) => entry.facet === facet && selected?.[facet]?.includes(entry.label));
+    return match ? [match] : [];
+  });
+  const chips = [...prioritized, ...selections.filter((entry) => !prioritized.includes(entry))];
   return <span className="classification-chips">
-    {selections.slice(0, limit).map(({ facet, label }) => <Badge key={`${facet}:${label}`} variant="outline"
+    {chips.slice(0, limit).map(({ facet, label }) => <Badge key={`${facet}:${label}`} variant="outline"
       title={`${facetNames[facet]}: ${visibleText(label)}`}><ClassificationLabelText facet={facet} value={label} /></Badge>)}
     {selections.length > limit && <Badge>+{selections.length - limit}</Badge>}
   </span>;
@@ -36,15 +43,18 @@ export const ClassificationControls = ({ value, onChange, disabled }: {
       const choices = [...new Set([...state.data.labels.filter((entry) => entry.facet === facet).map((entry) => entry.value), ...current])].sort();
       const limitReached = current.length >= classificationSelectionLimit;
       const fieldId = `${id}-${facet}`;
+      const selectionId = current.length > 1 ? `${fieldId}-selection` : undefined;
       return <div className="field" key={facet}>
         <label htmlFor={fieldId}>{facetNames[facet]}</label>
-        <ChoiceMultiSelect id={fieldId} label={facetNames[facet]} value={current} disabled={disabled || !choices.length}
+        <ChoiceMultiSelect id={fieldId} label={facetNames[facet]} descriptionId={selectionId}
+          value={current} disabled={disabled || !choices.length}
           placeholder={choices.length ? "Select labels" : "No labels"}
           options={choices.map((choice) => ({
             value: choice, label: visibleText(choice), disabled: limitReached && !current.includes(choice),
             icon: facet === "stacks" ? <StackIcon value={choice} /> : undefined,
           }))}
           onValueChange={(selected) => onChange({ ...value, [facet]: [...selected].sort() })} />
+        {selectionId && <div id={selectionId}><ClassificationChips value={{ [facet]: current }} /></div>}
         {limitReached && <small className="muted">Up to {classificationSelectionLimit} labels per group.</small>}
       </div>;
     })}

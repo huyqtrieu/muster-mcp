@@ -5,8 +5,12 @@ import type { VersionInfo } from "../api/authoring.ts";
 import { displayDate, jsonSource, visibleText } from "../text.ts";
 import { Button } from "./primitives.tsx";
 
+export const SourceBlock = ({ children, label }: { children: string; label: string }) => (
+  <pre className="source" role="region" aria-label={label} tabIndex={0}>{children}</pre>
+);
+
 export const JsonSource = ({ value, label }: { value: unknown; label: string }) => (
-  <pre className="source" tabIndex={0} aria-label={label}>{jsonSource(value)}</pre>
+  <SourceBlock label={label}>{jsonSource(value)}</SourceBlock>
 );
 
 export const SourceDisclosure = ({ children, label, variant = "outline" }: {

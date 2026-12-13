@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { canonicalize, digest, loadStandards } from "@std/core";
-import { golden, goldenStandards } from "../test-support/fixtures.mjs";
+import { golden, goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 
 test("canonical JSON and 12-hex authored digests match the goldens for all seven kinds", async () => {
   const items = await loadStandards(goldenStandards());
@@ -93,9 +93,50 @@ test("canonical digests distinguish behavior edits and ordered arrays", async ()
     await digest(byKind.settings));
 });
 
+const workflowItem = () => ({
+  kind: "workflow", id: "team/flow", name: "Flow",
+  steps: [{ id: "plan", label: "Plan", type: "agent", agent: { provider: "claude-code", model: "claude-opus-5-5" } }],
+  edges: [],
+  layout: { plan: { x: 1, y: 1 } },
+});
+
+test("layout does not change the workflow digest", async () => {
+  const a = workflowItem();
+  assert.equal(await digest(a), await digest({ ...a, layout: { plan: { x: 9, y: 9 } } }));
+  assert.equal(await digest(a), await digest({ ...a, classification: { tags: ["x"] } }));
+});
+
+test("a model change does change the workflow digest", async () => {
+  const a = workflowItem();
+  const b = { ...a, steps: [{ ...a.steps[0], agent: { ...a.steps[0].agent, model: "claude-sonnet-5-5" } }] };
+  assert.notEqual(await digest(a), await digest(b));
+});
+
 test("canonical vocabulary keys sort lexically but cannot become duplicate JSON keys", async () => {
   const settings = (await loadStandards(goldenStandards())).find((item) => item.kind === "settings");
   assert.ok(canonicalize({ ...settings, tasks: { 2: ["two"], 10: ["ten"] } }).endsWith('"tasks":{"10":["ten"],"2":["two"]}}'));
   assert.throws(() => canonicalize({ ...settings, tasks: { "café": ["sample"], "cafe\u0301 ": ["other"] } }),
     /duplicate key after normalization.*tasks/u);
+});
+
+test("canonical digest of a skill covers name, description and body only", async () => {
+  // Golden entries for the Skill and Template kinds, added deliberately; existing digests above are unchanged.
+  const golden = [
+    [skill(), '{"body":"# Create a pull request\\n\\nPush one new branch, then open the pull request.\\n",'
+      + '"description":"Use when a step opens the pull request.","id":"create-pr","kind":"skill","name":"Create a pull request"}',
+    "8a03f4afd8e0"],
+    [template(), '{"body":"## Summary\\n\\n## Why\\n\\n## How it was tested\\n\\n## Risks\\n",'
+      + '"description":"The pull request description.","id":"pr-description","kind":"template","name":"Pull request description"}',
+    "3095e859a0fb"],
+  ];
+  for (const [item, canonical, hash] of golden) {
+    assert.equal(canonicalize(item), canonical, item.kind);
+    assert.equal(await digest(item), hash, item.kind);
+    assert.equal(await digest({ ...item, classification: { tags: ["other"], roles: ["reviewer"] } }), hash, item.kind);
+    assert.equal(await digest({ ...item, classification: undefined }), hash, item.kind);
+    assert.equal(await digest({ ...item, owner: "sample-owner", review_by: "2099-03-03" }), hash, item.kind);
+    for (const field of ["name", "description", "body"]) {
+      assert.notEqual(await digest({ ...item, [field]: `${item[field]}changed` }), hash, `${item.kind} ${field}`);
+    }
+  }
 });

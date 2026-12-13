@@ -11,9 +11,13 @@ const fields = {
   agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native"],
   project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths"],
   settings: ["brief_chars", "read_chars", "pull_chars", "compact_chars", "inject_on_read", "tasks"],
+  workflow: ["name", "description", "assignment_defaults", "steps", "edges"],
   fixture: ["project", "role", "path", "stacks", "task", "expect", "absent"],
+  skill: ["name", "description", "body"],
+  template: ["name", "description", "body"],
 } as const satisfies AuthoredFields;
 
+// steps[].agent.assets stays ordered on purpose: asset order is intentional.
 const sets = new Set([
   "when.paths", "when.stacks", "when.projects", "kits", "rules", "tasks", "keywords",
   "match.remotes", "match.roots", "ungated", "native.tools", "native.disallowedTools",

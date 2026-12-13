@@ -50,23 +50,28 @@ export async function findRepository(target: string, { directory = false } = {})
 type Repository = NonNullable<Awaited<ReturnType<typeof findRepository>>>;
 const exec = promisify(execFile);
 
-export async function readRemotes({ root, gitFile }: Repository): Promise<string[]> {
+export async function gitDirectories({ root, gitFile }: Repository) {
   let gitDir = join(root, ".git");
   let commonDir = gitDir;
   if (gitFile) {
-    const pointer = /^gitdir: (.+)\r?\n?$/u.exec(await readFile(gitDir, "utf8"));
+    const pointer = /^gitdir: ([^\r\n]+)\r?\n?$/u.exec(await readFile(gitDir, "utf8"));
     if (!pointer) throw new Error("Invalid .git file: expected a gitdir pointer.");
     gitDir = resolve(root, pointer[1]!);
     const common = join(gitDir, "commondir");
     commonDir = await statIfPresent(common)
       ? resolve(gitDir, (await readFile(common, "utf8")).replace(/\r?\n$/u, "")) : gitDir;
   }
+  return { gitDir, commonDir };
+}
+
+export async function readRemotes(repository: Repository): Promise<string[]> {
+  const { gitDir, commonDir } = await gitDirectories(repository);
   const config = join(commonDir, "config");
   if (!(await statIfPresent(config))?.isFile()) return [];
   try {
     const { stdout } = await exec("git", ["config", "--file", config, "--no-includes", "--null",
       "--get-regexp", "^remote\\..*\\.url$"], {
-      cwd: root, encoding: "utf8",
+      cwd: repository.root, encoding: "utf8",
       env: { PATH: process.env.PATH, GIT_DIR: gitDir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull },
     });
     return stdout.split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf("\n") + 1));

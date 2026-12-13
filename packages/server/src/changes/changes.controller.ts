@@ -1,5 +1,6 @@
-import { Controller, Get, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { ApiError } from "@std/core/authoring";
+import type { Response } from "express";
 import { ActorGuard } from "../auth/actor.guard.ts";
 import { currentActor, type AuthenticatedRequest } from "../auth/actor.ts";
 import { readJson } from "../common/http.ts";
@@ -21,8 +22,10 @@ export class ChangesController {
   }
 
   @Post()
-  async submit(@Req() req: AuthenticatedRequest) {
-    return this.changes.submit(currentActor(req), await readJson(req, 96 * 1024));
+  async submit(@Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
+    const { change, created } = await this.changes.submit(currentActor(req), await readJson(req, 96 * 1024));
+    res.status(created ? 201 : 200);
+    return change;
   }
 
   @Post(":id/review")

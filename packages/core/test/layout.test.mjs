@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadStandards } from "@std/core";
+import { compileStandards, loadStandards, renderStandards } from "@std/core";
 import { goldenStandards } from "../test-support/fixtures.mjs";
 
 const settings = {
@@ -161,4 +161,129 @@ test("layout will not silently merge or discard Settings vocabulary keys", async
     /settings\.yaml: tasks.*duplicate key after normalization/u);
   await assert.rejects(loadStandards(edit('tasks: {"__proto__": [sample]}')),
     /settings\.yaml: tasks.*reserved key/u);
+});
+
+const workflowFile = {
+  path: "workflows/team/feature-delivery.yaml",
+  text: `name: Feature delivery
+description: Plan, build, review.
+assignment_defaults:
+  role: main
+steps:
+  - id: plan
+    label: Plan
+    type: agent
+    agent:
+      provider: claude-code
+      model: opus
+      effort: high
+  - id: review
+    label: Review
+    type: gate
+edges:
+  - from: plan
+    to: review
+layout:
+  plan:
+    x: 10
+    y: 20
+  review:
+    x: 200
+    y: 20
+`,
+};
+
+test("a workflow file round-trips through load and export", async () => {
+  const items = await loadStandards([settings, workflowFile]);
+  const workflow = items.find(({ kind }) => kind === "workflow");
+  assert.equal(workflow.id, "team/feature-delivery");
+  const { snapshot } = await compileStandards(items, { version: 1 });
+  assert.equal(snapshot.items.some(({ kind }) => kind === "workflow"), false);
+  const files = renderStandards(snapshot, items.filter(({ kind }) => kind === "workflow"));
+  assert.equal(files.find(({ path }) => path === workflowFile.path)?.text, workflowFile.text);
+});
+
+const skillFile = {
+  path: "skills/create-pr/SKILL.md",
+  text: `---
+name: Create a pull request
+description: "Use when a step opens the pull request: push one branch, then open it."
+---
+
+# Create a pull request
+
+Push one new branch, then open the pull request.
+`,
+};
+
+const templateFile = {
+  path: "templates/pr-description.md",
+  text: `---
+name: Pull request description
+description: The pull request description.
+---
+
+## Summary
+
+## Why
+`,
+};
+
+test("a Skill and a Template load from Markdown with front matter and export byte for byte", async () => {
+  const items = await loadStandards([settings, skillFile, templateFile]);
+  assert.deepEqual(items.filter(({ kind }) => kind === "skill" || kind === "template"), [
+    { kind: "skill", id: "create-pr", name: "Create a pull request",
+      description: "Use when a step opens the pull request: push one branch, then open it.",
+      body: "# Create a pull request\n\nPush one new branch, then open the pull request." },
+    { kind: "template", id: "pr-description", name: "Pull request description", description: "The pull request description.",
+      body: "## Summary\n\n## Why" },
+  ]);
+  const { snapshot } = await compileStandards(items, { version: 1 });
+  const files = renderStandards(snapshot);
+  assert.equal(files.find(({ path }) => path === skillFile.path)?.text, skillFile.text);
+  assert.equal(files.find(({ path }) => path === templateFile.path)?.text, templateFile.text);
+  assert.deepEqual(await loadStandards(files), items);
+});
+
+test("Skill and Template files keep classification, blank edges and a missing final newline", async () => {
+  const text = `---
+name: Sample
+description: Sample description.
+classification:
+  tags: [delivery]
+---
+
+
+Indented first line.
+
+`;
+  const item = (await loadStandards([settings, { path: "skills/sample/SKILL.md", text }])).find(({ kind }) => kind === "skill");
+  assert.deepEqual(item, { kind: "skill", id: "sample", name: "Sample", description: "Sample description.",
+    classification: { tags: ["delivery"] }, body: "\nIndented first line.\n" });
+  const bare = await loadStandards([settings, { path: "templates/sample.md", text: "---\nname: Sample\ndescription: Sample.\n---\nBody" }]);
+  assert.equal(bare.find(({ kind }) => kind === "template").body, "Body");
+});
+
+test("layout rejects Skill and Template files that are not front matter and a body at their exact paths", async () => {
+  const load = (path, text) => loadStandards([settings, { path, text }]);
+  await assert.rejects(load("skills/create-pr/SKILL.md", "# No front matter\n"), /skills\/create-pr\/SKILL\.md: .*front matter/u);
+  await assert.rejects(load("templates/pr-description.md", "---\nname: Sample\ndescription: Sample.\n"),
+    /templates\/pr-description\.md: .*front matter/u);
+  await assert.rejects(load("templates/pr-description.md", "---\nname: Sample\ndescription: Sample.\nbody: Inline.\n---\n\nBody\n"),
+    /templates\/pr-description\.md: .*body/u);
+  await assert.rejects(load("skills/create-pr/SKILL.md", "---\nname: Sample\n---\n\nBody\n"),
+    /skills\/create-pr\/SKILL\.md: description/u);
+  await assert.rejects(load("skills/create-pr/SKILL.md", "---\nname: Sample\ndescription: Sample.\nid: other\n---\n\nBody\n"),
+    /skills\/create-pr\/SKILL\.md: id must match "create-pr"/u);
+  await assert.rejects(load("skills/Create_PR/SKILL.md", "---\nname: Sample\ndescription: Sample.\n---\n\nBody\n"),
+    /skills\/Create_PR\/SKILL\.md: id/u);
+  for (const path of ["skills/create-pr.md", "skills/create-pr/notes.md", "skills/create-pr/SKILL.yaml", "templates/team/pr.md"]) {
+    await assert.rejects(load(path, "---\nname: Sample\ndescription: Sample.\n---\n\nBody\n"), /unknown standards file/u, path);
+  }
+});
+
+test("a workflow file whose id disagrees with its path is rejected", async () => {
+  await assert.rejects(
+    loadStandards([settings, { ...workflowFile, text: "id: team/other\n" + workflowFile.text }]),
+    /workflows\/team\/feature-delivery\.yaml: id must match "team\/feature-delivery"/u);
 });

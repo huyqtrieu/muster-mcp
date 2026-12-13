@@ -1,7 +1,7 @@
 import type { AuthoredItem } from "@std/core";
 import { lintAuthoredItems, needsVocabulary } from "@std/core/authoring";
 
-export { itemCursor, itemKey, itemKinds, keyFor, parseItem, versionContent } from "@std/core/authoring";
+export { itemKey, itemKinds, keyFor, parseCatalogQuery, parseItem, versionContent } from "@std/core/authoring";
 
 export async function checkLint(db: D1Database, items: AuthoredItem[]) {
   const approved = needsVocabulary(items) ? await db.prepare(`

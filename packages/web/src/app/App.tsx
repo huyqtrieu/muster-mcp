@@ -1,39 +1,51 @@
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { ClassificationEnabled } from "../features/classification/classification.ts";
 import { canAuthor, type Identity } from "../shared/api/authoring.ts";
 import { Members } from "../features/members/Members.tsx";
+import { useWorkspaceNavigation, type RegisterDepartureGuard } from "./use-workspace-navigation.ts";
 import { links, readRoute, routePath } from "./routes.ts";
 import type { Route } from "./routes.ts";
 import { Empty, Failure, Loading } from "../shared/ui/feedback.tsx";
 import { PageHeading } from "../shared/ui/page-heading.tsx";
-import { Brand, WorkspaceShell } from "./WorkspaceShell.tsx";
+import { Brand, locationLabel, WorkspaceShell } from "./WorkspaceShell.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { useSession } from "./use-session.ts";
 
 const StandardsWorkspace = lazy(() => import("../features/catalog/Standards.tsx").then(({ StandardsWorkspace }) => ({ default: StandardsWorkspace })));
+const Dashboard = lazy(() => import("../features/dashboard/Dashboard.tsx").then(({ Dashboard }) => ({ default: Dashboard })));
 const NewDraft = lazy(() => import("../features/catalog/NewDraft.tsx").then(({ NewDraft }) => ({ default: NewDraft })));
 const Changes = lazy(() => import("../features/changes/Changes.tsx").then(({ Changes }) => ({ default: Changes })));
 const Change = lazy(() => import("../features/changes/Changes.tsx").then(({ Change }) => ({ default: Change })));
 const ConnectMcp = lazy(() => import("../features/mcp/ConnectMcp.tsx").then(({ ConnectMcp }) => ({ default: ConnectMcp })));
+const WorkflowList = lazy(() => import("../features/workflows/WorkflowList.tsx").then(({ WorkflowList }) => ({ default: WorkflowList })));
+const WorkflowEditor = lazy(() => import("../features/workflows/WorkflowEditor.tsx").then(({ WorkflowEditor }) => ({ default: WorkflowEditor })));
+const NewWorkflow = lazy(() => import("../features/workflows/NewWorkflow.tsx").then(({ NewWorkflow }) => ({ default: NewWorkflow })));
 const ClassificationAdmin = lazy(() => import("../features/classification/ClassificationAdmin.tsx")
   .then(({ ClassificationAdmin }) => ({ default: ClassificationAdmin })));
 
 export const App = () => {
   const { session, checkSession, ending, signOutError, endDemo } = useSession();
-  const [hash, setHash] = useState(window.location.hash);
+  const { hash, registerDepartureGuard, confirmDeparture } = useWorkspaceNavigation();
+  const path = routePath(hash);
+  const previousPath = useRef(path);
+  const previousSession = useRef(session.state);
+  useLayoutEffect(() => {
+    if (previousPath.current !== path || (previousSession.current === "ready" && session.state !== "ready")) {
+      window.scrollTo(0, 0);
+      document.getElementById("content")?.focus({ preventScroll: true });
+    }
+    previousPath.current = path;
+    previousSession.current = session.state;
+  }, [path, session.state]);
   const route = readRoute(hash);
+  const pageLabel = session.state === "ready" ? locationLabel(route) : "Sign in";
   useEffect(() => {
-    const change = (event: HashChangeEvent) => {
-      const next = new URL(event.newURL).hash;
-      setHash(next);
-      if (routePath(new URL(event.oldURL).hash) !== routePath(next)) {
-        window.scrollTo(0, 0);
-        document.getElementById("content")?.focus({ preventScroll: true });
-      }
-    };
-    window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
-  }, []);
+    document.title = `${pageLabel} | Muster`;
+  }, [pageLabel]);
+  const signOut = () => {
+    const leave = () => { void endDemo(); };
+    if (!confirmDeparture({ kind: "sign-out" }, leave)) leave();
+  };
 
   return <>
     <a className="skip" href="#content" onClick={(event) => {
@@ -42,11 +54,12 @@ export const App = () => {
     }}>Skip to content</a>
     {session.state === "ready" ? <ClassificationEnabled value={session.classificationEnabled}>
       <WorkspaceShell route={route} identity={session.identity} demo={session.demo} mcpConnect={session.mcpConnect}
-        ending={ending} onSignOut={() => void endDemo()}>
+        ending={ending} onSignOut={signOut}>
         {signOutError !== undefined && <Failure error={signOutError} />}
         <Suspense fallback={<Loading what="workspace" />}>
           <div className="workspace-view" key={"filters" in route ? "catalog" : route.view}>
-            <Workspace route={route} identity={session.identity} mcpConnect={session.mcpConnect} />
+            <Workspace route={route} identity={session.identity} mcpConnect={session.mcpConnect}
+              registerDepartureGuard={registerDepartureGuard} />
           </div>
         </Suspense>
       </WorkspaceShell>
@@ -59,24 +72,45 @@ export const App = () => {
   </>;
 };
 
-const Workspace = ({ route, identity, mcpConnect }: { route: Route; identity: Identity; mcpConnect: boolean }) => {
+const Redirect = ({ to }: { to: string }) => {
+  useLayoutEffect(() => { window.location.replace(to); }, [to]);
+  return null;
+};
+
+const Workspace = ({ route, identity, mcpConnect, registerDepartureGuard }: {
+  route: Route; identity: Identity; mcpConnect: boolean; registerDepartureGuard: RegisterDepartureGuard;
+}) => {
   const classificationEnabled = useContext(ClassificationEnabled);
   switch (route.view) {
-    case "standards":
+    case "dashboard": return <Dashboard identity={identity} />;
     case "item":
-    case "version": return <StandardsWorkspace identity={identity} route={route} />;
+      // Workflows are edited on their own screen; an old standards link to one moves there.
+      if (route.key.startsWith("workflow:")) return <Redirect to={links.workflow(route.key)} />;
+    // falls through
+    case "standards":
+    case "version": return <StandardsWorkspace identity={identity} mcpConnect={mcpConnect} route={route} />;
     case "new-draft": return canAuthor(identity) ? <NewDraft identity={identity} /> : <>
       <PageHeading title="Access restricted" /><Empty>Only team members can author a draft.</Empty>
     </>;
-    case "changes": return <Changes />;
-    case "change": return <Change key={route.id} id={route.id} identity={identity} />;
+    case "changes": return <Changes queueStatus={route.queueStatus} identity={identity} />;
+    case "workflows": return <WorkflowList key={identity.email} identity={identity} />;
+    case "workflow": return <WorkflowEditor key={route.key} itemKey={route.key} identity={identity}
+      registerDepartureGuard={registerDepartureGuard} />;
+    case "new-workflow": return canAuthor(identity) ? <NewWorkflow key={`${route.importBrowser}:${route.duplicate ?? ""}`}
+      importBrowser={route.importBrowser} duplicate={route.duplicate}
+      identity={identity} registerDepartureGuard={registerDepartureGuard} /> : <>
+      <PageHeading title="Access restricted" /><Empty>Only team members can start a workflow.</Empty>
+    </>;
+    case "change": return <Change key={route.id} id={route.id} queueStatus={route.queueStatus} identity={identity} mcpConnect={mcpConnect} />;
     case "members": return identity.role === "admin" ? <Members /> : <>
       <PageHeading title="Access restricted" /><Empty>Only admins can manage membership.</Empty>
     </>;
     case "classification": return classificationEnabled && identity.role === "admin" ? <ClassificationAdmin /> : <>
-      <PageHeading title="Classification unavailable" /><Empty>Only admins can manage labels on a supported server.</Empty>
+      <PageHeading title="Classification unavailable" /><Empty>{identity.role !== "admin"
+        ? "Only admins can manage classification labels."
+        : "This server doesn’t support classification labels."}</Empty>
     </>;
-    case "connect-mcp": return mcpConnect ? <ConnectMcp identity={identity} /> : <>
+    case "connect-mcp": return mcpConnect ? <ConnectMcp identity={identity} registerDepartureGuard={registerDepartureGuard} /> : <>
       <PageHeading title="MCP unavailable" /><Empty>This preview does not accept MCP connections.</Empty>
     </>;
     default: return <>

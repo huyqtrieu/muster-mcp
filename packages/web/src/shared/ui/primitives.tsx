@@ -2,11 +2,11 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
 import { Input as InputPrimitive } from "@base-ui/react/input";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
-import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx, type ClassValue } from "clsx";
 import { Check, ChevronDown } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 
 export const cn = (...values: ClassValue[]) => {
@@ -15,7 +15,7 @@ export const cn = (...values: ClassValue[]) => {
 
 // Adapted from the shadcn/ui Base Vega registry. See SHADCN-LICENSE.
 export const buttonVariants = cva(
-  "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-(--radius-control) border border-solid px-3 text-sm font-semibold no-underline transition-[background-color,border-color,color,box-shadow] duration-(--motion-fast) motion-reduce:transition-none disabled:pointer-events-none disabled:border-border disabled:bg-disabled disabled:text-disabled-foreground disabled:shadow-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-(--radius-control) border border-solid px-3 text-sm font-semibold no-underline transition-[background-color,border-color,color,box-shadow] duration-(--motion-fast) motion-reduce:transition-none disabled:pointer-events-none disabled:border-border disabled:bg-disabled disabled:text-disabled-foreground disabled:shadow-none data-disabled:cursor-not-allowed data-disabled:border-border data-disabled:bg-disabled data-disabled:text-disabled-foreground data-disabled:shadow-none aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-disabled aria-disabled:text-disabled-foreground aria-disabled:shadow-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -46,41 +46,57 @@ export const Input = ({ className, ...props }: ComponentProps<"input">) => {
 };
 
 type ChoiceOption<Value> = { value: Value; label: string; icon?: ReactNode; disabled?: boolean };
+/** A labelled run of options inside one menu. */
+type ChoiceGroup<Value> = { group: string; options: readonly ChoiceOption<Value>[] };
 type ChoiceMenuProps<Value> = {
   id?: string;
   label: string;
   descriptionId?: string;
-  options: readonly ChoiceOption<Value>[];
+  options: readonly (ChoiceOption<Value> | ChoiceGroup<Value>)[];
   placeholder?: string;
 };
 
-const ChoiceMenu = <Value extends string,>({ id, label, descriptionId, options, placeholder }: ChoiceMenuProps<Value>) => <>
+const flatOptions = <Value,>(options: ChoiceMenuProps<Value>["options"]) =>
+  options.flatMap((entry) => ("group" in entry ? entry.options : [entry]));
+
+const ChoiceItem = <Value extends string,>({ option }: { option: ChoiceOption<Value> }) => (
+  <SelectPrimitive.Item value={option.value} disabled={option.disabled} className="choice-option">
+    <SelectPrimitive.ItemIndicator className="choice-indicator"><Check size={14} aria-hidden="true" /></SelectPrimitive.ItemIndicator>
+    {option.icon}
+    <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+  </SelectPrimitive.Item>
+);
+
+const ChoiceMenu = <Value extends string,>({ id, label, descriptionId, options, placeholder, selection }: ChoiceMenuProps<Value> & {
+  selection?: string;
+}) => <>
   <SelectPrimitive.Trigger id={id} aria-label={label} aria-describedby={descriptionId} className="choice-trigger">
-    <SelectPrimitive.Value className="choice-value" placeholder={placeholder} />
+    <SelectPrimitive.Value className="choice-value" placeholder={placeholder}>{selection}</SelectPrimitive.Value>
     <ChevronDown size={15} aria-hidden="true" />
   </SelectPrimitive.Trigger>
   <SelectPrimitive.Portal>
     <SelectPrimitive.Positioner className="choice-positioner" positionMethod="fixed"
       align="start" side="bottom" sideOffset={6} collisionPadding={8} alignItemWithTrigger={false}>
       <SelectPrimitive.Popup className="choice-popup">
-        {options.map((option) => <SelectPrimitive.Item key={option.value} value={option.value}
-          disabled={option.disabled} className="choice-option">
-          <SelectPrimitive.ItemIndicator className="choice-indicator"><Check size={14} aria-hidden="true" /></SelectPrimitive.ItemIndicator>
-          {option.icon}
-          <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-        </SelectPrimitive.Item>)}
+        {options.map((entry) => "group" in entry
+          ? <SelectPrimitive.Group key={`group:${entry.group}`} className="choice-group">
+            <SelectPrimitive.GroupLabel className="choice-group-label">{entry.group}</SelectPrimitive.GroupLabel>
+            {entry.options.map((option) => <ChoiceItem key={option.value} option={option} />)}
+          </SelectPrimitive.Group>
+          : <ChoiceItem key={entry.value} option={entry} />)}
       </SelectPrimitive.Popup>
     </SelectPrimitive.Positioner>
   </SelectPrimitive.Portal>
 </>;
 
 export const ChoiceSelect = <Value extends string,>({ value, onValueChange, disabled, required, ...menu }: ChoiceMenuProps<Value> & {
-  value: Value;
+  /** null shows the placeholder: nothing in this menu is chosen. */
+  value: Value | null;
   onValueChange: (value: Value) => void;
   disabled?: boolean;
   required?: boolean;
 }) => (
-  <SelectPrimitive.Root<Value> items={menu.options} value={value}
+  <SelectPrimitive.Root<Value> items={flatOptions(menu.options)} value={value}
     onValueChange={(next) => { if (next !== null) onValueChange(next); }}
     disabled={disabled} required={required} modal={false}>
     <ChoiceMenu {...menu} />
@@ -92,9 +108,9 @@ export const ChoiceMultiSelect = ({ value, onValueChange, disabled, ...menu }: C
   onValueChange: (value: string[]) => void;
   disabled?: boolean;
 }) => (
-  <SelectPrimitive.Root<string, true> multiple items={menu.options} value={value}
+  <SelectPrimitive.Root<string, true> multiple items={flatOptions(menu.options)} value={value}
     onValueChange={onValueChange} disabled={disabled} modal={false}>
-    <ChoiceMenu {...menu} />
+    <ChoiceMenu {...menu} selection={value.length > 1 ? `${value.length} selected` : undefined} />
   </SelectPrimitive.Root>
 );
 
@@ -120,6 +136,22 @@ export const Skeleton = ({ className, ...props }: ComponentProps<"div">) => {
   return <div data-slot="skeleton" className={cn("rounded-(--radius-control) bg-muted motion-safe:animate-pulse", className)} {...props} />;
 };
 
+export const TipProvider = ({ children }: { children: ReactNode }) => <Tooltip.Provider delay={350}>{children}</Tooltip.Provider>;
+
+/** A short visual label for an icon-only control. The control keeps its own accessible name. */
+export const Tip = ({ label, side = "bottom", disabled = false, children }: {
+  label: string; side?: "top" | "bottom" | "left" | "right"; disabled?: boolean; children: ReactElement;
+}) => (
+  <Tooltip.Root disabled={disabled}>
+    <Tooltip.Trigger render={children} />
+    <Tooltip.Portal>
+      <Tooltip.Positioner className="tip-positioner" side={side} sideOffset={8} collisionPadding={8}>
+        <Tooltip.Popup className="tip">{label}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
+);
+
 export const Sheet = (props: Dialog.Root.Props) => {
   return <Dialog.Root {...props} />;
 };
@@ -139,35 +171,10 @@ export const SheetDescription = (props: Dialog.Description.Props) => {
 export const SheetContent = ({ className, ...props }: Dialog.Popup.Props) => {
   return <Dialog.Portal>
     <Dialog.Backdrop data-slot="sheet-overlay"
-      className="fixed inset-0 z-30 bg-veil transition-opacity duration-(--motion-fast) motion-reduce:transition-none data-starting-style:opacity-0 data-ending-style:opacity-0" />
+      className="fixed inset-0 z-30 bg-veil transition-opacity duration-(--motion-fast) motion-reduce:transition-none data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-(--motion-exit)" />
     <Dialog.Popup data-slot="sheet-content" {...props} className={cn(
-      "fixed inset-y-0 left-0 z-40 flex w-[min(88vw,19rem)] min-w-0 flex-col overflow-hidden border-0 border-r border-solid border-border bg-popover bg-clip-padding text-foreground shadow-overlay transition-[translate] duration-(--motion-panel) ease-(--motion-ease) motion-reduce:transition-none data-starting-style:-translate-x-full data-ending-style:-translate-x-full",
+      "fixed inset-y-0 left-0 z-40 flex w-[min(88vw,19rem)] min-w-0 flex-col overflow-hidden border-0 border-r border-solid border-border bg-popover bg-clip-padding text-foreground shadow-overlay transition-[translate] duration-(--motion-panel) ease-(--motion-ease) motion-reduce:transition-none data-starting-style:-translate-x-full data-ending-style:-translate-x-full data-ending-style:duration-(--motion-fast) data-ending-style:ease-(--motion-ease-exit)",
       className,
     )} />
   </Dialog.Portal>;
-};
-
-export const Tabs = ({ className, ...props }: TabsPrimitive.Root.Props) => {
-  return <TabsPrimitive.Root data-slot="tabs" {...props} className={cn("flex min-w-0 flex-col", className)} />;
-};
-
-export const TabsPanel = ({ className, ...props }: TabsPrimitive.Panel.Props) => {
-  return <TabsPrimitive.Panel data-slot="tabs-content" {...props} className={cn("min-w-0", className)} />;
-};
-
-export const TabsList = ({ className, children, ...props }: TabsPrimitive.List.Props) => {
-  return <TabsPrimitive.List data-slot="tabs-list" {...props} className={cn(
-    "relative isolate inline-flex w-fit max-w-full items-center rounded-(--radius-control) border border-solid border-border bg-muted p-1 text-muted-foreground",
-    className,
-  )}>
-    {children}
-    <TabsPrimitive.Indicator aria-hidden="true" className="editor-tab-indicator" />
-  </TabsPrimitive.List>;
-};
-
-export const TabsTrigger = ({ className, ...props }: TabsPrimitive.Tab.Props) => {
-  return <TabsPrimitive.Tab data-slot="tabs-trigger" {...props} className={cn(
-    "relative inline-flex min-h-(--control-height) min-w-[5.5rem] flex-1 items-center justify-center gap-2 rounded-(--radius-control) border-0 bg-transparent px-3 py-1 text-sm font-semibold whitespace-nowrap text-muted-foreground shadow-none transition-[background-color,color,box-shadow] duration-(--motion-fast) motion-reduce:transition-none hover:bg-pressed hover:text-foreground active:bg-pressed disabled:bg-disabled disabled:text-disabled-foreground data-active:bg-surface data-active:text-foreground data-active:shadow-control [&_svg]:size-4",
-    className,
-  )} />;
 };

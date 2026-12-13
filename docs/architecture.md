@@ -8,9 +8,11 @@ Muster has two separate workflows: a web workspace for authoring and reviewing t
 
 An item has a stable `kind:id` key and separate pointers to its draft and approved versions. A Change submits specific versions for review. Approval updates the approved pointers; editing a draft does not. The NestJS MCP endpoint reads approved versions only and uses admin-issued bearer tokens. Catalog classification is versioned alongside content but is not part of offline rule selection.
 
+The authoring catalog searches IDs and latest draft Rule Summaries as literal substrings using NFC and Unicode simple case folding. Both backends scan bounded chunks in key order for text search; Kind and, in Nest, classification narrow those chunks before matching. The next cursor is the last returned key, and the list does not include version bodies.
+
 ## Offline runtime
 
-[The `std` CLI](../packages/runtime/) loads authored YAML and kit files, validates the corpus and fixtures, and activates a local snapshot with `std build`. The runtime matches projects and detects stacks from the target repository. `std why` explains rule selection; `std brief` uses the selected rules, role, and task to compose advisory guidance. `std export` can render a standards directory or native Claude Code files. This workflow does not download the MCP catalog.
+[The `std` CLI](../packages/runtime/) loads authored YAML and kit files, validates the corpus and fixtures, and activates a local snapshot with `std build`. The runtime matches projects and detects stacks from the target repository. `std why` explains rule selection; `std brief` uses the selected rules, role, and task to compose advisory guidance. `std export` can render a standards directory or native Claude Code files. `std build` and `std brief` do not download the MCP catalog. `std workflow pull` is the exception: it reads the approved standards and one approved workflow from a Nest server's MCP endpoint, authenticated by the MCP Token in `MUSTER_MCP_TOKEN`. It compiles them into a snapshot kept inside the bundle, pinned to the catalog it read, and never uses or changes the local snapshot.
 
 ### Standards directory
 
@@ -19,6 +21,7 @@ standards/
   rules/<id>.yaml
   stacks/<id>.yaml
   agents/<id>.yaml
+  workflows/<id>.yaml
   projects/<id>.yaml
   kits/<id>/kit.yaml
   kits/<id>/files/
@@ -30,4 +33,4 @@ The path supplies the item ID, so `rules/api/cursor-pagination.yaml` identifies 
 
 ### Canonical content
 
-[Core](../packages/core/) is shared by the authoring backends and the offline runtime. It validates authored content and produces a reproducible digest from canonical JSON. The digest covers an item's kind, ID, and content fields. It excludes owner and review-date metadata as well as catalog classification. For exact included fields and normalization rules, see the [encoder](../packages/core/src/canonical.ts) and its [golden test](../packages/core/test/canonical.test.mjs).
+[Core](../packages/core/) is shared by the authoring backends and the offline runtime. It validates authored content and produces a reproducible digest from canonical JSON. The digest covers an item's kind, ID, and content fields. It excludes owner and review-date metadata as well as catalog classification, and a workflow's canvas layout. For exact included fields and normalization rules, see the [encoder](../packages/core/src/canonical.ts) and its [golden test](../packages/core/test/canonical.test.mjs).

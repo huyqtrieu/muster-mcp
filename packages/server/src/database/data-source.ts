@@ -12,6 +12,9 @@ import { InitialAuthoring1797033600000 } from "../migrations/initial-authoring.t
 import { McpTokens1797058050000 } from "../migrations/mcp-tokens.ts";
 import { McpAdminCutover1797086040000 } from "../migrations/mcp-admin-cutover.ts";
 import { ClassificationLabels1797087000000 } from "../migrations/classification-labels.ts";
+import { LiveReviewIndex1797087060000 } from "../migrations/live-review-index.ts";
+import { WorkflowKind1797200000000 } from "../migrations/workflow-kind.ts";
+import { SkillTemplateKinds1797300000000 } from "../migrations/skill-template-kinds.ts";
 import { Audits } from "./audit.entity.ts";
 
 export const databaseOptions = (databaseUrl: string, schema = "public"): DataSourceOptions => {
@@ -21,7 +24,11 @@ export const databaseOptions = (databaseUrl: string, schema = "public"): DataSou
     url: config.databaseUrl,
     schema: config.schema,
     entities: [Members, Sessions, McpCredentials, Items, Versions, Changes, ChangeItems, Audits, ClassificationLabels],
-    migrations: [InitialAuthoring1797033600000, McpTokens1797058050000, McpAdminCutover1797086040000, ClassificationLabels1797087000000],
+    migrations: [
+      InitialAuthoring1797033600000, McpTokens1797058050000, McpAdminCutover1797086040000,
+      ClassificationLabels1797087000000, LiveReviewIndex1797087060000, WorkflowKind1797200000000,
+      SkillTemplateKinds1797300000000,
+    ],
     migrationsTableName: "authoring_migrations",
     synchronize: false,
     installExtensions: false,

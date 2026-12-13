@@ -1,0 +1,63 @@
+@layer components {
+  .workflow-toolbar { display: grid; grid-template-columns: minmax(0, var(--catalog-search-limit)) auto; align-items: end; gap: var(--space-2); }
+  .workflow-selects { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .workflow-selects .choice-trigger { inline-size: auto; min-inline-size: 8.5rem; }
+  .workflow-records {
+    background: var(--surface); border: 1px solid var(--border-quiet); border-radius: var(--radius);
+    overflow: clip; box-shadow: var(--elevation-control);
+  }
+  .workflow-table-heading, .workflow-row {
+    display: grid; align-items: center; gap: var(--space-3); padding: var(--space-3);
+    grid-template-columns: minmax(0, 2fr) minmax(4rem, .6fr) minmax(0, 1.4fr) minmax(7rem, .8fr) minmax(8rem, .9fr) var(--control-height);
+  }
+  .workflow-table-heading {
+    background: var(--sidebar); color: var(--muted); padding-block: var(--space-2);
+    font-size: var(--text-meta); font-weight: var(--weight-emphasis);
+  }
+  .workflow-list { list-style: none; margin: 0; padding: 0; }
+  .workflow-row { border-top: 1px solid var(--border-quiet); }
+  .workflow-row > * { min-width: 0; }
+  .workflow-name { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
+  .workflow-name a { font-size: var(--text-label); font-weight: var(--weight-emphasis); color: var(--ink); text-decoration: none; }
+  .workflow-name a:hover { color: var(--accent-hover); text-decoration: underline; }
+  .workflow-name code { color: var(--muted); font-size: var(--text-small); }
+  .workflow-steps, .workflow-updated { font-size: var(--text-label); }
+  .workflow-providers, .workflow-status { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .workflow-menu-item { padding-inline-start: var(--space-3); color: var(--ink); text-decoration: none; }
+  .workflow-examples {
+    list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border-quiet);
+    border-radius: var(--radius); overflow: clip; box-shadow: var(--elevation-control);
+  }
+  .workflow-examples li + li { border-top: 1px solid var(--border-quiet); }
+  .workflow-example {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+    inline-size: 100%; padding: var(--space-3); border: 0; background: transparent; color: var(--ink);
+    text-align: start; font: inherit; cursor: pointer; transition: background-color var(--motion-fast);
+  }
+  /* Match the global button:hover:not(:disabled) specificity so the card never takes the primary button fill. */
+  button.workflow-example:hover:not(:disabled) { background: var(--sidebar); color: var(--ink); }
+  button.workflow-example:active:not(:disabled) { background: var(--surface-pressed); color: var(--ink); box-shadow: none; }
+  .workflow-example:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+  .workflow-example > svg { color: var(--muted); }
+  .workflow-example-copy { display: grid; gap: var(--space-1); min-width: 0; }
+  .workflow-example-copy strong { font-size: var(--text-label); font-weight: var(--weight-emphasis); }
+  .workflow-example-description { color: var(--muted); font-size: var(--text-label); max-inline-size: 70ch; }
+  .workflow-example-meta { display: block; margin-block-start: var(--space-1); font-size: var(--text-meta); }
+  .workflow-name-step { max-inline-size: 40rem; }
+  .workflow-name-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .workflow-name-source p { margin: 0; font-size: var(--text-label); }
+  .workflow-name-id { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--muted); font-size: var(--text-label); }
+  .workflow-name-id code { color: var(--ink); overflow-wrap: anywhere; }
+  .workflow-import { display: grid; gap: var(--space-2); }
+  .workflow-import h2 { font-size: var(--text-label); }
+  .workflow-import p { margin: 0; }
+  @container workspace (max-width: 48rem) {
+    .workflow-toolbar { grid-template-columns: minmax(0, 1fr); }
+    .workflow-table-heading { display: none; }
+    .workflow-row {
+      grid-template-columns: minmax(0, 1fr) var(--control-height); gap: var(--space-2);
+    }
+    .workflow-row > :not(.workflow-name):not(button) { grid-column: 1; }
+    .workflow-row > button { grid-column: 2; grid-row: 1; }
+  }
+}

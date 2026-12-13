@@ -1,9 +1,10 @@
 import { classificationFacets, isClassifiable, type AuthoredItem } from "@std/core";
+import { decodeCatalogSummary, readCatalogPage } from "@std/core/catalog";
 import { activeActor, actorStatement, type Actor } from "./auth.ts";
-import { checkLint, itemCursor, itemKey, itemKinds, keyFor, parseItem, versionContent } from "./authored.ts";
+import { checkLint, itemKey, keyFor, parseCatalogQuery, parseItem, versionContent } from "./authored.ts";
+import { basisIsCurrent } from "./changes.ts";
 import { ApiError, readJson } from "./http.ts";
 
-const pageSize = 50;
 type Summary = {
   key: string;
   kind: AuthoredItem["kind"];
@@ -12,9 +13,10 @@ type Summary = {
   approvedVersion: number | null;
   etag: string | null;
 };
+type CatalogRow = Summary & { summaryJson: string | null };
 type History = { version: number; digest: string; author: string; createdAt: string };
 type VersionRow = History & { etag: string; body: string };
-type ItemHistoryRow = Omit<VersionRow, "body"> & Omit<Summary, "etag"> & { body: string | null };
+type ItemHistoryRow = Omit<VersionRow, "body"> & Omit<Summary, "etag"> & { body: string | null; changeId: string | null };
 
 function history({ version, digest, author, createdAt }: History) {
   return { version, digest, author, createdAt };
@@ -28,28 +30,35 @@ export async function listItems(db: D1Database, query: URLSearchParams) {
   if (classificationFacets.some((facet) => query.has(facet))) {
     throw new ApiError(422, "classification_unavailable", "Classification is available in the Nest preview.");
   }
-  const kind = query.get("kind") || null;
-  const q = query.get("q")?.trim() || null;
-  const after = itemCursor.safeParse(query.get("after") || null);
-  if ((kind && !itemKinds.safeParse(kind).success) || (q && q.length > 1024) || !after.success) {
-    throw new ApiError(422, "invalid_query");
-  }
-  const { results } = await db.prepare(`
-    SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion, v.etag
-    FROM item i LEFT JOIN item_version v ON v.item_key = i.key AND v.version = i.draft_version
-    WHERE (?1 IS NULL OR i.kind = ?1) AND (?2 IS NULL OR instr(lower(i.id), lower(?2)) > 0)
-      AND (?3 IS NULL OR i.key > ?3)
-    ORDER BY i.key LIMIT ?4
-  `).bind(kind, q, after.data, pageSize + 1).all<Summary>();
-  const items = results.slice(0, pageSize);
-  return { items, next: results.length > pageSize ? items.at(-1)!.key : null };
+  const { kind, q, after } = parseCatalogQuery(query);
+  return readCatalogPage({ q, after }, async (cursor, limit) => {
+    const conditions = [
+      ...(kind === null ? [] : ["i.kind = ?"]),
+      ...(cursor === null ? [] : ["i.key > ?"]),
+    ];
+    const { results } = await db.prepare(`
+      SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion, v.etag,
+        CASE WHEN i.kind = 'rule' THEN v.body -> '$.summary' END AS summaryJson
+      FROM item i LEFT JOIN item_version v ON v.item_key = i.key AND v.version = i.draft_version
+      ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+      ORDER BY i.key LIMIT ?
+    `).bind(...[kind, cursor].filter((value) => value !== null), limit).all<CatalogRow>();
+    return results.map(({ summaryJson, ...row }) => ({
+      ...row, summary: decodeCatalogSummary({ kind: row.kind, summaryJson }),
+    }));
+  });
 }
 
 export async function getItem(db: D1Database, key: string) {
   const { results } = await db.prepare(`
     SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion,
       v.version, v.digest, v.author, v.created_at AS createdAt, v.etag,
-      CASE WHEN v.version IN (i.draft_version, i.approved_version) THEN v.body END AS body
+      CASE WHEN v.version IN (i.draft_version, i.approved_version) THEN v.body END AS body,
+      CASE WHEN v.version = i.draft_version THEN (
+        SELECT c.id FROM change_item ci JOIN change_record c ON c.id = ci.change_id
+        WHERE ci.item_key = i.key AND ci.to_version = i.draft_version AND c.status = 'open' AND ${basisIsCurrent}
+        ORDER BY c.created_at, c.id LIMIT 1
+      ) END AS changeId
     FROM item i JOIN item_version v ON i.key = v.item_key
     WHERE i.key = ? ORDER BY v.version DESC
   `).bind(key).all<ItemHistoryRow>();
@@ -61,6 +70,7 @@ export async function getItem(db: D1Database, key: string) {
     key, kind: first.kind, id: first.id,
     draft: draft?.body ? { ...presentVersion({ ...draft, body: draft.body }), etag: draft.etag } : null,
     approved: approved?.body ? presentVersion({ ...approved, body: approved.body }) : null,
+    review: draft?.changeId ? { changeId: draft.changeId, version: draft.version } : null,
     versions: results.map(history),
   };
 }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { lintStandards, loadStandards } from "@std/core";
-import { goldenStandards } from "../test-support/fixtures.mjs";
+import { authoredItemSchema, lintStandards, loadStandards } from "@std/core";
+import { goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 
 const corpus = new URL("../../../fixtures/lint/", import.meta.url);
 const fixture = (group, path) => ({
@@ -180,4 +180,55 @@ test("lint warns only after eight native Agent Profiles (OD6)", async () => {
 
 test("lint accepts the complete synthetic golden package without diagnostics", async () => {
   assert.deepEqual(lintStandards(await loadStandards(goldenStandards()), { today: "2026-12-11" }), []);
+});
+
+test("lint requires a Skill or Template body of 1 to 20,000 characters", () => {
+  for (const item of [skill(), template()]) {
+    assert.deepEqual(lintStandards([item]), [], item.kind);
+    for (const [body, code] of [["", `${item.kind}_body`], [" \n\t", `${item.kind}_body`],
+      ["x".repeat(20001), `${item.kind}_body_limit`], ["😀".repeat(20001), `${item.kind}_body_limit`]]) {
+      const errors = lintStandards([{ ...item, body }]).filter(({ severity }) => severity === "error");
+      assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
+        [[code, item.kind, item.id, "body"]], `${item.kind} ${body.length}`);
+    }
+    assert.deepEqual(lintStandards([{ ...item, body: "😀".repeat(20000) }]), [], item.kind);
+  }
+});
+
+test("lint requires a Skill or Template name that is not blank", () => {
+  for (const item of [skill(), template()]) {
+    for (const name of [" ", " \n\t"]) {
+      const errors = lintStandards([{ ...item, name }]).filter(({ severity }) => severity === "error");
+      assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
+        [[`${item.kind}_name`, item.kind, item.id, "name"]], `${item.kind} ${JSON.stringify(name)}`);
+    }
+  }
+});
+
+test("lint requires a Skill or Template description that is not blank", () => {
+  for (const item of [skill(), template()]) {
+    for (const description of [" ", " \n\t"]) {
+      const errors = lintStandards([{ ...item, description }]).filter(({ severity }) => severity === "error");
+      assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
+        [[`${item.kind}_description`, item.kind, item.id, "description"]], `${item.kind} ${JSON.stringify(description)}`);
+    }
+  }
+});
+
+test("Skill and Template IDs are one lowercase-hyphen segment of at most 64 characters", () => {
+  for (const make of [skill, template]) {
+    const kind = make().kind;
+    for (const id of ["create-pr", "a", "pr2", "x".repeat(64)]) {
+      assert.ok(authoredItemSchema.safeParse(make({ id })).success, `${kind} ${id}`);
+    }
+    for (const id of ["", "Create-PR", "create_pr", "team/create-pr", "-create", "create-", "create--pr", "x".repeat(65), "créer"]) {
+      const result = authoredItemSchema.safeParse(make({ id }));
+      assert.equal(result.success, false, `${kind} ${id}`);
+      assert.deepEqual(result.error.issues.map(({ path }) => path.join(".")), ["id"], `${kind} ${id}`);
+    }
+    assert.ok(authoredItemSchema.safeParse(make({ name: "n".repeat(120) })).success, kind);
+    for (const invalid of [{ name: "" }, { name: "n".repeat(121) }, { description: undefined }, { body: undefined }, { extra: true }]) {
+      assert.equal(authoredItemSchema.safeParse(make(invalid)).success, false, `${kind} ${JSON.stringify(invalid)}`);
+    }
+  }
 });

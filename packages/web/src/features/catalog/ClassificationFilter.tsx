@@ -78,7 +78,7 @@ export const AppliedFilters = ({ value, onRemove }: {
     {labels.map(({ facet, label }) => <li key={`${facet}:${label}`}>
       <Button type="button" variant="outline" className="applied-filter"
         aria-label={`Remove ${facetNames[facet]}: ${visibleText(label)}`} onClick={() => onRemove(facet, label)}>
-        <span className="filter-facet">{facetNames[facet]}</span>
+        <span className="filter-facet">{facetNames[facet]}:</span>{" "}
         <ClassificationLabelText facet={facet} value={label} /><X aria-hidden="true" />
       </Button>
     </li>)}

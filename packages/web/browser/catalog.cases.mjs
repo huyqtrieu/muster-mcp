@@ -1,0 +1,670 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { contrastAgainstSurface } from "./contrast.mjs";
+import { reply, body, openConsole, identityFixture, chooseOption } from "./harness.mjs";
+import { ruleKey, ruleUrl, ruleItem, version, ruleDetail } from "./fixtures.mjs";
+
+test("searching Standards by kind and text can load another page without losing the filters", async (t) => {
+  const rule = { key: "rule:paging/orders", kind: "rule", id: "paging/orders",
+    draftVersion: 2, approvedVersion: 1, etag: '"orders-2"' };
+  const nextRule = { key: "rule:paging/shipping", kind: "rule", id: "paging/shipping",
+    draftVersion: 1, approvedVersion: null, etag: '"shipping-1"' };
+  const cursor = "paging/orders+2%";
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      const { kind, q, after } = Object.fromEntries(url.searchParams);
+      if (kind === "rule" && q === "paging orders") {
+        if (after === cursor) reply(res, 200, { items: [nextRule], next: null });
+        else if (!after) reply(res, 200, { items: [rule], next: cursor });
+        else reply(res, 400, { error: "bad_cursor" });
+      } else {
+        reply(res, 200, { items: [], next: null });
+      }
+      return true;
+    },
+  }));
+  const kinds = page.getByRole("radiogroup", { name: "Kind", exact: true });
+  const kind = page.getByRole("combobox", { name: "More kinds", exact: true });
+  const menu = page.getByRole("listbox");
+  const menuGeometry = () => menu.evaluate((popup) => {
+    const trigger = document.querySelector(`[aria-controls="${CSS.escape(popup.id)}"]`);
+    return {
+      anchor: trigger.getBoundingClientRect().toJSON(),
+      bounds: popup.getBoundingClientRect().toJSON(),
+      width: innerWidth,
+      height: innerHeight,
+    };
+  });
+  const assertInViewport = ({ bounds, width, height }) => {
+    assert.ok(bounds.left >= 0 && bounds.right <= width && bounds.top >= 0 && bounds.bottom <= height,
+      `menu bounds ${JSON.stringify(bounds)} should fit within ${width}×${height}`);
+  };
+  await kind.click();
+  await menu.waitFor();
+  const wide = await menuGeometry();
+  assert.ok(wide.bounds.top >= wide.anchor.bottom, "the menu should open below its anchor when there is room");
+  assertInViewport(wide);
+  await menu.getByRole("option", { name: "Stacks", exact: true }).click();
+  await menu.waitFor({ state: "hidden" });
+  await page.waitForURL(/#\/standards\?kind=stack$/);
+  await kind.getByText("Stacks", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const narrowAnchor = await kind.boundingBox();
+  await page.setViewportSize({ width: 320, height: Math.ceil(narrowAnchor.y + narrowAnchor.height + 48) });
+  await kind.focus();
+  await page.keyboard.press("ArrowDown");
+  await menu.waitFor();
+  await menu.locator('[role="option"]:focus').waitFor();
+  const narrow = await menuGeometry();
+  assert.ok(narrow.bounds.bottom <= narrow.anchor.top, "the menu should flip above its anchor when space below is tight");
+  assertInViewport(narrow);
+  await page.keyboard.press("End");
+  const lastOption = menu.getByRole("option", { name: "Templates", exact: true });
+  await lastOption.and(page.locator(":focus")).waitFor();
+  assert.equal(await lastOption.evaluate((option) => {
+    const listbox = option.closest('[role="listbox"]');
+    return option.getBoundingClientRect().bottom <= listbox.getBoundingClientRect().bottom;
+  }), true, "the last keyboard option should scroll into view");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  assert.equal(await kind.evaluate((element) => element === document.activeElement), true);
+  assert.equal(new URL(page.url()).hash, "#/standards?kind=stack", "closing the menu without a choice keeps the kind");
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).search === "?kind=rule"),
+    kinds.getByRole("radio", { name: "Rules", exact: true }).check(),
+  ]);
+  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule");
+  await kind.getByText("More kinds", { exact: true }).waitFor();
+  await page.getByRole("searchbox", { name: "Search standards" }).fill("paging orders");
+  await page.getByRole("searchbox", { name: "Search standards" }).press("Enter");
+  await page.getByRole("link", { name: "paging/orders" }).waitFor();
+  await page.getByText("Approved v1", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Load more" }).click();
+  await page.getByRole("link", { name: "paging/shipping" }).waitFor();
+  await page.getByRole("link", { name: "paging/orders" }).waitFor();
+});
+
+test("the Standards catalog shows matching evidence and lets authors recover from empty and failed searches", async (t) => {
+  const filters = "kind=rule&stacks=NestJS&roles=reviewer&tags=retry";
+  const rule = {
+    key: "rule:db/windows", kind: "rule", id: "db/windows", summary: "Check retry windows",
+    draftVersion: 2, approvedVersion: 1, etag: '"windows-2"',
+    classification: { stacks: ["go", "java", "typescript", "nestjs"], roles: ["coder", "reviewer"], tags: ["logging", "retry"] },
+  };
+  const fallback = {
+    ...rule, key: "rule:db/retry", id: "db/retry", summary: " \t ",
+    classification: { stacks: ["nestjs"], roles: ["reviewer"], tags: ["retry"] },
+  };
+  const stack = { key: "stack:nestjs", kind: "stack", id: "nestjs", summary: null,
+    draftVersion: 1, approvedVersion: null, etag: '"nestjs-1"' };
+  let failed = false;
+  const page = await openConsole(t, identityFixture({
+    classificationEnabled: true,
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      const { q, after } = Object.fromEntries(url.searchParams);
+      if (q && [...new URLSearchParams(filters)].some(([facet, value]) => url.searchParams.get(facet) !== value)) {
+        reply(res, 400, { error: "fixture_wrong_filters" });
+      } else if (q === "missing guidance") {
+        reply(res, 200, { items: [], next: null });
+      } else if (q === "retry" && !failed) {
+        failed = true;
+        reply(res, 500, { error: "internal_error", detail: "Fixture backend details" });
+      } else if (q === "retry") {
+        reply(res, 200, after === rule.key ? { items: [fallback], next: null } : { items: [rule], next: rule.key });
+      } else {
+        reply(res, 200, { items: url.searchParams.has("kind") ? [rule] : [rule, stack], next: null });
+      }
+      return true;
+    },
+  }), { initialHash: `#/standards?${filters}`, viewport: { width: 320, height: 720 }, hasTouch: true });
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const status = catalog.getByRole("status");
+  await status.and(page.getByText("1 standard shown. No more results.", { exact: true })).waitFor();
+  const statusNode = await status.elementHandle();
+  const search = catalog.getByRole("searchbox", { name: "Search standards", exact: true });
+  const label = catalog.getByText("Search standards", { exact: true });
+  const matchingRule = catalog.getByRole("link", { name: /^Check retry windows db\/windows / });
+  await matchingRule.waitFor();
+  const techStack = matchingRule.locator(".catalog-stack");
+  await techStack.getByText("nestjs", { exact: true }).waitFor();
+  const configuration = matchingRule.locator(".catalog-item");
+  assert.equal(await configuration.getByText("nestjs", { exact: true }).count(), 0, "stack chips belong in their own column");
+  assert.equal(await configuration.getByText("reviewer", { exact: true }).count(), 1);
+  assert.equal(await configuration.getByText("retry", { exact: true }).count(), 1);
+  for (const [width, theme] of [[320, "light"], [360, "light"], [1280, "light"], [1280, "dark"], [360, "dark"], [320, "dark"]]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    const labelBounds = await label.boundingBox();
+    assert.ok(labelBounds && labelBounds.width > 1 && labelBounds.height > 1, "the search label stays visible");
+    assert.ok(await label.evaluate(contrastAgainstSurface, "color") >= 4.5, "search label contrast");
+    assert.ok(await status.evaluate(contrastAgainstSurface, "color") >= 4.5, "results status contrast");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px ${theme} reflow`);
+    if (width === 1280) {
+      const header = catalog.locator(".catalog-table-heading").getByText("Tech stack", { exact: true });
+      const [column, cell] = await Promise.all([header.boundingBox(), techStack.boundingBox()]);
+      assert.ok(column && cell && Math.abs(column.x - cell.x) <= 1, "stack cells align under the desktop column heading");
+    } else {
+      assert.equal(await techStack.getByText("Tech stack", { exact: true }).isVisible(), true);
+    }
+  }
+
+  // Typing searches after a short pause; until then the shown results stay put.
+  await search.fill("retry");
+  assert.equal(await status.textContent(), "1 standard shown. No more results.");
+  const labelBounds = await label.boundingBox();
+  assert.ok(labelBounds && labelBounds.width > 1 && labelBounds.height > 1, "the search label stays visible after typing");
+  await catalog.getByRole("alert").getByText("Couldn't load standards.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Fixture backend details").count(), 0);
+  const committed = new URL(page.url()).hash;
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(committed.split("?")[1])),
+    { ...Object.fromEntries(new URLSearchParams(filters)), q: "retry" });
+  await catalog.getByRole("button", { name: "Try again", exact: true }).press("Enter");
+  await status.and(page.getByText("1 standard shown. More results available.", { exact: true })).waitFor();
+  assert.equal(new URL(page.url()).hash, committed);
+  assert.equal(await search.inputValue(), "retry");
+  await catalog.getByRole("button", { name: "Load more", exact: true }).press("Enter");
+  await status.and(page.getByText("2 standards shown. No more results.", { exact: true })).waitFor();
+  await catalog.getByRole("link", { name: /^db\/retry Rule .* Draft v2 Approved v1$/u }).waitFor();
+
+  await search.fill("missing guidance");
+  await search.press("Enter");
+  await status.and(page.getByText("0 standards shown. No more results.", { exact: true })).waitFor();
+  assert.equal(await statusNode.evaluate((node) => node.isConnected), true, "the live region stays mounted across requests");
+  await search.and(page.locator(":focus")).waitFor();
+  await catalog.getByRole("button", { name: "Clear filters", exact: true }).filter({ hasText: "Clear filters" }).press("Enter");
+  await catalog.getByRole("link", { name: "nestjs Stack Draft v1", exact: true }).waitFor();
+  await catalog.getByRole("button", { name: "Add filter", exact: true }).and(page.locator(":focus")).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/standards");
+  assert.equal(await search.inputValue(), "");
+});
+
+test("the filtered catalog keeps loaded results for unchanged titles and refreshes after a Summary edit", async (t) => {
+  const search = "page bounds";
+  const shipping = { key: "rule:paging/shipping", kind: "rule", id: "paging/shipping", summary: "Check shipping page bounds",
+    draftVersion: 1, approvedVersion: null, etag: '"shipping-1"' };
+  let saved = ruleDetail(2);
+  const page = await openConsole(t, identityFixture({
+    async route(req, res, url) {
+      if (url.pathname === "/api/items" && url.searchParams.get("q") === search) {
+        assert.equal(url.searchParams.get("kind"), "rule");
+        if (url.searchParams.get("after") === ruleKey || saved.draft.version === 4) {
+          reply(res, 200, { items: [shipping], next: null });
+        } else {
+          const { draft, key, kind, id } = saved;
+          reply(res, 200, { items: [{ key, kind, id, summary: draft.item.summary,
+            draftVersion: draft.version, approvedVersion: saved.approved.version, etag: draft.etag }], next: ruleKey });
+        }
+      } else if (url.pathname === ruleUrl) {
+        reply(res, 200, saved);
+      } else if (url.pathname === `${ruleUrl}/draft` && req.method === "PUT") {
+        const draft = await body(req);
+        assert.equal(req.headers["if-match"], saved.draft.etag);
+        saved = ruleDetail(saved.draft.version + 1, draft);
+        reply(res, 200, { key: ruleKey, draft: saved.draft, warnings: [] });
+      } else return false;
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  await page.goto(new URL(`#/standards?${new URLSearchParams({ kind: "rule", q: search })}`, page.url()).href);
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  await catalog.getByRole("button", { name: "Load more" }).click();
+  const secondPage = catalog.getByRole("link", { name: /^Check shipping page bounds/ });
+  await secondPage.waitFor();
+  await catalog.getByRole("link", { name: /^Check page bounds/ }).click();
+  const detailUrl = page.url();
+  const summary = page.getByRole("textbox", { name: "Summary", exact: true });
+
+  await summary.fill(`  ${ruleItem.summary}  `);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await catalog.getByRole("link", { name: /^Check page bounds .* Draft v3/ }).waitFor();
+  assert.equal(await secondPage.isVisible(), true);
+
+  await summary.fill("Check empty results");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await catalog.getByRole("status").getByText("1 standard shown. No more results.", { exact: true }).waitFor();
+  assert.equal(await catalog.getByRole("link", { name: /paging\/orders/ }).count(), 0);
+  assert.equal(await secondPage.isVisible(), true);
+  assert.equal(await catalog.getByRole("searchbox", { name: "Search standards" }).inputValue(), search);
+  assert.equal(page.url(), detailUrl);
+});
+
+test("the filtered Rules catalog stays beside the selected draft on wide screens", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname === "/api/items" && url.searchParams.get("kind") === "rule") {
+        reply(res, 200, { items: [
+          { key: ruleKey, kind: "rule", id: ruleItem.id, draftVersion: 2, approvedVersion: 1, etag: '"orders-2"' },
+          { key: "rule:paging/shipping", kind: "rule", id: "paging/shipping", draftVersion: 1, approvedVersion: null },
+        ], next: null });
+      } else if (url.pathname === ruleUrl) {
+        reply(res, 200, ruleDetail(2));
+      } else return false;
+      return true;
+    },
+  }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("radiogroup", { name: "Kind", exact: true }).getByRole("radio", { name: "Rules", exact: true }).check();
+  await page.waitForURL(/#\/standards\?kind=rule$/);
+  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  const search = page.getByRole("searchbox", { name: "Search standards" });
+  assert.equal(await search.evaluate((input) => {
+    const icon = input.parentElement.querySelector("svg");
+    const start = input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingInlineStart);
+    return start >= icon.getBoundingClientRect().right + 3;
+  }), true, "the search text must not overlap its icon");
+  // Typing searches on its own after a short pause; there is no search button.
+  assert.equal(await page.getByRole("button", { name: "Search", exact: true }).count(), 0);
+  await page.getByRole("searchbox", { name: "Search standards" }).fill("paging");
+  await page.waitForURL(/#\/standards\?kind=rule&q=paging$/);
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const orderRule = catalog.getByRole("link", { name: "paging/orders Rule Draft v2 Approved v1", exact: true });
+  await orderRule.waitFor();
+  await orderRule.click();
+  await page.getByLabel("Body", { exact: true }).waitFor();
+  assert.equal(await catalog.getByRole("searchbox").inputValue(), "paging");
+  assert.equal(await orderRule.getAttribute("aria-current"), "page");
+  await page.getByRole("main").focus();
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to item detail", exact: true });
+  assert.equal(await skip.evaluate((element) => document.activeElement === element), true);
+  const detailUrl = page.url();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "catalog-detail");
+  assert.equal(page.url(), detailUrl);
+  const summary = page.getByRole("textbox", { name: "Summary", exact: true });
+  const changeTitle = page.getByRole("textbox", { name: "Change title", exact: true });
+  await page.getByRole("heading", { name: ruleItem.summary, exact: true }).waitFor();
+  await summary.fill("Unsaved readable title");
+  await changeTitle.fill("Unsaved proposal title");
+  assert.equal(await page.locator(".catalog-detail").getByRole("tablist").count(), 1);
+  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await page.getByRole("region", { name: "Version history" }).waitFor();
+  assert.equal(await summary.isVisible(), false);
+  assert.equal(await changeTitle.isVisible(), false);
+  assert.equal(await page.getByLabel("Approved source", { exact: true }).count(), 0);
+  await page.getByRole("tab", { name: "Content", exact: true }).click();
+  assert.equal(await summary.inputValue(), "Unsaved readable title");
+  assert.equal(await changeTitle.inputValue(), "Unsaved proposal title");
+  assert.equal(page.url(), detailUrl);
+  const listBounds = await catalog.boundingBox();
+  const fieldBounds = await page.getByLabel("Body", { exact: true }).boundingBox();
+  assert.ok(listBounds && fieldBounds && listBounds.x + listBounds.width <= fieldBounds.x);
+
+  const detail = page.locator(".catalog-detail");
+  await page.setViewportSize({ width: 1152, height: 900 });
+  const mediumWidth = (await detail.boundingBox()).width;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.ok((await detail.boundingBox()).width >= mediumWidth - 1, "a wider window must not suddenly squeeze the editor");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await catalog.waitFor({ state: "hidden" });
+  await page.getByRole("link", { name: "Back to standards", exact: true }).click();
+  await catalog.getByRole("link", { name: "paging/shipping Rule Draft v1", exact: true }).waitFor();
+  assert.equal(await catalog.getByRole("searchbox").inputValue(), "paging");
+  assert.equal(await catalog.getByRole("radio", { name: "Rules", exact: true }).isChecked(), true);
+  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule&q=paging");
+});
+
+test("Standards is one catalog page whose kind filter applies and clears in place", async (t) => {
+  const project = { key: "project:checkout", kind: "project", id: "checkout", draftVersion: 1, approvedVersion: null };
+  const settings = { key: "settings:team", kind: "settings", id: "team", draftVersion: 1, approvedVersion: null };
+  const rule = { key: ruleKey, kind: "rule", id: ruleItem.id, draftVersion: 2, approvedVersion: 1 };
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname === "/api/items") {
+        const kind = url.searchParams.get("kind");
+        reply(res, 200, { items: { rule: [rule], project: [project], settings: [settings] }[kind] ?? [rule, project, settings],
+          next: null });
+      } else if (url.pathname === ruleUrl) {
+        reply(res, 200, ruleDetail(2));
+      } else return false;
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  const navigation = page.getByRole("navigation", { name: "Workspace" });
+  const standardsLink = navigation.getByRole("link", { name: "Standards", exact: true });
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const toolbar = catalog.getByRole("search", { name: "Standards filters" });
+  const kinds = toolbar.getByRole("radiogroup", { name: "Kind", exact: true });
+  const radio = (name) => kinds.getByRole("radio", { name, exact: true });
+  const hash = () => new URL(page.url()).hash;
+  const assertSamePage = async () => {
+    await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+    assert.equal(await standardsLink.getAttribute("aria-current"), "page");
+    assert.equal(await page.title(), "Standards | Muster");
+    assert.equal((await page.getByRole("navigation", { name: "Breadcrumb" }).textContent()).trim(), "WorkspaceStandards");
+  };
+
+  for (const name of ["Rules", "Projects", "Agent Profiles"]) assert.equal(await navigation.getByRole("link", { name }).count(), 0);
+  await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor();
+  assert.equal(await radio("All").isChecked(), true);
+  assert.equal(await toolbar.getByRole("combobox", { name: "Kind", exact: true }).count(), 0, "no separate kind select");
+  await assertSamePage();
+
+  await radio("All").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForURL(/#\/standards\?kind=rule$/);
+  await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor({ state: "detached" });
+  await catalog.getByRole("link", { name: /^paging\/orders Rule/ }).waitFor();
+  await radio("Rules").and(page.locator(":focus")).waitFor();
+  assert.equal(await radio("Rules").isChecked(), true);
+  await assertSamePage();
+
+  await toolbar.getByRole("searchbox", { name: "Search standards" }).fill("checkout");
+  await radio("Projects").check();
+  await page.waitForURL(/#\/standards\?kind=project&q=checkout$/);
+  await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor();
+  await chooseOption(toolbar.getByRole("combobox", { name: "More kinds", exact: true }), "Settings");
+  await page.waitForURL(/#\/standards\?kind=settings&q=checkout$/);
+  await catalog.getByRole("link", { name: /^team Settings/ }).waitFor();
+  assert.equal(await kinds.getByRole("radio", { checked: true }).count(), 0);
+  await assertSamePage();
+
+  await toolbar.getByRole("button", { name: "Clear filters", exact: true }).press("Enter");
+  await page.waitForURL(/#\/standards$/);
+  await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor();
+  assert.equal(await radio("All").isChecked(), true);
+  assert.equal(await toolbar.getByRole("searchbox", { name: "Search standards" }).inputValue(), "");
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="search"]')), true,
+    "focus stays in the filter toolbar after clearing");
+  await assertSamePage();
+
+  await page.goto(new URL("#/standards?kind=rule", page.url()).href);
+  await catalog.getByRole("link", { name: /^paging\/orders Rule/ }).waitFor();
+  assert.equal(await radio("Rules").isChecked(), true);
+  await assertSamePage();
+
+  await page.goto(new URL(`#/standards/items/${encodeURIComponent(ruleKey)}?kind=rule&q=orders`, page.url()).href);
+  await page.getByLabel("Body", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Back to standards", exact: true }).getAttribute("href"),
+    "#/standards?kind=rule&q=orders");
+  assert.equal(await standardsLink.getAttribute("aria-current"), "page");
+  await toolbar.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.waitForURL(new RegExp(`#/standards/items/${encodeURIComponent(ruleKey)}$`));
+  await page.getByLabel("Body", { exact: true }).waitFor();
+  assert.equal(await radio("All").isChecked(), true);
+  await page.getByRole("link", { name: "Back to standards", exact: true }).and(page.locator('[href="#/standards"]')).waitFor();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(new URL("#/standards?kind=agent", page.url()).href);
+  assert.equal(await radio("Agent Profiles").isChecked(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "320px reflow");
+});
+
+test("narrow catalog rows give long IDs room above their version badges", async (t) => {
+  const id = `scope/${"long-configuration-identifier".repeat(5)}`;
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      reply(res, 200, { items: [{ key: `rule:${id}`, kind: "rule", id, draftVersion: 999, approvedVersion: 998 }], next: null });
+      return true;
+    },
+  }));
+  await page.setViewportSize({ width: 320, height: 660 });
+  const row = page.getByRole("link", { name: `${id} Rule Draft v999 Approved v998`, exact: true });
+  await row.waitFor();
+  const label = await row.getByText(id, { exact: true }).boundingBox();
+  const draft = await row.getByText("Draft v999", { exact: true }).boundingBox();
+  assert.ok(label && draft && label.y + label.height <= draft.y);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test("admin labels can be selected in a draft and reused when filtering Standards", async (t) => {
+  const labels = [{ facet: "tags", value: "testing" }, { facet: "stacks", value: "nestjs" }];
+  const classification = { stacks: ["nestjs"], tags: ["logging", "testing"] };
+  let saved;
+  const itemKey = "rule:team/check-boundaries";
+  const page = await openConsole(t, identityFixture({
+    persona: "admin", classificationEnabled: true,
+    async route(req, res, url) {
+      if (url.pathname === "/api/classification/labels") {
+        if (req.method === "POST") {
+          const label = await body(req);
+          assert.deepEqual(label, { facet: "tags", value: "logging" });
+          labels.push(label);
+          reply(res, 201, label);
+        } else reply(res, 200, { labels });
+        return true;
+      }
+      if (url.pathname === "/api/items/rule%3Ateam%2Fcheck-boundaries/draft") {
+        saved = await body(req);
+        assert.deepEqual(saved.classification, classification);
+        reply(res, 200, { key: itemKey, draft: { ...version(1, saved), etag: '"saved"' }, warnings: [] });
+        return true;
+      }
+      if (url.pathname === "/api/items") {
+        const selectedTags = url.searchParams.getAll("tags").sort().join(",");
+        const matched = saved && url.searchParams.get("stacks") === "nestjs"
+          && ["logging,testing", "testing"].includes(selectedTags);
+        reply(res, 200, { items: matched ? [{
+          key: itemKey, kind: "rule", id: saved.id, classification, draftVersion: 1, approvedVersion: null, etag: '"saved"',
+        }] : [], next: null });
+        return true;
+      }
+      return false;
+    },
+  }));
+  const navigation = page.getByRole("navigation", { name: "Workspace" });
+  await navigation.getByRole("link", { name: "Classification" }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Label group" }), "Tags");
+  await page.getByRole("textbox", { name: "Label", exact: true }).fill("logging");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.getByRole("status").getByText("Label added.", { exact: true }).waitFor();
+  await navigation.getByRole("link", { name: "Standards", exact: true }).click();
+  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("textbox", { name: "ID", exact: true }).fill("team/check-boundaries");
+  await page.getByRole("textbox", { name: "Summary", exact: true }).fill("Check boundary cases");
+  await page.getByRole("tab", { name: "Details", exact: true }).click();
+  const chooseClassification = async (container) => {
+    const stack = container.getByRole("combobox", { name: "Tech stack" });
+    await chooseOption(stack, "nestjs");
+    await page.keyboard.press("Escape");
+    const tags = container.getByRole("combobox", { name: "Tags" });
+    await tags.click();
+    const options = page.getByRole("listbox").getByRole("option");
+    await options.filter({ hasText: /^logging$/ }).click();
+    await options.filter({ hasText: /^testing$/ }).click();
+    await page.keyboard.press("Escape");
+  };
+  await chooseClassification(page.getByRole("region", { name: "Classification", exact: true }));
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await navigation.getByRole("link", { name: "Standards", exact: true }).click();
+  const addFilter = page.getByRole("button", { name: "Add filter", exact: true });
+  const picker = page.getByRole("dialog", { name: "Add filter", exact: true });
+  await addFilter.focus();
+  await page.keyboard.press("Enter");
+  await picker.getByRole("checkbox", { name: "nestjs", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "hidden" });
+  assert.equal(await addFilter.evaluate((button) => button === document.activeElement), true);
+  await addFilter.click();
+  assert.equal(await picker.getByRole("checkbox", { name: "nestjs", exact: true }).isChecked(), false);
+  await picker.getByRole("checkbox", { name: "nestjs", exact: true }).check();
+  await picker.getByRole("checkbox", { name: "logging", exact: true }).check();
+  await picker.getByRole("checkbox", { name: "testing", exact: true }).check();
+  await picker.getByRole("button", { name: "Apply filters", exact: true }).press("Enter");
+  await page.getByRole("link", { name: /^team\/check-boundaries Rule\b/ }).waitFor();
+  await addFilter.and(page.locator(":focus")).waitFor();
+  const query = () => new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+  assert.equal(query().get("stacks"), "nestjs");
+  assert.deepEqual(query().getAll("tags"), ["logging", "testing"]);
+  await page.getByRole("button", { name: "Remove Tags: logging", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Remove Tags: logging", exact: true }).waitFor({ state: "hidden" });
+  await addFilter.and(page.locator(":focus")).waitFor();
+  assert.equal(query().get("stacks"), "nestjs");
+  assert.deepEqual(query().getAll("tags"), ["testing"]);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await addFilter.click();
+  const bounds = await picker.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test("Standards search runs as you type, clears in place and keeps the / shortcut", async (t) => {
+  const queries = [];
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      queries.push(url.searchParams.get("q"));
+      reply(res, 200, { items: [], next: null });
+      return true;
+    },
+  }));
+  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  const search = page.getByRole("searchbox", { name: "Search standards", exact: true });
+  await page.keyboard.press("/");
+  await search.and(page.locator(":focus")).waitFor();
+  await page.keyboard.type("orders", { delay: 20 });
+  await page.waitForURL(/#\/standards\?q=orders$/);
+  await page.getByText("No items match these filters.", { exact: true }).waitFor();
+  assert.deepEqual(queries.filter(Boolean), ["orders"], "typing searches once it pauses, not on every key");
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await page.waitForURL(/#\/standards$/);
+  await search.and(page.locator(":focus")).waitFor();
+  assert.equal(await search.inputValue(), "");
+  await search.fill("bounds");
+  await search.press("Enter");
+  await page.waitForURL(/#\/standards\?q=bounds$/);
+  await page.getByText("No items match these filters.", { exact: true }).waitFor();
+  assert.equal(queries.filter((query) => query === "bounds").length, 1, "Enter searches at once and the pause adds nothing");
+});
+
+test("a member drafts a skill and submits it for review", async (t) => {
+  const key = "skill:create-pr";
+  const path = "/api/items/skill%3Acreate-pr";
+  const changeId = "4f1d2a7e-31c6-4b8e-9d55-0c2f8e1a6b90";
+  const skill = {
+    kind: "skill", id: "create-pr", name: "Create a pull request",
+    description: "Use when a step opens the pull request.",
+    body: "Push one new branch from the approved base.\n\n- Open it with gh pr create.",
+  };
+  let saved;
+  let submitted;
+  const page = await openConsole(t, identityFixture({
+    async route(req, res, url) {
+      if (url.pathname === `${path}/draft` && req.method === "PUT") {
+        const item = await body(req);
+        if (req.headers["if-match"] !== "*" || JSON.stringify(item) !== JSON.stringify(skill)) {
+          reply(res, 400, { error: "bad_draft_request" });
+        } else {
+          saved = { ...version(1, item), etag: '"create-pr-1"' };
+          reply(res, 200, { key, draft: saved, warnings: [] });
+        }
+      } else if (url.pathname === path && saved) {
+        const { item: _item, etag: _etag, ...info } = saved;
+        reply(res, 200, { key, kind: "skill", id: skill.id, draft: saved, approved: null, review: null, versions: [info] });
+      } else if (url.pathname === "/api/changes" && req.method === "POST") {
+        const proposal = await body(req);
+        if (proposal.title !== "Add the pull request skill" ||
+          JSON.stringify(proposal.items) !== JSON.stringify([{ key, etag: '"create-pr-1"' }])) {
+          reply(res, 400, { error: "bad_change_request" });
+        } else {
+          submitted = {
+            id: changeId, title: proposal.title, status: "open", author: "member@example.test", reviewer: null, note: null,
+            createdAt: saved.createdAt, items: [{ key, version: 1, before: null, after: saved.item }],
+          };
+          reply(res, 201, submitted);
+        }
+      } else if (url.pathname === `/api/changes/${changeId}` && submitted) {
+        reply(res, 200, submitted);
+      } else return false;
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  await page.getByRole("link", { name: "New draft" }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Skill");
+  const editor = page.getByRole("form", { name: "Skill editor", exact: true });
+  await editor.waitFor();
+  await page.getByText("Teaches agents how to do a kind of work.", { exact: true }).waitFor();
+  const name = editor.getByRole("textbox", { name: "Name", exact: true });
+  const id = editor.getByRole("textbox", { name: "ID", exact: true });
+  const draftBody = editor.getByRole("textbox", { name: "Body", exact: true });
+  const monospace = (field) => field.evaluate((element) => getComputedStyle(element).fontFamily.includes("monospace"));
+  await name.fill("Create a pull request");
+  assert.equal(await id.inputValue(), "create-a-pull-request", "the ID follows the name until it is edited");
+  await id.fill("create-pr");
+  await name.fill("Create a pull request ");
+  await name.fill(skill.name);
+  assert.equal(await id.inputValue(), "create-pr", "an edited ID stays put when the name changes");
+  assert.equal(await monospace(id), true, "the ID is shown in mono");
+  await editor.getByRole("textbox", { name: "Description", exact: true }).fill(skill.description);
+  await draftBody.fill(skill.body);
+  assert.equal(await monospace(draftBody), true, "the body is edited in mono");
+  await editor.getByText(`${skill.body.length} / 20,000 characters`, { exact: true }).waitFor();
+  await editor.getByRole("button", { name: "Save draft" }).click();
+  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Open draft", exact: true }).click();
+  await page.getByRole("heading", { name: skill.name, exact: true }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "Body", exact: true }).inputValue(), skill.body);
+  await page.getByRole("textbox", { name: "Change title" }).fill("Add the pull request skill");
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await page.getByRole("heading", { name: "Add the pull request skill" }).waitFor();
+  await page.getByRole("heading", { name: "skill:create-pr · v1" }).waitFor();
+  const shownBody = page.getByRole("region", { name: "Skill body", exact: true });
+  assert.equal(await shownBody.evaluate((element) => element.tagName), "PRE", "the body reads as preformatted text");
+  assert.equal(await shownBody.textContent(), skill.body);
+});
+
+test("the standards list filters templates", async (t) => {
+  const skill = { key: "skill:create-pr", kind: "skill", id: "create-pr", summary: null, draftVersion: 1, approvedVersion: 1 };
+  const template = {
+    key: "template:pr-description", kind: "template", id: "pr-description", summary: null, draftVersion: 2, approvedVersion: 1,
+  };
+  const rule = { key: ruleKey, kind: "rule", id: ruleItem.id, summary: ruleItem.summary, draftVersion: 1, approvedVersion: 1 };
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      const kind = url.searchParams.get("kind");
+      reply(res, 200, { items: [rule, skill, template].filter((item) => !kind || item.kind === kind), next: null });
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const skillRow = catalog.getByRole("link", { name: /^create-pr Skill/ });
+  const templateRow = catalog.getByRole("link", { name: /^pr-description Template/ });
+  await skillRow.waitFor();
+  await templateRow.waitFor();
+  assert.equal(await skillRow.locator("svg.lucide-graduation-cap").count(), 1, "a Skill row carries the Skill icon");
+  assert.equal(await templateRow.locator("svg.lucide-layout-template").count(), 1, "a Template row carries the Template icon");
+  const more = catalog.getByRole("combobox", { name: "More kinds", exact: true });
+  await more.click();
+  await page.getByRole("listbox").waitFor();
+  const options = page.getByRole("listbox").getByRole("option");
+  assert.deepEqual(await options.allTextContents(), ["Stacks", "Kits", "Settings", "Fixtures", "Skills", "Templates"]);
+  await page.getByRole("listbox").getByRole("option", { name: "Templates", exact: true }).click();
+  await page.waitForURL(/#\/standards\?kind=template$/);
+  await skillRow.waitFor({ state: "detached" });
+  await templateRow.waitFor();
+  await catalog.getByRole("link", { name: /^Check page bounds/ }).waitFor({ state: "detached" });
+  await more.getByText("Templates", { exact: true }).waitFor();
+  await page.goto(new URL("#/standards?kind=skill", page.url()).href);
+  await skillRow.waitFor();
+  await templateRow.waitFor({ state: "detached" });
+  await more.getByText("Skills", { exact: true }).waitFor();
+});
+
+test("a body over 20,000 characters cannot be saved", async (t) => {
+  const page = await openConsole(t, identityFixture());
+  await page.getByRole("link", { name: "New draft" }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Template");
+  const editor = page.getByRole("form", { name: "Template editor", exact: true });
+  await editor.waitFor();
+  await editor.getByRole("textbox", { name: "Name", exact: true }).fill("Pull request description");
+  assert.equal(await editor.getByRole("textbox", { name: "ID", exact: true }).inputValue(), "pull-request-description");
+  await editor.getByRole("textbox", { name: "Description", exact: true }).fill("The description of a pull request.");
+  const draftBody = editor.getByRole("textbox", { name: "Body", exact: true });
+  const save = editor.getByRole("button", { name: "Save draft" });
+  await draftBody.fill("x".repeat(20001));
+  await editor.getByRole("region", { name: "Editor diagnostics" }).getByText(/body.*Limit to 20000 characters \(found 20001\)/).waitFor();
+  assert.equal(await draftBody.getAttribute("aria-invalid"), "true");
+  assert.match(await draftBody.evaluate((element) => element.getAttribute("aria-describedby").split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "").join(" ")), /20,001 \/ 20,000 characters/);
+  assert.equal(await save.isDisabled(), true);
+  await draftBody.fill("x".repeat(20000));
+  await editor.getByRole("region", { name: "Editor diagnostics" }).waitFor({ state: "detached" });
+  assert.equal(await draftBody.getAttribute("aria-invalid"), null);
+  assert.equal(await save.isDisabled(), false);
+});

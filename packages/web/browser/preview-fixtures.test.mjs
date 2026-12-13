@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { authoredItemSchema, lintStandards, producedKind, workflowEdges } from "@std/core";
+import fixtures from "../../../fixtures/authoring-preview.json" with { type: "json" };
+
+const keyFor = ({ kind, id }) => `${kind}:${id}`;
+const workflows = fixtures.items.filter(({ kind }) => kind === "workflow");
+const changes = fixtures.actions.filter(({ type }) => type === "change");
+const statusOf = (key) => changes.find(({ keys }) => keys.includes(key))?.status ?? "draft";
+
+test("every preview item matches the schema and lints without errors", () => {
+  for (const item of fixtures.items) assert.equal(authoredItemSchema.safeParse(item).success, true, `${keyFor(item)} matches the schema`);
+  const errors = lintStandards(fixtures.items).filter(({ severity }) => severity === "error");
+  assert.deepEqual(errors, []);
+});
+
+test("the preview workflows cover the shapes the canvas shows, with one draft that has a warning", () => {
+  assert.deepEqual(workflows.map(keyFor), [
+    "workflow:demo/feature-delivery", "workflow:demo/parallel-implementation", "workflow:demo/research-first",
+    "workflow:demo/issue-triage", "workflow:demo/hotfix-fast-path",
+  ]);
+  const findings = Object.fromEntries(workflows.map((item) => [item.id,
+    lintStandards(fixtures.items).filter((entry) => entry.kind === "workflow" && entry.id === item.id).map(({ severity, code }) => `${severity}: ${code}`)]));
+  assert.deepEqual(findings, {
+    "demo/feature-delivery": [], "demo/parallel-implementation": [], "demo/research-first": [], "demo/issue-triage": [],
+    "demo/hotfix-fast-path": ["warning: workflow_unapproved_plan"],
+  });
+  assert.deepEqual(Object.fromEntries(workflows.map((item) => [item.id, statusOf(keyFor(item))])), {
+    "demo/feature-delivery": "approved", "demo/parallel-implementation": "approved", "demo/research-first": "open",
+    "demo/issue-triage": "approved", "demo/hotfix-fast-path": "draft",
+  });
+
+  const [sequence, parallel] = workflows;
+  assert.deepEqual(workflowEdges(sequence).back, [{ from: "review", to: "implement", when: "changes_requested", max_rounds: 3 }]);
+  // Feature delivery ends by opening the pull request once the review approves the patch.
+  const openPr = sequence.steps.at(-1);
+  assert.equal(openPr.id, "open-pr");
+  assert.equal(producedKind(openPr), "pull-request");
+  assert.deepEqual(openPr.inputs, ["patch"]);
+  assert.deepEqual([openPr.agent.skills, openPr.agent.templates], [["create-pr"], ["pr-description"]]);
+  assert.deepEqual(sequence.edges.filter(({ to }) => to === "open-pr"), [{ from: "review", to: "open-pr", when: "approved" }]);
+  const branches = parallel.edges.filter(({ from }) => from === "approve-plan").map(({ to }) => to);
+  assert.equal(branches.length, 2);
+  const compare = parallel.steps.find(({ id }) => id === "compare");
+  assert.deepEqual(compare.inputs, ["plan", "patch-claude", "patch-codex"]);
+  assert.equal(producedKind(compare), "patch");
+  assert.equal(workflows.find(({ id }) => id === "demo/issue-triage").steps.length, 2);
+});
+
+test("the preview approves the pull request Skill and Template before the workflow that uses them", () => {
+  const position = (key) => changes.findIndex(({ keys }) => keys.includes(key));
+  for (const key of ["skill:create-pr", "template:pr-description"]) {
+    assert.equal(statusOf(key), "approved", key);
+    assert.ok(position(key) < position("workflow:demo/feature-delivery"), `${key} is approved first`);
+  }
+  assert.ok(fixtures.items.findIndex(({ kind }) => kind === "skill") < fixtures.items.findIndex(({ kind }) => kind === "workflow"));
+  const skill = fixtures.items.find(({ kind, id }) => kind === "skill" && id === "create-pr").body;
+  // One commit on the approved base, a new branch, the pull request opened with gh, and a stop without credentials.
+  for (const taught of ["--base <base-branch>", "--head <branch>", "--title", "--body-file", "gh pr create", "headRevision"]) {
+    assert.ok(skill.includes(taught), taught);
+  }
+  assert.match(skill, /one commit/u);
+  assert.match(skill, /stop and ask the user/iu);
+  // The commit's tree is the reviewed tree and its only parent the approved base, checked before anything is pushed.
+  const order = ["apply --index --whitespace=nowarn", "write-tree", "commit --no-verify", "rev-parse HEAD^{tree}", "rev-parse HEAD^@", "push origin"]
+    .map((taught) => [taught, skill.indexOf(taught)]);
+  for (const [taught, at] of order) assert.ok(at >= 0, taught);
+  assert.deepEqual(order.map(([taught]) => taught), [...order].sort((a, b) => a[1] - b[1]).map(([taught]) => taught));
+  assert.match(skill, /--no-verify` skips the commit hooks, because a hook must not change the reviewed tree/u);
+  const submit = skill.slice(skill.indexOf("Submit the pull-request record"));
+  for (const field of ["kind", "step", "session", "baseRevision", "patchSha256", "branch", "headRevision", "url", "description"]) {
+    assert.ok(submit.includes(`\`${field}\``), field);
+  }
+  assert.doesNotMatch(skill, /git push (?:-f|--force)|\+refs|gh pr merge|git merge/u);
+  const template = fixtures.items.find(({ kind, id }) => kind === "template" && id === "pr-description").body;
+  assert.deepEqual(template.match(/^## .+$/gmu), ["## Summary", "## Why", "## How it was tested", "## Risks"]);
+});
+
+test("every preview workflow step has a position on the canvas, and no two share one", () => {
+  for (const item of workflows) {
+    assert.deepEqual(Object.keys(item.layout).sort(), item.steps.map(({ id }) => id).sort(), `${item.id} places every step`);
+    const points = Object.values(item.layout).map(({ x, y }) => `${x},${y}`);
+    assert.equal(new Set(points).size, points.length, `${item.id} keeps steps apart`);
+  }
+});

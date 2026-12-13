@@ -43,7 +43,8 @@ export async function build(standardsDir: string): Promise<number> {
   });
 }
 
-function reportDiagnostics(result: Awaited<ReturnType<typeof compileStandards>>): void {
+/** Prints each compile diagnostic to stderr, one line each. */
+export function reportDiagnostics(result: Awaited<ReturnType<typeof compileStandards>>): void {
   for (const { severity, kind, id, field, message } of result.diagnostics) {
     console.error(`${severity}: ${kind} ${id}${field ? ` (${field})` : ""}: ${message}`);
   }

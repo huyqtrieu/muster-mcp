@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { AuthoredItem } from "@std/core";
 import { ApiError, itemKey } from "@std/core/authoring";
-import { DataSource, type EntityManager } from "typeorm";
+import { DataSource, type EntityManager, type SelectQueryBuilder } from "typeorm";
 import { z } from "zod";
 import type { Actor } from "../auth/actor.ts";
 import { AuthService } from "../auth/auth.service.ts";
@@ -11,6 +11,7 @@ import { Items } from "../catalog/item.entity.ts";
 import { Audits } from "../database/audit.entity.ts";
 import { ChangeItems, type ChangeItem } from "./change-item.entity.ts";
 import { Changes, type Change } from "./change.entity.ts";
+import { liveReviewItems } from "./live-review.ts";
 
 const submitBody = z.strictObject({
   title: z.string().trim().min(1).max(200).refine((value) => !value.includes("\0")),
@@ -22,7 +23,9 @@ const reviewBody = z.strictObject({
 });
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 
-const summary = ({ id, title, status, author, reviewer, note, createdAt }: Change) =>
+type ChangeSummary = Omit<Change, "reviewedAt">;
+type DetailRow = { key: string; version: number; before: string | null; after: string };
+const summary = ({ id, title, status, author, reviewer, note, createdAt }: ChangeSummary) =>
   ({ id, title, status, author, reviewer, note, createdAt: createdAt.toISOString() });
 const staleDraft = () => new ApiError(412, "draft_conflict", "Reload the selected drafts.");
 
@@ -32,20 +35,25 @@ const lockItems = async (tx: EntityManager, keys: string[]) => {
   return new Map(rows.map((item) => [item.key, item]));
 };
 
-const detail = async (db: EntityManager, change: Change) => {
-  const items = await db.getRepository(ChangeItems).createQueryBuilder("ci")
-    .innerJoin(Versions.options.name, "av", "av.itemKey = ci.itemKey AND av.version = ci.toVersion")
+const detailRows = (query: SelectQueryBuilder<Change>, itemJoin = "ci.changeId = c.id") =>
+  query.leftJoin(ChangeItems.options.name, "ci", itemJoin)
+    .leftJoin(Versions.options.name, "av", "av.itemKey = ci.itemKey AND av.version = ci.toVersion")
     .leftJoin(Versions.options.name, "bv", "bv.itemKey = ci.itemKey AND bv.version = ci.beforeVersion")
     .select("ci.itemKey", "key").addSelect("ci.toVersion", "version")
     .addSelect("bv.body", "before").addSelect("av.body", "after")
-    .where("ci.changeId = :id", { id: change.id }).orderBy("ci.position")
-    .getRawMany<{ key: string; version: number; before: string | null; after: string }>();
-  return {
-    ...summary(change),
-    items: items.map(({ key, version, before, after }) => ({
-      key, version, before: before === null ? null : JSON.parse(before) as AuthoredItem, after: JSON.parse(after) as AuthoredItem,
-    })),
-  };
+    .orderBy("ci.position");
+
+const changeDetail = (change: ChangeSummary, rows: DetailRow[]) => ({
+  ...summary(change),
+  items: rows.map(({ key, version, before, after }) => ({
+    key, version, before: before === null ? null : JSON.parse(before) as AuthoredItem, after: JSON.parse(after) as AuthoredItem,
+  })),
+});
+
+const detail = async (db: EntityManager, change: Change) => {
+  const rows = await detailRows(db.getRepository(Changes).createQueryBuilder("c"))
+    .where("c.id = :id AND av.version IS NOT NULL", { id: change.id }).getRawMany<DetailRow>();
+  return changeDetail(change, rows);
 };
 
 @Injectable()
@@ -92,9 +100,37 @@ export class ChangesService {
       }
       if (foreign) throw new ApiError(403, "forbidden", "Only the author of a draft can submit it.");
       if (approved) throw new ApiError(409, "already_approved", "Select a draft that is not already approved.");
+
+      // Saves, approvals, and submissions touching these items serialize on the same item locks.
+      const matches = liveReviewItems(tx)
+        .innerJoin(Items.options.name, "selected", "selected.key = ci.itemKey AND selected.draftVersion = ci.toVersion")
+        .andWhere("ci.itemKey IN (:...keys)", { keys })
+        .select("c.id", "id").groupBy("c.id");
+      const total = matches.subQuery().select("COUNT(*)").from(ChangeItems, "whole")
+        .where("whole.changeId = c.id").getQuery();
+      const bestMatch = matches.addSelect(`COUNT(*) = :size AND COUNT(*) = ${total}`, "exact")
+        .setParameter("size", keys.length)
+        .orderBy("exact", "DESC").addOrderBy("c.createdAt", "ASC").addOrderBy("c.id", "ASC")
+        .limit(1);
+      // Rejection need not lock the selected items. Read the match and its detail in one
+      // statement snapshot rather than locking a Change after taking the item locks.
+      const winner = tx.getRepository(Changes).createQueryBuilder("c")
+        .innerJoin(`(${bestMatch.getQuery()})`, "live", "live.id = c.id")
+        .setParameters(bestMatch.getParameters());
+      const rows = await detailRows(winner, "live.exact AND ci.changeId = c.id")
+        .addSelect("live.exact", "exact")
+        .addSelect("c.id", "id").addSelect("c.title", "title").addSelect("c.status", "status")
+        .addSelect("c.author", "author").addSelect("c.reviewer", "reviewer")
+        .addSelect("c.note", "note").addSelect("c.createdAt", "createdAt")
+        .getRawMany<ChangeSummary & DetailRow & { exact: boolean }>();
+      if (rows[0]) {
+        if (!rows[0].exact) throw new ApiError(409, "draft_already_in_review", "Reload the item to find its open Change.");
+        return { change: changeDetail(rows[0], rows), created: false };
+      }
+
       await tx.insert(Changes, change);
       await tx.insert(ChangeItems, selected);
-      return detail(tx, change);
+      return { change: await detail(tx, change), created: true };
     });
   }
 

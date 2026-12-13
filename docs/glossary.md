@@ -15,6 +15,14 @@ _Avoid_: Brief, per-task profile
 The guidance for one assignment, drawn from an **Agent Profile** and the standards relevant to that assignment's project, task, and target files. It is advisory and does not grant permissions.
 _Avoid_: Agent Profile, policy enforcement
 
+**Skill**:
+Approved instructions that teach an agent how to do one kind of work, such as opening a pull request. An agent step names the Skills it uses, and its bundle stages each one beside the step's **Brief**. A Skill is advisory and never affects which Rules apply.
+_Avoid_: asset (the reviewed external planning, TDD, verification and review assets)
+
+**Template**:
+The approved format of an output an agent writes, such as a pull request description. An agent step names its Templates, and the agent writes the step's output in that format. Nothing fills in or checks a Template automatically.
+_Avoid_: example (a starter workflow in the workflow editor)
+
 **Discovery Tag**:
 A topic label on a Rule, Project, or **Agent Profile** that helps people and agents find relevant guidance. It does not determine whether a Rule applies or grant access.
 

@@ -2,6 +2,8 @@
 
 Muster is a workspace for versioning team coding standards. Authors draft rules, agent profiles, and other standards in a web console. A reviewer approves changes before MCP clients can discover or read them. A separate offline CLI compiles YAML standards and turns them into task briefs or native Claude Code files.
 
+See the [portable agent workflow guide](docs/portable-agent-workflow.md) to prepare a task bundle, resume from a handoff, or check which client capabilities have been verified.
+
 ## Run the local preview
 
 You'll need Node.js 22.18 or newer, pnpm 12.28.0, and Docker with the Compose plugin.
@@ -27,6 +29,8 @@ docker compose --project-name muster-mcp-nest-preview --env-file /dev/null -f do
 1. In the NestJS preview, sign in as **Admin** and open **Connect MCP**. Issue a token for an active team member and save it when shown.
 2. Set `MUSTER_MCP_TOKEN` in your MCP client's environment. Don't put the token itself in a configuration file or commit it to Git.
 3. Use the configuration shown in **Connect MCP**. For Claude Code, put it in `.mcp.json` at the root of your client project. The transport is Streamable HTTP at `http://127.0.0.1:8789/mcp`, with `Authorization: Bearer ${MUSTER_MCP_TOKEN}`.
+
+The same endpoint and token configuration work with both 2025-handshake clients and clients pinned to MCP `2026-07-28`. Both tools publish input and output schemas and return equivalent structured data and JSON text. The `get_standard` output schema describes the authored content for each item kind. MCP HTTP replies use `Cache-Control: no-store` on both protocols.
 
 | Tool | Purpose |
 | --- | --- |

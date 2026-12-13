@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "assets": {
+    "planning": {
+      "source": "obra/superpowers",
+      "revision": "b7a8f76985f1e93e75dd2f2a3b424dc731bd9d37",
+      "mode": "manual",
+      "entrypoint": {
+        "path": "superpowers/skills/writing-plans/SKILL.md",
+        "sha256": "90056bad3d5f196fa7c9fec0ffe592e6d9c86bc983e406642a51d1a4198b7024"
+      },
+      "companions": []
+    },
+    "tdd": {
+      "source": "mattpocock/skills",
+      "mode": "manual",
+      "entrypoint": {
+        "path": "mattpocock/skills/engineering/tdd/SKILL.md",
+        "sha256": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0"
+      },
+      "companions": [
+        {
+          "path": "mattpocock/skills/engineering/tdd/tests.md",
+          "sha256": "859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a"
+        },
+        {
+          "path": "mattpocock/skills/engineering/tdd/mocking.md",
+          "sha256": "3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef"
+        },
+        {
+          "path": "mattpocock/skills/engineering/codebase-design/SKILL.md",
+          "sha256": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2"
+        }
+      ]
+    },
+    "verification": {
+      "source": "obra/superpowers",
+      "revision": "b7a8f76985f1e93e75dd2f2a3b424dc731bd9d37",
+      "mode": "manual",
+      "entrypoint": {
+        "path": "superpowers/skills/verification-before-completion/SKILL.md",
+        "sha256": "ea52d15aabaf72bc6b558efe2c126f161b53961090ddcd712000273bfe8c7b6c"
+      },
+      "companions": []
+    },
+    "reviewer": {
+      "source": "obra/superpowers",
+      "revision": "b7a8f76985f1e93e75dd2f2a3b424dc731bd9d37",
+      "mode": "manual",
+      "entrypoint": {
+        "path": "superpowers/agents/code-reviewer.md",
+        "sha256": "b17be291994b798cf34b74c5d0afcb9da92dd466453557933161cc4e7332029d"
+      },
+      "companions": []
+    }
+  }
+}

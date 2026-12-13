@@ -8,20 +8,30 @@ export const PageHeading = ({ title, action }: { title: string; action?: ReactNo
   </header>
 );
 
-export const DetailHeading = ({ title, label, icon: Icon, identity, badges, children, compact }: {
-  title: string; label: string; icon: LucideIcon; identity?: string; badges?: ReactNode; children?: ReactNode; compact?: boolean;
+/**
+ * One heading pattern for every detail view: an icon, then the title with its badges (led by the kind) on one line,
+ * then one meta line that starts with the literal identity. Anything else the view needs sits in `children` below.
+ */
+export const DetailHeading = ({ title, label, icon: Icon, identity, badges, meta, children }: {
+  title: string; label?: string; icon: LucideIcon; identity?: string; badges?: ReactNode; meta?: ReactNode;
+  children?: ReactNode;
 }) => (
-  <header className={compact ? "detail-heading configuration-heading" : "panel detail-heading"}>
-    <div className="detail-heading-main">
-      <span className="detail-icon"><Icon size={20} aria-hidden="true" /></span>
-      <div className="detail-title">
-        <p className="eyebrow">{label}</p>
+  <header className="detail-heading">
+    <span className="detail-icon" title={label}><Icon size={18} aria-hidden="true" /></span>
+    <div className="detail-title">
+      <div className="detail-title-row">
         <h1>{title}</h1>
-        {identity && <code className="configuration-identity">{identity}</code>}
-        {badges && <div className="actions detail-badges">{badges}</div>}
+        {(label || badges) && <div className="detail-badges">
+          {label && <span className="kind-badge">{label}</span>}
+          {badges}
+        </div>}
       </div>
+      {(identity || meta) && <div className="detail-meta">
+        {identity && <code className="detail-identity">{identity}</code>}
+        {meta}
+      </div>}
     </div>
-    {children}
+    {children && <div className="detail-heading-extra">{children}</div>}
   </header>
 );
 
@@ -32,6 +42,7 @@ export const JumpLink = ({ target, children, className = "detail-link" }: {
     event.preventDefault();
     const anchor = document.getElementById(target);
     anchor?.focus({ preventScroll: true });
-    anchor?.scrollIntoView({ block: "start" });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    anchor?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
   }}>{children}</a>
 );

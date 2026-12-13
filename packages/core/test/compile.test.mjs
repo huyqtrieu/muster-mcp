@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as core from "@std/core";
-import { goldenStandards } from "../test-support/fixtures.mjs";
+import { goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 import { compileSample, fixture, rule } from "../test-support/resolve.mjs";
 
 const options = { version: 1, today: "2026-01-01" };
@@ -268,4 +269,61 @@ test("compile rejects a snapshot that exceeds the format-2 byte cap", async () =
   const result = await compileSample(...rules);
   assert.ok(!result.snapshot, "an oversized snapshot must not be published");
   assert.match(result.diagnostics.find(({ code }) => code === "snapshot_size").message, /UTF-8 bytes.*limit/u);
+});
+
+test("compileStandards records the requested org and defaults to local", async () => {
+  const items = await core.loadStandards(goldenStandards());
+  const named = await core.compileStandards(items, { version: 7, org: "muster" });
+  assert.ok(named.snapshot, JSON.stringify(named.diagnostics));
+  assert.equal(named.snapshot.org, "muster");
+  assert.equal(named.snapshot.version, 7);
+  const local = await core.compileStandards(items, options);
+  assert.equal(local.snapshot?.org, "local");
+});
+
+const sha256 = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const withNativeEffort = (items) => items.map((item) => item.kind === "agent" ? {
+  ...item, native: { ...item.native, description: "Fixture author", effort: "high" },
+} : item);
+
+test("compileStandards keeps skills and templates in a format 4 snapshot", async () => {
+  const golden = await core.loadStandards(goldenStandards());
+  const { snapshot, diagnostics } = await core.compileStandards([...golden, template(), skill()], options);
+  assert.ok(snapshot, JSON.stringify(diagnostics));
+  assert.equal(snapshot.format, 4);
+  assert.equal(snapshot.min_runtime, "0.0.3");
+  assert.deepEqual(core.snapshotSchema.parse(snapshot), snapshot);
+  assert.deepEqual(snapshot.items.filter(({ kind }) => kind === "skill" || kind === "template"), [{
+    kind: "skill", id: "create-pr", name: "Create a pull request", description: "Use when a step opens the pull request.",
+    body: "# Create a pull request\n\nPush one new branch, then open the pull request.\n", digest: await core.digest(skill()),
+  }, {
+    kind: "template", id: "pr-description", name: "Pull request description", description: "The pull request description.",
+    body: "## Summary\n\n## Why\n\n## How it was tested\n\n## Risks\n", digest: await core.digest(template()),
+  }]);
+  const legacy = (await core.compileStandards(golden, options)).snapshot;
+  assert.deepEqual(snapshot.items.filter(({ kind }) => kind !== "skill" && kind !== "template"), legacy.items);
+  assert.deepEqual({ ...snapshot, format: legacy.format, min_runtime: legacy.min_runtime, items: legacy.items }, legacy);
+
+  for (const extra of [[skill()], [template()]]) {
+    assert.equal((await core.compileStandards([...golden, ...extra], options)).snapshot.format, 4, extra[0].kind);
+  }
+  const effort = (await core.compileStandards([...withNativeEffort(golden), skill()], options)).snapshot;
+  assert.equal(effort.format, 4);
+  assert.equal(core.snapshotSchema.parse(effort).items.find(({ kind }) => kind === "agent").native.effort, "high");
+
+  for (const older of [{ format: 3, min_runtime: "0.0.2" }, { format: 2, min_runtime: "0.0.1" }]) {
+    assert.equal(core.snapshotSchema.safeParse({ ...snapshot, ...older }).success, false, JSON.stringify(older));
+  }
+  assert.equal(core.snapshotSchema.safeParse({ ...snapshot, min_runtime: "0.0.2" }).success, false);
+});
+
+test("catalogs without skills or templates compile unchanged", async () => {
+  // Snapshot bytes captured before Skills and Templates existed.
+  const golden = await core.loadStandards(goldenStandards());
+  const legacy = (await core.compileStandards(golden, options)).snapshot;
+  assert.equal(legacy.format, 2);
+  assert.equal(sha256(legacy), "76f4faf7c67565166159f9c9d32c0fd5a2699ba06dde1a2a08caa830a45ab8de");
+  const effort = (await core.compileStandards(withNativeEffort(golden), options)).snapshot;
+  assert.equal(effort.format, 3);
+  assert.equal(sha256(effort), "8e045f8c44ed29275e40c3d79affed6400508b82b90b3a6dd814d04470844634");
 });

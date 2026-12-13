@@ -1,26 +1,37 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Check, ShieldCheck, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { changePath, request, type ChangeDetail } from "../../shared/api/authoring.ts";
 import { Diagnostics, errorDiagnostics } from "../../shared/standards/diagnostics.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { Failure } from "../../shared/ui/feedback.tsx";
+import { useToast } from "../../shared/ui/kokonut/promise-toast.tsx";
 
 type Decision = "approve" | "reject";
 
-export const ChangeReview = ({ id, onReviewed, reload }: {
-  id: string; onReviewed: (change: ChangeDetail) => void; reload: () => void;
+export const ChangeReview = ({ id, title, submittedVersions, mcpConnect, onReviewed, reload }: {
+  id: string; title: string; submittedVersions: string; mcpConnect: boolean;
+  onReviewed: (change: ChangeDetail) => void; reload: () => void;
 }) => {
   const [note, setNote] = useState("");
   const [decision, setDecision] = useState<Decision>("approve");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [noteError, setNoteError] = useState("");
+  const noteField = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const toast = useToast();
 
   const choose = (next: Decision, element: HTMLButtonElement) => {
+    if (next === "reject" && !note.trim()) {
+      setNoteError("Add a note before rejecting, so the author knows what to change.");
+      noteField.current?.querySelector("textarea")?.focus();
+      return;
+    }
+    setNoteError("");
     trigger.current = element;
     setDecision(next);
     setError(undefined);
@@ -32,8 +43,13 @@ export const ChangeReview = ({ id, onReviewed, reload }: {
     setBusy(true);
     setError(undefined);
     try {
-      const updated = await request<ChangeDetail>(`${changePath(id)}/review`, {
+      const updated = await toast.promise(request<ChangeDetail>(`${changePath(id)}/review`, {
         method: "POST", body: { decision, ...(note.trim() ? { note: note.trim() } : {}) },
+      }), {
+        loading: decision === "approve" ? "Recording approval" : "Recording rejection", waiting: title,
+        success: (reviewed) => [reviewed.status === "approved" ? "Approval recorded" : "Rejection recorded", title],
+        // The review panel reports a failure in place, with its diagnostics.
+        error: false,
       });
       setOpen(false);
       onReviewed(updated);
@@ -45,10 +61,13 @@ export const ChangeReview = ({ id, onReviewed, reload }: {
     }
   };
 
-  return <section className="panel flow review-actions" aria-labelledby="review-heading">
-    <h2 id="review-heading" tabIndex={-1} className="section-heading"><ShieldCheck size={17} aria-hidden="true" />Record a review</h2>
-    <p className="muted">Approve the exact versions shown above, or reject the change to send it back to the author.</p>
-    <TextField label="Review note (optional)" rows={3} value={note} onChange={setNote} disabled={busy} />
+  return <div className="review-actions">
+    <p className="muted">Approve the exact versions shown, or reject the change to send it back to the author.</p>
+    <div ref={noteField}>
+      <TextField label="Review note" rows={3} value={note} disabled={busy} error={noteError || undefined}
+        hint="Optional when approving. Required when rejecting: tell the author what to change."
+        onChange={(next) => { setNote(next); if (next.trim()) setNoteError(""); }} />
+    </div>
     <div className="actions">
       <Button type="button" disabled={busy} onClick={(event) => choose("approve", event.currentTarget)}>
         <Check aria-hidden="true" />Approve
@@ -70,10 +89,13 @@ export const ChangeReview = ({ id, onReviewed, reload }: {
         <AlertDialog.Backdrop className="review-backdrop" />
         <AlertDialog.Popup className="panel flow review-dialog" initialFocus={cancel} finalFocus={trigger}>
           <AlertDialog.Title>{decision === "approve" ? "Approve this change?" : "Reject this change?"}</AlertDialog.Title>
-          <AlertDialog.Description className="muted">
-            {decision === "approve"
-              ? "The submitted versions become the approved standards. This does not deploy or update agent configuration."
-              : "The change closes without changing any approved version."}
+          <AlertDialog.Description className="review-context muted">
+            <span><strong>{title}</strong><br /><span>{submittedVersions}</span></span>
+            <span>{decision === "approve"
+              ? `The submitted versions become the approved standards in this workspace.${mcpConnect
+                ? " MCP clients with access can read these versions." : ""} This does not deploy or update agent configuration.`
+              : "The change closes without changing any approved version. The author keeps their draft and can submit a revision."}</span>
+            {note.trim() && <span className="review-note-preview"><strong>Your note:</strong> {note.trim()}</span>}
           </AlertDialog.Description>
           <div className="actions review-dialog-actions">
             <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>Cancel</AlertDialog.Close>
@@ -84,5 +106,5 @@ export const ChangeReview = ({ id, onReviewed, reload }: {
         </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>
-  </section>;
+  </div>;
 };

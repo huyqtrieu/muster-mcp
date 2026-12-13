@@ -1,15 +1,13 @@
 import { parseDocument } from "yaml";
 import type { z } from "zod";
 import { sha256Hex } from "./hash.ts";
-import { isRelativePath } from "./path.ts";
+import { isKitPayloadPath, isRelativePath } from "./path.ts";
 import { authoredItemSchema, fixtureSchema, kitDescriptorSchema, type AuthoredItem } from "./schema.ts";
 
 export interface StandardsFile {
   path: string;
   text: string;
 }
-
-const kitContent = /^kits\/([^/]+)\/files\/.+$/u;
 
 function parseYaml(path: string, text: string): unknown {
   const doc = parseDocument(text, {
@@ -59,15 +57,30 @@ function identity(path: string): Identity | undefined {
   if (path === "settings.yaml") return { kind: "settings", id: "settings" };
   const patterns = [
     ["rule", /^rules\/(.+)\.yaml$/u],
+    ["workflow", /^workflows\/(.+)\.yaml$/u],
     ["stack", /^stacks\/([^/]+)\.yaml$/u],
     ["agent", /^agents\/([^/]+)\.yaml$/u],
     ["project", /^projects\/([^/]+)\.yaml$/u],
     ["kit", /^kits\/([^/]+)\/kit\.yaml$/u],
+    ["skill", /^skills\/([^/]+)\/SKILL\.md$/u],
+    ["template", /^templates\/([^/]+)\.md$/u],
   ] as const;
   for (const [kind, pattern] of patterns) {
     const id = pattern.exec(path)?.[1];
     if (id) return { kind, id };
   }
+}
+
+/**
+ * A Skill or Template file: YAML front matter between "---" lines, a blank line, then the Markdown body. The blank line
+ * and one final line break belong to the file, not the body, so export writes the same bytes back.
+ */
+function parseMarkdown(path: string, text: string): Record<string, unknown> {
+  const match = /^---\r?\n((?:.*\r?\n)*?)---(?:\r?\n|$)/u.exec(text);
+  if (!match) throw new Error(`${path}: expected YAML front matter between "---" lines, then the body`);
+  const fields = mapping(parseYaml(path, match[1]!), path);
+  if (Object.hasOwn(fields, "body")) throw new Error(`${path}: write the body after the front matter, not as a body field`);
+  return { ...fields, body: text.slice(match[0].length).replace(/^\r?\n/u, "").replace(/\r?\n$/u, "") };
 }
 
 function withIdentity(value: unknown, expected: Identity, source: string): Record<string, unknown> {
@@ -107,11 +120,11 @@ function indexFiles(files: readonly StandardsFile[]): Map<string, string> {
 export async function loadStandards(files: readonly StandardsFile[]): Promise<AuthoredItem[]> {
   const sources = indexFiles(files);
   const ordered = [...sources.keys()].sort();
-  const unclaimed = new Set(ordered.filter((path) => kitContent.test(path)));
+  const unclaimed = new Set(ordered.filter(isKitPayloadPath));
   const items: AuthoredItem[] = [];
   const fixtureIds = new Set<string>();
   for (const path of ordered) {
-    if (kitContent.test(path)) continue;
+    if (isKitPayloadPath(path)) continue;
     if (path === "fixtures.yaml") {
       const list = parseYaml(path, sources.get(path)!);
       if (!Array.isArray(list)) throw new Error(`${path}: expected a YAML sequence`);
@@ -127,7 +140,9 @@ export async function loadStandards(files: readonly StandardsFile[]): Promise<Au
     }
     const item = identity(path);
     if (!item) throw new Error(`${path}: unknown standards file`);
-    const value = withIdentity(parseYaml(path, sources.get(path)!), item, path);
+    const text = sources.get(path)!;
+    const markdown = item.kind === "skill" || item.kind === "template";
+    const value = withIdentity(markdown ? parseMarkdown(path, text) : parseYaml(path, text), item, path);
     if (item.kind !== "kit") {
       items.push(validate(authoredItemSchema, value, path));
       continue;

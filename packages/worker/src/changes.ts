@@ -23,6 +23,15 @@ type Summary = {
 };
 type ChangeRow = Summary & { key: string; version: number; before: string | null; after: string };
 const summaryFields = "c.id, c.title, c.status, c.author, c.reviewer, c.note, c.created_at AS createdAt";
+const detailFields = `${summaryFields}, ci.item_key AS key, ci.to_version AS version, bv.body AS before, av.body AS after`;
+const versionJoins = `
+  LEFT JOIN item_version av ON av.item_key = ci.item_key AND av.version = ci.to_version
+  LEFT JOIN item_version bv ON bv.item_key = ci.item_key AND bv.version = ci.before_version
+`;
+export const basisIsCurrent = `NOT EXISTS (
+  SELECT 1 FROM change_item basis JOIN item current_item ON current_item.key = basis.item_key
+  WHERE basis.change_id = c.id AND current_item.approved_version IS NOT basis.before_version
+)`;
 
 export async function listChanges(db: D1Database) {
   const { results } = await db.prepare(`
@@ -33,18 +42,19 @@ export async function listChanges(db: D1Database) {
 
 export async function getChange(db: D1Database, id: string) {
   const { results } = await db.prepare(`
-    SELECT ${summaryFields}, ci.item_key AS key, ci.to_version AS version, bv.body AS before, av.body AS after
-    FROM change_record c JOIN change_item ci ON ci.change_id = c.id
-    JOIN item_version av ON av.item_key = ci.item_key AND av.version = ci.to_version
-    LEFT JOIN item_version bv ON bv.item_key = ci.item_key AND bv.version = ci.before_version
-    WHERE c.id = ? ORDER BY ci.position
+    SELECT ${detailFields}
+    FROM change_record c JOIN change_item ci ON ci.change_id = c.id ${versionJoins}
+    WHERE c.id = ? AND av.version IS NOT NULL ORDER BY ci.position
   `).bind(id).all<ChangeRow>();
   const first = results[0];
   if (!first) throw new ApiError(404, "not_found");
-  const { key: _key, version: _version, before: _before, after: _after, ...summary } = first;
+  return changeDetail(first, results);
+}
+
+function changeDetail({ id, title, status, author, reviewer, note, createdAt }: Summary, rows: ChangeRow[]) {
   return {
-    ...summary,
-    items: results.map(({ key, version, before, after }) => ({
+    id, title, status, author, reviewer, note, createdAt,
+    items: rows.map(({ key, version, before, after }) => ({
       key, version,
       before: before === null ? null : JSON.parse(before) as AuthoredItem,
       after: JSON.parse(after) as AuthoredItem,
@@ -57,7 +67,15 @@ const selectionJoin = `
   LEFT JOIN item i ON i.key = r.value ->> '$.key'
   LEFT JOIN item_version d ON d.item_key = i.key AND d.version = i.draft_version
 `;
-type SelectionStatus = { stale: number; foreignDraft: number; alreadyApproved: number };
+const matchingReviews = `
+  FROM json_each(?5) r JOIN item i ON i.key = r.value ->> '$.key'
+  JOIN change_item ci ON ci.item_key = i.key AND ci.to_version = i.draft_version
+  JOIN change_record c ON c.id = ci.change_id
+  WHERE c.status = 'open' AND ${basisIsCurrent} AND c.id != ?4
+`;
+type SubmissionRow = (ChangeRow | { id: null }) & {
+  stale: number; foreignDraft: number; alreadyApproved: number; exact: number | null;
+};
 
 export async function submitChange(request: Request, db: D1Database, actor: Actor) {
   const parsed = submitBody.safeParse(await readJson(request, 96 * 1024));
@@ -68,42 +86,66 @@ export async function submitChange(request: Request, db: D1Database, actor: Acto
   }
   const id = crypto.randomUUID();
   const selection = JSON.stringify(items);
-  const [created, , checked] = await db.batch<SelectionStatus>([
+  const [created, , checked] = await db.batch<SubmissionRow>([
     actorStatement(db, actor, `
       INSERT INTO change_record (id, title, author, created_at)
-      SELECT ?4, ?5, ?2, ?6 WHERE ${activeActor}
+      SELECT ?4, ?6, ?2, ?7 WHERE ${activeActor}
         AND NOT EXISTS (
-          SELECT 1 FROM json_each(?7) r ${selectionJoin}
+          SELECT 1 FROM json_each(?5) r ${selectionJoin}
           WHERE d.etag IS NOT (r.value ->> '$.etag')
             OR d.author IS NOT ?2 OR i.draft_version IS i.approved_version
         )
-    `, id, title, new Date().toISOString(), selection),
+        AND NOT EXISTS (SELECT 1 ${matchingReviews})
+    `, id, selection, title, new Date().toISOString()),
     db.prepare(`
       INSERT INTO change_item (change_id, item_key, position, before_version, to_version)
       SELECT c.id, i.key, r.key, i.approved_version, i.draft_version
       FROM json_each(?1) r ${selectionJoin} JOIN change_record c ON c.id = ?2
     `).bind(selection, id),
-    db.prepare(`
-      SELECT
-        d.etag IS NOT (r.value ->> '$.etag') AS stale,
-        d.author IS NOT ?1 AS foreignDraft,
-        i.draft_version IS i.approved_version AS alreadyApproved
-      FROM json_each(?2) r ${selectionJoin}
-      WHERE NOT EXISTS (SELECT 1 FROM change_record WHERE id = ?3)
-    `).bind(actor.email, selection, id),
+    // Read the authorized winner and its detail before the batch commits. Invalid
+    // selections and partial matches don't join any Change detail.
+    actorStatement(db, actor, `
+      WITH checks AS (
+        SELECT MAX(d.etag IS NOT (r.value ->> '$.etag')) AS stale,
+          MAX(d.author IS NOT ?2) AS foreignDraft,
+          MAX(i.draft_version IS i.approved_version) AS alreadyApproved
+        FROM json_each(?5) r ${selectionJoin}
+      ), created_change AS (
+        SELECT id FROM change_record WHERE id = ?4
+      ), best_match AS (
+        SELECT c.id, COUNT(*) = json_array_length(?5)
+          AND COUNT(*) = (SELECT COUNT(*) FROM change_item whole WHERE whole.change_id = c.id) AS exact
+        ${matchingReviews} AND ${activeActor}
+          AND NOT EXISTS (SELECT 1 FROM created_change)
+          AND EXISTS (SELECT 1 FROM checks WHERE NOT stale AND NOT foreignDraft AND NOT alreadyApproved)
+        GROUP BY c.id ORDER BY exact DESC, c.created_at, c.id LIMIT 1
+      )
+      SELECT checks.*, best_match.exact, ${detailFields}
+      FROM checks LEFT JOIN best_match ON true
+      LEFT JOIN change_record c ON c.id = COALESCE(
+        (SELECT id FROM created_change),
+        CASE WHEN best_match.exact THEN best_match.id END
+      )
+      LEFT JOIN change_item ci ON ci.change_id = c.id ${versionJoins}
+      ORDER BY ci.position
+    `, id, selection),
   ]);
-  if (!created?.meta.changes) {
-    const checks = checked?.results ?? [];
-    if (checks.some(({ stale }) => stale)) throw new ApiError(412, "draft_conflict", "Reload the selected drafts.");
-    if (checks.some(({ foreignDraft }) => foreignDraft)) {
+  const wasCreated = !!created?.meta.changes;
+  const rows = checked?.results ?? [];
+  const check = rows[0];
+  if (!wasCreated) {
+    if (check?.stale) throw new ApiError(412, "draft_conflict", "Reload the selected drafts.");
+    if (check?.foreignDraft) {
       throw new ApiError(403, "forbidden", "Only the author of a draft can submit it.");
     }
-    if (checks.some(({ alreadyApproved }) => alreadyApproved)) {
+    if (check?.alreadyApproved) {
       throw new ApiError(409, "already_approved", "Select a draft that is not already approved.");
     }
-    throw new ApiError(403, "forbidden");
+    if (check?.exact === 0) throw new ApiError(409, "draft_already_in_review", "Reload the item to find its open Change.");
   }
-  return getChange(db, id);
+  if (!check?.id) throw new ApiError(403, "forbidden");
+  const detail = rows.filter((row): row is SubmissionRow & ChangeRow => row.id !== null);
+  return { change: changeDetail(check, detail), created: wasCreated };
 }
 
 export async function reviewChange(request: Request, db: D1Database, actor: Actor, id: string) {
@@ -114,10 +156,7 @@ export async function reviewChange(request: Request, db: D1Database, actor: Acto
   const result = await actorStatement(db, actor, `
     UPDATE change_record AS c SET status = ?5, reviewer = ?2, note = ?6, reviewed_at = ?7
     WHERE c.id = ?4 AND c.status = 'open' AND c.author != ?2 AND ${activeActor}
-      AND (?5 = 'rejected' OR NOT EXISTS (
-        SELECT 1 FROM change_item ci JOIN item i ON i.key = ci.item_key
-        WHERE ci.change_id = c.id AND i.approved_version IS NOT ci.before_version
-      ))
+      AND (?5 = 'rejected' OR ${basisIsCurrent})
     RETURNING id
   `, id, decision === "approve" ? "approved" : "rejected", note ?? null, new Date().toISOString()).first();
   if (!result) {

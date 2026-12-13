@@ -9,7 +9,8 @@ interface Assignment {
   targets: readonly (RuleTarget & { versions?: ReadonlyMap<string, string> })[];
 }
 type Unit = { kind: string; id: string; digest: string };
-type Part = { text: string; unit?: string };
+type Kit = Extract<Snapshot["items"][number], { kind: "kit" }>;
+type Part = { text: string; unit?: string; fullRule?: string; kit?: Kit };
 type Must = { full: Part; ref: Part };
 
 function unit({ kind, id, digest }: Unit): string {
@@ -60,9 +61,12 @@ function rowsSize(rows: readonly Part[]): number {
 
 function render(sections: readonly Part[][], truncated: boolean) {
   const included = sections.filter((section) => section.length);
+  const parts = included.flat();
   const text = included.map((section) => section.map((part) => part.text).join("\n")).join("\n\n");
   return { text: text ? `${text}\n` : "", truncated,
-    units: included.flat().flatMap((part) => part.unit === undefined ? [] : [part.unit]) };
+    units: parts.flatMap(({ unit }) => unit === undefined ? [] : [unit]),
+    fullRules: new Set(parts.flatMap(({ fullRule }) => fullRule === undefined ? [] : [fullRule])),
+    referencedKits: parts.flatMap(({ kit }) => kit === undefined ? [] : [kit]) };
 }
 
 function fitOverflow(cap: number, context: readonly Part[][], musts: readonly Must[], shouldNotice: Part | undefined,
@@ -101,6 +105,12 @@ function fitOverflow(cap: number, context: readonly Part[][], musts: readonly Mu
 
 /** Compose an offline Brief from a snapshot and already resolved repository context. */
 export function composeBrief(snapshot: Snapshot, assignment: Assignment) {
+  const { text, truncated, units } = composeBriefWithReferences(snapshot, assignment);
+  return { text, truncated, units };
+}
+
+/** Capture what the rendered Brief leaves to offline follow-up, without parsing its prose. */
+export function composeBriefWithReferences(snapshot: Snapshot, assignment: Assignment) {
   const { role, project, targets } = assignment;
   const { selected, entries, taskTags } = resolveRules(snapshot, assignment);
   const active = activeTargets(project, targets.length ? targets : [{ stacks: [] }]);
@@ -151,7 +161,7 @@ export function composeBrief(snapshot: Snapshot, assignment: Assignment) {
     const text = `[${rule.level} ${rule.id}@${rule.digest}] ${rule.level === "must" ? rule.body
       : `${summary ? `${summary} ` : ""}(pull id rule:${rule.id} for the full text)`}`;
     const full = { text, unit: rule.level === "must" || summary ? unit(rule) : undefined };
-    if (rule.level === "must") musts.push({ full, ref: { text: `pull id rule:${rule.id}` } });
+    if (rule.level === "must") musts.push({ full: { ...full, fullRule: rule.id }, ref: { text: `pull id rule:${rule.id}` } });
     else shoulds.push(full);
   }
   const linkedKits = new Set([...(profile?.kind === "agent" ? profile.kits : []),
@@ -162,7 +172,7 @@ export function composeBrief(snapshot: Snapshot, assignment: Assignment) {
   for (const kit of snapshot.items) {
     if (kit.kind !== "kit" || (!linkedKits.has(kit.id) && (!active.length || whenMismatch(kit.when, project, active)))) continue;
     const summary = inline(kit.summary);
-    const row = { text: `- kit:${kit.id}${summary ? `: ${summary}` : ""}` };
+    const row = { text: `- kit:${kit.id}${summary ? `: ${summary}` : ""}`, kit };
     const size = rowSize(row);
     if (kits.length === 4 || size > 101 || kitSize + size > 400) {
       truncated = true;
@@ -198,12 +208,15 @@ export function composeBrief(snapshot: Snapshot, assignment: Assignment) {
   if (kitCount > 2 && size() > cap) kitCount = 2;
 
   const kitSection = kitCount ? [kitHeading, ...kits.slice(0, kitCount)] : [];
+  let rendered;
   if (size() > cap) {
-    return fitOverflow(cap, sections, musts, shouldStart ? shouldNotice() : undefined, ruleHeading, kitSection, more);
+    rendered = fitOverflow(cap, sections, musts, shouldStart ? shouldNotice() : undefined, ruleHeading, kitSection, more);
+  } else {
+    if (selected.length) sections.push([ruleHeading(selected.length - shouldStart), ...fullMusts, ...shoulds.slice(shouldStart),
+      ...(shouldStart ? [shouldNotice()] : [])]);
+    sections.push(kitSection, [more]);
+    rendered = render(sections, truncated || shouldStart > 0 || kitCount < kits.length);
   }
-  if (selected.length) sections.push([ruleHeading(selected.length - shouldStart), ...fullMusts, ...shoulds.slice(shouldStart),
-    ...(shouldStart ? [shouldNotice()] : [])]);
-  sections.push(kitSection);
-  sections.push([more]);
-  return render(sections, truncated || shouldStart > 0 || kitCount < kits.length);
+  const { fullRules, ...brief } = rendered;
+  return { ...brief, supplementalRules: selected.filter(({ id }) => !fullRules.has(id)) };
 }

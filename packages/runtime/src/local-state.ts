@@ -12,19 +12,23 @@ export function stdHome(): string {
   return home;
 }
 
-async function readJson(path: string): Promise<unknown> {
-  let text: string;
+async function readJsonFile(path: string): Promise<{ value: unknown; bytes: Buffer } | undefined> {
+  let bytes: Buffer;
   try {
-    text = await readFile(path, "utf8");
+    bytes = await readFile(path);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return undefined;
     throw error;
   }
   try {
-    return JSON.parse(text);
+    return { value: JSON.parse(bytes.toString("utf8")), bytes };
   } catch {
     throw new Error(`${path}: invalid JSON.`);
   }
+}
+
+async function readJson(path: string): Promise<unknown> {
+  return (await readJsonFile(path))?.value;
 }
 
 interface State extends Record<string, unknown> {
@@ -69,6 +73,10 @@ function localSnapshot(value: unknown, version: number): Snapshot | undefined {
 }
 
 export async function readLocalSnapshot(home: string): Promise<Snapshot> {
+  return (await readLocalSnapshotFile(home)).snapshot;
+}
+
+export async function readLocalSnapshotFile(home: string): Promise<{ snapshot: Snapshot; bytes: Buffer }> {
   const state = await readState(home);
   if (state.mode === "cloud") throw new Error("Cannot explain an unsigned local snapshot in cloud mode.");
   const current = await readCurrent(home);
@@ -76,11 +84,12 @@ export async function readLocalSnapshot(home: string): Promise<Snapshot> {
     throw new Error("No active local snapshot. Run `std build <standards-dir>` first.");
   }
   const path = join(home, "snapshots", `${current.version}.json`);
-  const snapshot = localSnapshot(await readJson(path), current.version);
-  if (!snapshot) {
+  const file = await readJsonFile(path);
+  const snapshot = file && localSnapshot(file.value, current.version);
+  if (!snapshot || !file) {
     throw new Error(`${path}: not a supported local snapshot. Run \`std build <standards-dir>\` again.`);
   }
-  return snapshot;
+  return { snapshot, bytes: file.bytes };
 }
 
 async function exists(path: string): Promise<boolean> {

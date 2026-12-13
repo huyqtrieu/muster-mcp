@@ -56,17 +56,23 @@ test("classification searches use the chosen facets of the draft or approved ver
     kind: "agent", id: "reviewer", instructions: "Review the proposed change.", done: ["Findings reported."],
     rules: [], kits: [], brief_cap: 6000, skip: false, classification,
   }));
-  const change = await read(await submit(api, member, [draft, project.draft, agent.draft]
+  const excluded = await read(await save(api, member, {
+    ...rule("team/zz-go-only"), classification: { stacks: ["go"], roles: ["reviewer"] },
+  }));
+  const change = await read(await submit(api, member, [draft, project.draft, agent.draft, excluded.draft]
     .map((version) => ({ key: `${version.item.kind}:${version.item.id}`, etag: version.etag }))), 201);
   await read(await review(api, maintainer, change.id, "approve"));
 
-  // Fill the first unfiltered page with legacy items; a filtered page must still find the later match.
-  const older = await Promise.all(Array.from({ length: 50 }, async (_, index) => {
-    const saved = await read(await save(api, member, rule(`archive/untagged-${index}`)));
+  // Fill the first page with Rules that match the stack and Role filters but lack Discovery Tags.
+  const archive = await Promise.all(Array.from({ length: 50 }, async (_, index) => {
+    const saved = await read(await save(api, member, {
+      ...rule(`archive/untagged-${String(index).padStart(2, "0")}`),
+      classification: { stacks: ["nestjs"], roles: ["reviewer"] },
+    }));
     return { key: saved.key, etag: saved.draft.etag };
   }));
-  const untaggedChange = await read(await submit(api, member, older), 201);
-  await read(await review(api, maintainer, untaggedChange.id, "approve"));
+  const archiveChange = await read(await submit(api, member, archive), 201);
+  await read(await review(api, maintainer, archiveChange.id, "approve"));
 
   const listCatalog = async (filters) => (await read(await api.request(`/api/items?kind=rule&${filters}`, member))).items;
   assert.deepEqual((await listCatalog("stacks=NestJS&roles=reviewer&tags=testing&tags=logging"))
@@ -80,29 +86,42 @@ test("classification searches use the chosen facets of the draft or approved ver
   const { secret } = await read(await api.request("/api/mcp/tokens", {
     ...admin, method: "POST", json: { name: "Synthetic test", recipientEmail: member.identity.email },
   }), 201);
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const client = new Client({ name: "synthetic-classification-test", version: "1.0.0" });
-  t.after(() => client.close());
-  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", api.url), {
-    requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+  const clients = await Promise.all([{}, { versionNegotiation: { mode: { pin: "2026-07-28" } } }].map(async (options) => {
+    const client = new Client({ name: "synthetic-classification-test", version: "1.0.0" }, options);
+    t.after(() => client.close());
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", api.url), {
+      requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+    }));
+    return client;
   }));
-  const listApproved = async (filters) => {
+  const listApproved = async (client, filters) => {
     const result = await client.callTool({ name: "list_standards", arguments: { kind: "rule", ...filters } });
     assert.ok(!result.isError);
-    return result.structuredContent.items;
+    return result.structuredContent;
   };
-  assert.deepEqual(await listApproved({ stacks: ["nestjs", "go"], roles: ["reviewer"], tags: ["logging"] }),
-    [{ key, kind: "rule", id: item.id, version: 1, classification }]);
-  assert.deepEqual(await listApproved({ after: key.normalize("NFD"), tags: ["logging"] }), []);
-  assert.deepEqual((await listApproved({ kind: "project", stacks: ["nestjs"] })).map((entry) => entry.key), [project.key]);
-  assert.deepEqual((await listApproved({ kind: "agent", roles: ["reviewer"] })).map((entry) => entry.key), [agent.key]);
-  assert.deepEqual(await listApproved({ tags: ["testing"] }), []);
-  const approved = await client.callTool({ name: "get_standard", arguments: { key } });
-  assert.deepEqual(approved.structuredContent.item, item);
+  for (const client of clients) {
+    const list = (filters) => listApproved(client, filters);
+    const summary = { key, kind: "rule", id: item.id, version: 1, classification };
+    assert.deepEqual((await list({ stacks: ["nestjs", "go"], roles: ["reviewer"], tags: ["logging"] })).items, [summary]);
+    assert.deepEqual((await list({ after: key.normalize("NFD"), tags: ["logging"] })).items, []);
+    assert.deepEqual((await list({ kind: "project", stacks: ["nestjs"] })).items.map((entry) => entry.key), [project.key]);
+    assert.deepEqual((await list({ kind: "agent", roles: ["reviewer"] })).items.map((entry) => entry.key), [agent.key]);
+    assert.deepEqual((await list({ tags: ["testing"] })).items, []);
+    const approved = await client.callTool({ name: "get_standard", arguments: { key } });
+    assert.deepEqual(approved.structuredContent.item, item);
+
+    const filters = { stacks: ["NestJS"], roles: ["reviewer"] };
+    const page = await list(filters);
+    assert.deepEqual(page.items.map(({ key }) => key), archive.map(({ key }) => key));
+    assert.equal(page.next, archive.at(-1).key);
+    assert.deepEqual(await list({ ...filters, after: page.next }), { items: [summary], next: null });
+  }
   const pending = await read(await submit(api, member, [{ key, etag: next.draft.etag }]), 201);
   await read(await review(api, maintainer, pending.id, "approve"));
-  assert.deepEqual((await listApproved({ tags: ["testing"] })).map(({ key, version }) => ({ key, version })),
-    [{ key, version: 2 }]);
-  assert.deepEqual(await listApproved({ tags: ["logging"] }), []);
+  for (const client of clients) {
+    assert.deepEqual((await listApproved(client, { tags: ["testing"] })).items.map(({ key, version }) => ({ key, version })),
+      [{ key, version: 2 }]);
+    assert.deepEqual((await listApproved(client, { tags: ["logging"] })).items, []);
+  }
 });

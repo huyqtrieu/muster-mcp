@@ -16,14 +16,118 @@
     { "kind": "project", "id": "demo-console", "match": { "remotes": [], "roots": ["**/demo-console"] }, "mode": "inject", "config": { "test": "pnpm test", "lint": "pnpm lint" }, "ungated": [], "stack_overrides": {}, "log_paths": false },
     { "kind": "agent", "id": "demo-coder", "instructions": "Implement requested behavior with focused changes.", "done": ["Relevant tests pass.", "Summarize behavior changes."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false },
     { "kind": "agent", "id": "demo-reviewer", "instructions": "Check public behavior and boundary cases before reviewing style.", "done": ["Review the diff.", "Point to the relevant rule."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false },
-    { "kind": "agent", "id": "demo-documenter", "instructions": "Write examples that use the project's current conventions.", "done": ["The example matches the actual configuration."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false }
+    { "kind": "settings", "id": "settings", "brief_chars": 6000, "read_chars": 4000, "pull_chars": 8000, "compact_chars": 8000, "inject_on_read": true, "tasks": { "feature": ["implement", "add", "build", "create", "new"], "bugfix": ["fix", "bug", "broken", "regression", "error"], "refactor": ["refactor", "rename", "extract", "cleanup"], "test": ["test", "tests", "coverage"], "docs": ["document", "docs", "readme"], "review": ["review", "audit"] } },
+    { "kind": "agent", "id": "demo-documenter", "instructions": "Write examples that use the project's current conventions.", "done": ["The example matches the actual configuration."], "rules": ["demo/**"], "kits": [], "brief_cap": 6000, "skip": false },
+    { "kind": "skill", "id": "create-pr", "name": "Create a pull request", "description": "Use at a workflow step that opens the pull request for an accepted patch: one commit on the approved base, a new branch, and the pull request opened with gh.", "body": "# Create a pull request\n\nOpen one pull request for the patch the run accepted. This step changes the remote: it pushes one new branch and opens one pull request. Never push to the base branch, never force-push and never merge.\n\n## Before you start\n\n- Find the plan's approved base (`baseRevision`, a full commit ID), the accepted patch file and its sha256, and the base branch: `baseBranch` in the run's `handoff.json`, the branch the run started from. If `baseBranch` is null, ask the user which branch the pull request targets.\n- Check the credentials you will use: `git remote get-url origin` names the remote, and `gh auth status` says whether gh is signed in to the forge. If Git or forge credentials are missing, stop and ask the user to set them up. Do not invent a URL or submit a pull request you did not open. Muster's MCP Token is never used here.\n\n## Steps\n\n1. Choose a new short branch name for the change, such as `feature/cursor-paging`. It must not be the base branch, `main` or `master`, and must not start with `refs/`, `heads/`, `tags/` or `remotes/`. `git ls-remote --heads origin <branch>` must print nothing; if it prints a branch, choose another name.\n2. Create the branch from the approved base in a separate worktree, so the checkout you work in stays as it is: `git worktree add -b <branch> <worktree> <baseRevision>`.\n3. Apply the accepted patch to the index exactly as reviewed, and record the tree it gives: `git -C <worktree> apply --index --whitespace=nowarn <patch>` (`--whitespace=nowarn` keeps an `apply.whitespace=fix` setting from rewriting the patch), then `git -C <worktree> write-tree`. The tree ID it prints is the reviewed tree.\n4. Commit it as one commit on that base, with the subject from the plan: `git -C <worktree> commit --no-verify -m \"<subject>\"`. `--no-verify` skips the commit hooks, because a hook must not change the reviewed tree. Do not change anything else, and do not amend, rebase or squash other commits into it.\n5. Before you push, check the commit: `git -C <worktree> rev-parse HEAD^{tree}` must print the tree you recorded, and `git -C <worktree> rev-parse HEAD^@` must print exactly `baseRevision`, one line and nothing else. If either differs, stop and ask the user; do not push.\n6. Push the new branch, without force: `git -C <worktree> push origin <branch>`. If the push is refused, stop and ask the user; never retry with force.\n7. Write the pull request description in the format of the step's Template to a file in the run directory, such as `<run>/pr-description.md`. Fill every section; do not leave one empty.\n8. Open the pull request: `gh pr create --base <base-branch> --head <branch> --title \"<title>\" --body-file <run>/pr-description.md`. It prints the pull request's https URL. Never merge it.\n9. Submit the pull-request record with every field: `kind` (`\"pull-request\"`), `step` (this step's ID), `session`, `baseRevision`, `patchSha256` (the sha256 of the accepted patch), `branch`, `headRevision` (the full commit ID from `git -C <worktree> rev-parse HEAD`), `url` (the printed URL, without a query or fragment) and `description` (a ref to the description file), with the run fields the runbook says every submission copies from `handoff.json`. Validate it as the runbook says.\n10. Remove the worktree with `git worktree remove <worktree>`, and keep the local branch: validation reads the commit from this repository, now and on every later validate." },
+    { "kind": "template", "id": "pr-description", "name": "Pull request description", "description": "The description of a pull request an agent step opens: what changed, why, how it was tested and the risks.", "body": "## Summary\n\nWhat the change does, in one or two sentences.\n\n## Why\n\nThe problem or ticket it solves, with a link to the ticket.\n\n## How it was tested\n\nThe checks that ran and their results, and anything tested by hand.\n\n## Risks\n\nWhat could break and how to roll the change back. Write \"None known\" only after you have looked." },
+    {
+      "kind": "workflow", "id": "demo/feature-delivery", "name": "Feature delivery",
+      "description": "Plan the change and approve the plan, implement it, run the project checks, review it independently, then open the pull request. Review can send the work back up to three times.",
+      "assignment_defaults": { "role": "demo-coder" },
+      "steps": [
+        { "id": "plan", "label": "Plan", "type": "agent", "agent": { "provider": "copilot-cli", "model": "claude-opus-5.5", "effort": "high", "output": "plan", "produces": "plan" } },
+        { "id": "approve-plan", "label": "Approve plan", "type": "gate", "inputs": ["plan"] },
+        { "id": "implement", "label": "Implement", "type": "agent", "inputs": ["plan"], "agent": { "provider": "claude-code", "model": "sonnet", "effort": "medium", "output": "patch", "produces": "patch" } },
+        { "id": "checks", "label": "Run checks", "type": "check", "inputs": ["patch"] },
+        { "id": "review", "label": "Review", "type": "agent", "inputs": ["patch"], "independent_of": "implement", "agent": { "provider": "codex", "model": "gpt-6.2-sol", "effort": "high", "output": "review", "produces": "review" } },
+        { "id": "open-pr", "label": "Open pull request", "type": "agent", "inputs": ["patch"], "agent": { "provider": "claude-code", "model": "sonnet", "effort": "medium", "skills": ["create-pr"], "templates": ["pr-description"], "output": "pull-request", "produces": "pull-request" } }
+      ],
+      "edges": [
+        { "from": "plan", "to": "approve-plan" },
+        { "from": "approve-plan", "to": "implement", "when": "approved" },
+        { "from": "implement", "to": "checks" },
+        { "from": "checks", "to": "review", "when": "passed" },
+        { "from": "review", "to": "implement", "when": "changes_requested", "max_rounds": 3 },
+        { "from": "review", "to": "open-pr", "when": "approved" }
+      ],
+      "layout": { "plan": { "x": 0, "y": 0 }, "approve-plan": { "x": 240, "y": 0 }, "implement": { "x": 480, "y": 0 }, "checks": { "x": 720, "y": 0 }, "review": { "x": 960, "y": 0 }, "open-pr": { "x": 1200, "y": 0 } }
+    },
+    {
+      "kind": "workflow", "id": "demo/parallel-implementation", "name": "Parallel implementation",
+      "description": "Two providers implement the approved plan side by side. A compare step reads the plan and both patches and hands on the better one, which then goes through checks and review.",
+      "assignment_defaults": { "role": "demo-coder" },
+      "steps": [
+        { "id": "plan", "label": "Plan", "type": "agent", "agent": { "provider": "claude-code", "model": "opus", "effort": "high", "output": "plan", "produces": "plan" } },
+        { "id": "approve-plan", "label": "Approve plan", "type": "gate", "inputs": ["plan"] },
+        { "id": "implement-claude", "label": "Claude build", "type": "agent", "inputs": ["plan"], "agent": { "provider": "claude-code", "model": "sonnet", "effort": "medium", "output": "patch-claude", "produces": "patch" } },
+        { "id": "implement-codex", "label": "Codex build", "type": "agent", "inputs": ["plan"], "agent": { "provider": "codex", "model": "gpt-6.2-sol", "effort": "high", "output": "patch-codex", "produces": "patch" } },
+        { "id": "compare", "label": "Compare", "type": "agent", "inputs": ["plan", "patch-claude", "patch-codex"], "agent": { "provider": "claude-code", "model": "opus", "effort": "xhigh", "output": "patch", "produces": "patch" } },
+        { "id": "checks", "label": "Run checks", "type": "check", "inputs": ["patch"] },
+        { "id": "review", "label": "Review", "type": "agent", "inputs": ["patch"], "independent_of": "compare", "agent": { "provider": "copilot-cli", "model": "gpt-6.2-sol", "effort": "high", "output": "review", "produces": "review" } }
+      ],
+      "edges": [
+        { "from": "plan", "to": "approve-plan" },
+        { "from": "approve-plan", "to": "implement-claude", "when": "approved" },
+        { "from": "approve-plan", "to": "implement-codex", "when": "approved" },
+        { "from": "implement-claude", "to": "compare" },
+        { "from": "implement-codex", "to": "compare" },
+        { "from": "compare", "to": "checks" },
+        { "from": "checks", "to": "review", "when": "passed" },
+        { "from": "review", "to": "compare", "when": "changes_requested", "max_rounds": 2 }
+      ],
+      "layout": { "plan": { "x": 0, "y": 0 }, "approve-plan": { "x": 240, "y": 0 }, "implement-claude": { "x": 480, "y": -80 }, "implement-codex": { "x": 480, "y": 80 }, "compare": { "x": 720, "y": 0 }, "checks": { "x": 960, "y": 0 }, "review": { "x": 1200, "y": 0 } }
+    },
+    {
+      "kind": "workflow", "id": "demo/research-first", "name": "Research first",
+      "description": "Research an unfamiliar area before planning. The plan builds on the findings and is approved before anything is built, then checks and an independent review follow.",
+      "steps": [
+        { "id": "research", "label": "Research", "type": "agent", "agent": { "provider": "antigravity", "model": "Gemini 4 Neon", "effort": "high", "output": "findings", "produces": "notes" } },
+        { "id": "plan", "label": "Plan", "type": "agent", "inputs": ["findings"], "agent": { "provider": "copilot-cli", "model": "claude-sonnet-5.5", "effort": "medium", "output": "plan", "produces": "plan" } },
+        { "id": "approve-plan", "label": "Approve plan", "type": "gate", "inputs": ["plan"] },
+        { "id": "build", "label": "Build", "type": "agent", "inputs": ["plan", "findings"], "agent": { "provider": "claude-code", "model": "sonnet", "effort": "high", "output": "patch", "produces": "patch" } },
+        { "id": "checks", "label": "Run checks", "type": "check", "inputs": ["patch"] },
+        { "id": "review", "label": "Review", "type": "agent", "inputs": ["patch"], "independent_of": "build", "agent": { "provider": "codex", "model": "gpt-6.2-sol", "effort": "xhigh", "output": "review", "produces": "review" } }
+      ],
+      "edges": [
+        { "from": "research", "to": "plan" },
+        { "from": "plan", "to": "approve-plan" },
+        { "from": "approve-plan", "to": "build", "when": "approved" },
+        { "from": "build", "to": "checks" },
+        { "from": "checks", "to": "review", "when": "passed" },
+        { "from": "review", "to": "build", "when": "changes_requested", "max_rounds": 2 }
+      ],
+      "layout": { "research": { "x": 0, "y": 0 }, "plan": { "x": 240, "y": 0 }, "approve-plan": { "x": 480, "y": 0 }, "build": { "x": 720, "y": 0 }, "checks": { "x": 960, "y": 0 }, "review": { "x": 1200, "y": 0 } }
+    },
+    {
+      "kind": "workflow", "id": "demo/issue-triage", "name": "Issue triage",
+      "description": "An agent reads a new issue and proposes labels, an owner and a first step. A person confirms the triage.",
+      "steps": [
+        { "id": "triage", "label": "Triage", "type": "agent", "agent": { "provider": "claude-code", "model": "haiku", "effort": "low", "output": "triage", "produces": "notes" } },
+        { "id": "confirm", "label": "Confirm", "type": "gate", "inputs": ["triage"] }
+      ],
+      "edges": [
+        { "from": "triage", "to": "confirm" }
+      ],
+      "layout": { "triage": { "x": 0, "y": 0 }, "confirm": { "x": 240, "y": 0 } }
+    },
+    {
+      "kind": "workflow", "id": "demo/hotfix-fast-path", "name": "Hotfix fast path",
+      "description": "A shorter path for urgent fixes: the plan goes straight to implementation, checks run, and a person approves the hotfix.",
+      "steps": [
+        { "id": "plan", "label": "Plan the fix", "type": "agent", "agent": { "provider": "claude-code", "model": "opus", "effort": "medium", "output": "plan", "produces": "plan" } },
+        { "id": "implement", "label": "Implement", "type": "agent", "inputs": ["plan"], "agent": { "provider": "claude-code", "model": "sonnet", "effort": "medium", "output": "patch", "produces": "patch" } },
+        { "id": "checks", "label": "Run checks", "type": "check", "inputs": ["patch"] },
+        { "id": "approve", "label": "Approve fix", "type": "gate", "inputs": ["patch"] }
+      ],
+      "edges": [
+        { "from": "plan", "to": "implement" },
+        { "from": "implement", "to": "checks" },
+        { "from": "checks", "to": "approve", "when": "passed" }
+      ],
+      "layout": { "plan": { "x": 0, "y": 0 }, "implement": { "x": 240, "y": 0 }, "checks": { "x": 480, "y": 0 }, "approve": { "x": 720, "y": 0 } }
+    }
   ],
   "actions": [
+    { "type": "change", "title": "Set the team's task vocabulary", "keys": ["settings:settings"], "status": "approved", "note": "Briefs need these settings, and the task words match how the team describes its work." },
     { "type": "change", "title": "Establish shared API conventions", "keys": ["rule:demo/api/cursor-pagination", "rule:demo/api/problem-details", "rule:demo/api/input-validation"], "status": "approved", "note": "The scope and boundary behavior are clear." },
     { "type": "change", "title": "Publish project and role guidance", "keys": ["project:demo-api", "project:demo-console", "agent:demo-coder", "agent:demo-reviewer"], "status": "approved", "note": "Project commands and role descriptions are ready." },
     { "type": "revise-rule", "key": "rule:demo/api/cursor-pagination", "body": "Return an opaque next cursor. Cover empty pages, clamped sizes, and the final page." },
     { "type": "change", "title": "Clarify pagination edge cases", "keys": ["rule:demo/api/cursor-pagination"], "status": "open" },
     { "type": "change", "title": "Document UI loading states", "keys": ["rule:demo/ui/loading-states"], "status": "open" },
-    { "type": "change", "title": "Add examples for review guidance", "keys": ["rule:demo/review/visible-diffs"], "status": "rejected", "note": "Add concrete review examples before resubmitting." }
+    { "type": "change", "title": "Add examples for review guidance", "keys": ["rule:demo/review/visible-diffs"], "status": "rejected", "note": "Add concrete review examples before resubmitting." },
+    { "type": "change", "title": "Publish the pull request skill and template", "keys": ["skill:create-pr", "template:pr-description"], "status": "approved", "note": "The skill pushes only a new branch and never merges, and the template matches how the team describes changes." },
+    { "type": "change", "title": "Publish delivery workflows", "keys": ["workflow:demo/feature-delivery", "workflow:demo/parallel-implementation"], "status": "approved", "note": "Both flows approve the plan first and run checks before review." },
+    { "type": "change", "title": "Add an issue triage workflow", "keys": ["workflow:demo/issue-triage"], "status": "approved", "note": "A person confirms every triage, so this is safe to start with." },
+    { "type": "change", "title": "Add a research-first workflow", "keys": ["workflow:demo/research-first"], "status": "open" }
   ]
 }

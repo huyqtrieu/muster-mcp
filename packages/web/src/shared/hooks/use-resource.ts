@@ -16,8 +16,11 @@ export const useResource = <T>(path: string, refresh = 0) => {
     );
     return () => controller.abort();
   }, [path, revision, refresh]);
+  const state = result?.path === path && result.revision === revision && result.refresh === refresh ? result.state : { loading: true } as const;
   return {
-    state: result?.path === path && result.revision === revision && result.refresh === refresh ? result.state : { loading: true } as const,
+    state,
     reload: () => setRevision((n) => n + 1),
+    /** While a new path loads, the data the previous one returned, so a list can stay in place instead of flashing. */
+    stale: "loading" in state && result && "data" in result.state ? result.state.data : undefined,
   };
 };

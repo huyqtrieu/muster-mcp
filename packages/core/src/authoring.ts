@@ -21,13 +21,22 @@ export class ApiError extends Error {
   }
 }
 
-export const itemKinds = z.enum(["rule", "stack", "kit", "agent", "project", "settings", "fixture"]);
+export const itemKinds = z.enum(["rule", "stack", "kit", "agent", "project", "settings", "fixture", "workflow", "skill", "template"]);
 export const keyFor = ({ kind, id }: Pick<AuthoredItem, "kind" | "id">) => `${kind}:${id}`;
-export const itemKey = z.string().max(1024).refine((value) => {
-  const [kind, id, third] = value.split(":");
-  return itemKinds.safeParse(kind).success && !!id && third === undefined && !value.includes("\0");
-}).transform((value) => value.normalize("NFC"));
+export const itemKeyShape = z.string().max(1024)
+  .regex(new RegExp(`^(?:${itemKinds.options.join("|")}):[^:\\u0000]+$`, "u"));
+export const itemKey = itemKeyShape.transform((value) => value.normalize("NFC"));
 export const itemCursor = itemKey.nullable();
+
+export function parseCatalogQuery(query: URLSearchParams) {
+  const kind = query.get("kind") || null;
+  const q = query.get("q")?.trim() || null;
+  const after = itemCursor.safeParse(query.get("after") || null);
+  if ((kind && !itemKinds.safeParse(kind).success) || (q && (q.length > 1024 || q.includes("\0"))) || !after.success) {
+    throw new ApiError(422, "invalid_query");
+  }
+  return { kind, q, after: after.data };
+}
 
 export function parseItem(raw: unknown) {
   const parsed = authoredItemSchema.safeParse(raw);

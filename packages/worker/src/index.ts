@@ -55,7 +55,10 @@ app.put("/api/items/:key/draft", async (c) => c.json(
 ));
 app.get("/api/changes", async (c) => c.json(await listChanges(c.env.DB)));
 app.get("/api/changes/:id", async (c) => c.json(await getChange(c.env.DB, c.req.param("id"))));
-app.post("/api/changes", async (c) => c.json(await submitChange(c.req.raw, c.env.DB, c.get("actor")), 201));
+app.post("/api/changes", async (c) => {
+  const { change, created } = await submitChange(c.req.raw, c.env.DB, c.get("actor"));
+  return c.json(change, created ? 201 : 200);
+});
 app.post("/api/changes/:id/review", async (c) => c.json(
   await reviewChange(c.req.raw, c.env.DB, c.get("actor"), c.req.param("id")),
 ));

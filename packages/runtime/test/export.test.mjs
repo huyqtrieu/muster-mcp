@@ -82,6 +82,29 @@ test("std export --dir rebuilds all seven authored kinds without changing digest
   assert.deepEqual(readdirSync(join(home, "snapshots")), ["1.json"]);
 });
 
+test("std export --dir writes Skills and Templates back byte for byte", (t) => {
+  const { cwd, home, standards, run } = workspace(t);
+  const files = {
+    "skills/create-pr/SKILL.md": "---\nname: Create a pull request\ndescription: Use when a step opens the pull request.\n---\n\n" +
+      "# Create a pull request\n\nPush one new branch, then open the pull request.\n",
+    "templates/pr-description.md": "---\nname: Pull request description\ndescription: The pull request description.\n---\n\n" +
+      "## Summary\n\n## Why\n\n## How it was tested\n\n## Risks\n",
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(standards, path, ".."), { recursive: true });
+    writeFileSync(join(standards, path), text);
+  }
+  success(run(["build", standards]));
+  const original = snapshot(home);
+  assert.equal(original.format, 4);
+  const dest = join(cwd, "exported-source");
+  success(run(["export", "--dir", dest]));
+  for (const [path, text] of Object.entries(files)) assert.equal(readFileSync(join(dest, path), "utf8"), text, path);
+  const rebuiltHome = join(cwd, "rebuilt-home");
+  success(run(["build", dest], rebuiltHome));
+  assert.deepEqual(snapshot(rebuiltHome), original);
+});
+
 test("authored export preserves the Fixture prompt at the task-matching cutoff", (t) => {
   const { cwd, home, standards, run } = workspace(t);
   // Trimming the first line would bring the keyword inside the 8,000-character window.
@@ -221,7 +244,10 @@ test("native lean stages each Rule once with shared context and four thin Role f
   success(run(["build", standards]));
   const compiled = snapshot(home);
   assert.equal(compiled.format, 3);
-  assert.equal(compiled.min_runtime, success(run(["--version"])).trim());
+  assert.equal(compiled.min_runtime, "0.0.2");
+  // This std reads the snapshots it builds.
+  const version = success(run(["--version"])).trim();
+  assert.ok(version.localeCompare(compiled.min_runtime, "en", { numeric: true }) >= 0, `${version} reads ${compiled.min_runtime}`);
   const dest = join(cwd, "lean");
   success(run(["export", "--native-lean", dest]));
   const skillFile = ".claude/skills/team-standards/SKILL.md";

@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { review, submit } from "../test-support/changes.mjs";
 import { read } from "../test-support/http.mjs";
-import { itemPath, keyFor, rule, save } from "../test-support/items.mjs";
+import { itemPath, keyFor, rule, save, skill, template, workflow } from "../test-support/items.mjs";
 
 const postgres = process.env.STD_AUTHORING_BACKEND === "postgres";
 const { backend } = postgres
@@ -130,7 +130,7 @@ test("Rule drafts use a single encoded key and competing saves leave one immutab
   assert.deepEqual(await read(await api.request(`${itemPath(key)}/versions/1`, member)), original);
   await read(await api.request(`${itemPath(key)}/versions/3`, member), 404);
   assert.deepEqual(await read(await api.request("/api/items?kind=rule&q=CURSOR", member)), {
-    items: [{ key, kind: "rule", id: item.id, draftVersion: 2, approvedVersion: null, etag: latest.etag }],
+    items: [{ key, kind: "rule", id: item.id, draftVersion: 2, approvedVersion: null, etag: latest.etag, summary: item.summary }],
     next: null,
   });
   await assert.rejects(() => api.deleteVersion(key), /immutable/);
@@ -153,6 +153,101 @@ test("drafts share a canonical identity for equivalent Rule IDs", async (t) => {
   const following = await read(await save(api, member, rule("team/later")));
   const after = await read(await api.request(`/api/items?after=${encodeURIComponent(keyFor(nfd))}`, member));
   assert.deepEqual(after.items.map((item) => item.key), [following.key]);
+});
+
+test("the authoring catalog finds Rules by latest Summary or ID before paging", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  if (postgres) {
+    const admin = await api.signIn("admin");
+    for (const [facet, value] of [["stacks", "nestjs"], ["roles", "reviewer"], ["roles", "coder"]]) {
+      await read(await api.request("/api/classification/labels", { ...admin, method: "POST", json: { facet, value } }), 201);
+    }
+  }
+  const classification = { stacks: ["nestjs"], roles: ["reviewer"] };
+  const matchingFacets = postgres ? { classification } : {};
+  const summary = "Check retry windows for Café?";
+  const ids = ["guide/entry-00-café-ος",
+    ...Array.from({ length: 50 }, (_, index) => `guide/entry-${String(index + 1).padStart(2, "0")}`)];
+  const catalogSummary = (id) => `${summary} ${id === ids[0] ? "ος Straße" : "ΟΣ Straẞe"}`;
+  const latest = (id) => ({ ...rule(id), ...matchingFacets, summary: catalogSummary(id) });
+  const firstDraft = await read(await save(api, member, { ...latest(ids[0]), summary: "Old guidance" }));
+  await read(await save(api, member, latest(ids[0]), firstDraft.draft.etag));
+  await Promise.all(ids.slice(1).map(async (id) => read(await save(api, member, latest(id)))));
+  // Matching keys straddle a long run of nonmatches within the same Kind and classification.
+  await Promise.all(Array.from({ length: 110 }, async (_, index) => {
+    const id = `guide/entry-49-gap-${String(index).padStart(3, "0")}`;
+    await read(await save(api, member, { ...rule(id), ...matchingFacets }));
+  }));
+  await read(await save(api, member, { ...rule("guide/entry-51"), ...matchingFacets }));
+
+  await read(await save(api, member, { ...rule("archive/body-only", summary), ...matchingFacets }));
+  await read(await save(api, member, { kind: "stack", id: "retry-jobs", detect: [{ file: "package.json" }] }));
+  await read(await save(api, member, {
+    kind: "kit", id: "recovery", name: "Recovery", description: "Local examples", summary, when: {}, files: [],
+  }));
+  if (postgres) {
+    await read(await save(api, member, {
+      ...latest("archive/wrong-role"), classification: { ...classification, roles: ["coder"] },
+    }));
+  }
+
+  const list = async (filters) => read(await api.request(`/api/items?${new URLSearchParams(filters)}`, member));
+  const filters = { kind: "rule", q: "  wINdOwS for CAFÉ?  ", ...(postgres ? { stacks: "NestJS", roles: "reviewer" } : {}) };
+  const first = await list(filters);
+  assert.deepEqual(first.items.map(({ id }) => id), ids.slice(0, 50));
+  assert.ok(first.items.every((item) => item.summary === catalogSummary(item.id) && !("body" in item) && !("item" in item)));
+  assert.equal(first.next, "rule:guide/entry-49");
+  const last = await list({ ...filters, after: first.next });
+  assert.deepEqual(last.items.map(({ id, summary }) => ({ id, summary })),
+    [{ id: "guide/entry-50", summary: catalogSummary("guide/entry-50") }]);
+  assert.equal(last.next, null);
+
+  for (const q of ["CAFÉ? ΟΣ", "café? ος"]) {
+    const greek = { ...filters, q };
+    const page = await list(greek);
+    assert.deepEqual(page, first);
+    assert.deepEqual(await list({ ...greek, after: page.next }), last);
+  }
+  const byId = await list({ q: "ENTRY-00-CAFÉ-ΟΣ" });
+  assert.deepEqual(byId.items.map(({ key, summary }) => ({ key, summary })), [{ key: firstDraft.key, summary: catalogSummary(ids[0]) }]);
+  assert.deepEqual(await list({ q: "old guidance" }), { items: [], next: null });
+  assert.deepEqual(await list({ kind: "rule", q: "retry-jobs" }), { items: [], next: null });
+  assert.deepEqual(await list({ kind: "kit", q: "retry" }), { items: [], next: null });
+  assert.deepEqual((await list({ q: "RECOVERY" })).items.map(({ key, summary }) => ({ key, summary })),
+    [{ key: "kit:recovery", summary: null }]);
+
+  await read(await save(api, member, rule("archive/escaped-spelling", "Straße")));
+  for (const q of ["straße", "STRAẞE"]) {
+    const spelling = { ...filters, q };
+    const page = await list(spelling);
+    assert.deepEqual(page, first);
+    assert.deepEqual(await list({ ...spelling, after: page.next }), last);
+  }
+  assert.deepEqual(await list({ q: "strasse" }), { items: [], next: null });
+});
+
+test("the authoring catalog lists and searches escaped Rule Summaries without decoding other fields", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const summary = 'Compare "encoded"\\text\tseparately';
+  const items = [
+    { ...rule("guide/null-byte", "Keep \u0000 as authored."), summary: `${summary}\u0000` },
+    { ...rule("guide/unpaired-unit", "Keep \uD800 as authored."), summary: `${summary}\uD800` },
+  ];
+  for (const item of items) {
+    item.when.paths = ['src/"summary":*.ts'];
+    const saved = await read(await save(api, member, item));
+    const immutable = await read(await api.request(`${itemPath(saved.key)}/versions/1`, member));
+    assert.deepEqual(immutable.item, item);
+    assert.equal(immutable.digest, saved.draft.digest);
+  }
+  const expected = items.map((item) => ({ key: keyFor(item), summary: item.summary }));
+  for (const filters of [{ kind: "rule" }, { kind: "rule", q: '"ENCODED"\\text\tseparately' }]) {
+    const { items, next } = await read(await api.request(`/api/items?${new URLSearchParams(filters)}`, member));
+    assert.deepEqual(items.map(({ key, summary }) => ({ key, summary })), expected);
+    assert.equal(next, null);
+  }
 });
 
 test("Agent Profile draft versions preserve Claude Code effort and reject unknown levels", async (t) => {
@@ -208,6 +303,68 @@ test("save rejects shared schema and lint errors without requiring a compiled co
   assert.ok(warnings.some(({ code }) => code === "must_keyword_gate"));
 });
 
+test("migration keeps existing items and accepts workflow", async (t) => {
+  // D1 names migrations by file, TypeORM by class.
+  const api = await backend(t, { withheldMigration: postgres ? "WorkflowKind1797200000000" : "workflow_kind" });
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const first = await read(await save(api, member, rule("team/kept")));
+  const approval = await read(await submit(api, member, [{ key: first.key, etag: first.draft.etag }]), 201);
+  await read(await review(api, maintainer, approval.id, "approve"));
+  const { draft } = await read(await save(api, member, rule("team/kept", "A pending edit."), first.draft.etag));
+  const open = await read(await submit(api, member, [{ key: first.key, etag: draft.etag }]), 201);
+  const flow = workflow("team/delivery");
+  // The earlier schema refuses the workflow kind.
+  assert.equal((await save(api, member, flow)).status, 500);
+  const snapshot = async () => ({
+    rule: await read(await api.request(itemPath(first.key), member)),
+    change: await read(await api.request(`/api/changes/${open.id}`, member)),
+    items: await read(await api.request("/api/items", member)),
+  });
+  const before = await snapshot();
+  assert.equal(before.rule.approved.version, 1);
+  assert.equal(before.rule.review.changeId, open.id);
+
+  await api.applyWithheldMigration();
+  assert.deepEqual(await snapshot(), before);
+  const saved = await read(await save(api, member, flow));
+  assert.equal(saved.key, "workflow:team/delivery");
+  assert.deepEqual(saved.draft.item, flow);
+  const change = await read(await submit(api, member, [{ key: saved.key, etag: saved.draft.etag }]), 201);
+  await read(await review(api, maintainer, change.id, "approve"));
+  assert.deepEqual((await read(await api.request(itemPath(saved.key), member))).approved.item, flow);
+  const after = await snapshot();
+  assert.deepEqual(after.rule, before.rule);
+  assert.deepEqual(after.change, before.change);
+  assert.deepEqual(after.items.items.map(({ key }) => key), [first.key, saved.key]);
+});
+
+test("a Skill and a Template are saved, submitted and approved like other items", async (t) => {
+  const api = await backend(t);
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const items = [skill("create-pr"), template("pr-description")];
+  const saved = [];
+  for (const item of items) saved.push(await read(await save(api, member, item)));
+  assert.deepEqual(saved.map(({ key }) => key), ["skill:create-pr", "template:pr-description"]);
+  const change = await read(await submit(api, member, saved.map(({ key, draft }) => ({ key, etag: draft.etag }))), 201);
+  await read(await review(api, maintainer, change.id, "approve"));
+  for (const [index, item] of items.entries()) {
+    const stored = await read(await api.request(itemPath(saved[index].key), member));
+    assert.deepEqual(stored.approved.item, item);
+    assert.equal(stored.approved.version, 1);
+  }
+});
+
+test("a workflow draft with an invalid graph is rejected", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const flow = workflow("team/unbounded");
+  delete flow.edges[2].max_rounds;
+  const invalid = await read(await save(api, member, flow), 422);
+  assert.equal(invalid.error, "invalid_item");
+  assert.deepEqual(invalid.diagnostics.map(({ code, field }) => [code, field]), [["workflow_unbounded_loop", "edges.2"]]);
+  await read(await api.request(itemPath(keyFor(flow)), member), 404);
+});
+
 test("a Change freezes the author's selected draft versions", async (t) => {
   const api = await backend(t);
   const member = await api.signIn("member");
@@ -230,6 +387,134 @@ test("a Change freezes the author's selected draft versions", async (t) => {
   assert.deepEqual(await read(await api.request(`/api/changes/${change.id}`, maintainer)), change);
   const { items: _items, ...summary } = change;
   assert.deepEqual(await read(await api.request("/api/changes", member)), { changes: [summary] });
+});
+
+test("concurrent draft submissions reuse one live Change", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const { key, draft } = await read(await save(api, member, rule("review/one-change")));
+  const selection = [{ key, etag: draft.etag }];
+  const responses = await Promise.all([
+    submit(api, member, selection, "First proposal"),
+    submit(api, member, selection, "Second proposal"),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 201]);
+  const created = await read(responses.find(({ status }) => status === 201), 201);
+  assert.equal(created.title, responses[0].status === 201 ? "First proposal" : "Second proposal");
+  assert.deepEqual(await read(responses.find(({ status }) => status === 200)), created);
+  assert.deepEqual((await read(await api.request("/api/changes", member))).changes.map(({ id }) => id), [created.id]);
+});
+
+test("a retry racing rejection returns an open Change snapshot", async (t) => {
+  const api = await backend(t);
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  // Keep the remaining draft eligible whichever request wins, so both results are valid.
+  const { key, draft } = await read(await save(api, member, rule("review/retry-during-rejection")));
+  const selection = [{ key, etag: draft.etag }];
+  let open = await read(await submit(api, member, selection, "Initial proposal"), 201);
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const title = `Retry ${attempt}`;
+    const [submission, rejection] = await Promise.all([
+      submit(api, member, selection, title),
+      review(api, maintainer, open.id, "reject", "Try again."),
+    ]);
+    assert.equal((await read(rejection)).status, "rejected");
+    if (submission.status === 200) {
+      assert.deepEqual(await read(submission), open);
+      open = await read(await submit(api, member, selection, title), 201);
+    } else {
+      const created = await read(submission, 201);
+      assert.notEqual(created.id, open.id);
+      assert.deepEqual(created, { ...open, id: created.id, title, createdAt: created.createdAt });
+      open = created;
+    }
+  }
+});
+
+test("overlapping draft submissions can create only one live Change", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const a = await read(await save(api, member, rule("review/overlap-a")));
+  const b = await read(await save(api, member, rule("review/overlap-b")));
+  const c = await read(await save(api, member, rule("review/overlap-c")));
+  const first = { key: a.key, etag: a.draft.etag };
+  const shared = { key: b.key, etag: b.draft.etag };
+  const last = { key: c.key, etag: c.draft.etag };
+  const responses = await Promise.all([
+    submit(api, member, [first, shared]),
+    submit(api, member, [last, shared]),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
+  const created = await read(responses.find(({ status }) => status === 201), 201);
+  assert.deepEqual(await read(responses.find(({ status }) => status === 409), 409), {
+    error: "draft_already_in_review", detail: "Reload the item to find its open Change.",
+  });
+  const original = responses[0].status === 201 ? first : last;
+  assert.deepEqual(await read(await submit(api, member, [shared, original], "Retry in reverse")), created);
+  await read(await submit(api, member, [shared]), 409);
+  assert.deepEqual((await read(await api.request("/api/changes", member))).changes.map(({ id }) => id), [created.id]);
+});
+
+test("legacy overlapping Changes reuse the oldest exact match, breaking ties by ID", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const a = await read(await save(api, member, rule("review/legacy-a")));
+  const b = await read(await save(api, member, rule("review/legacy-b")));
+  const first = { key: a.key, version: a.draft.version };
+  const both = [first, { key: b.key, version: b.draft.version }];
+  const legacy = (suffix, title, day, items) => ({
+    id: `00000000-0000-4000-8000-00000000000${suffix}`, title, items, createdAt: `2026-01-0${day}T00:00:00.000Z`,
+  });
+  const expected = legacy(3, "Original full Change", 2, both);
+  const history = [
+    legacy(4, "Same-time full Change", 2, both),
+    legacy(1, "Newer full Change", 3, both),
+    legacy(2, "Oldest partial Change", 1, [first]),
+    expected,
+  ];
+  await api.seedOpenChanges(member.identity.email, history);
+
+  const reused = await read(await submit(api, member, [b, a].map(({ key, draft }) => ({ key, etag: draft.etag }))));
+  assert.equal(reused.id, expected.id);
+  assert.equal(reused.title, expected.title);
+  assert.deepEqual(reused.items.map(({ key, version }) => ({ key, version })), both);
+  assert.deepEqual((await read(await api.request(itemPath(b.key), member))).review, {
+    changeId: expected.id, version: b.draft.version,
+  });
+  assert.equal((await read(await api.request("/api/changes", member))).changes.length, history.length);
+});
+
+test("a stale batch releases all its review slots, and rejection releases the resubmitted draft", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const maintainer = await api.signIn("maintainer");
+  const a = await read(await save(api, member, rule("review/batch-a")));
+  const b = await read(await save(api, member, rule("review/batch-b")));
+  const first = { key: a.key, etag: a.draft.etag };
+  const second = { key: b.key, etag: b.draft.etag };
+  const item = async (key) => read(await api.request(itemPath(key), member));
+  assert.equal((await item(a.key)).review, null);
+  const batch = await read(await submit(api, member, [first, second]), 201);
+  assert.deepEqual((await item(a.key)).review, { changeId: batch.id, version: a.draft.version });
+  assert.deepEqual((await item(b.key)).review, { changeId: batch.id, version: b.draft.version });
+  const next = await read(await save(api, member, rule("review/batch-b", "Version two."), b.draft.etag));
+  assert.equal((await item(b.key)).review, null);
+  await read(await submit(api, member, [second]), 412);
+  const nextSelection = [{ key: next.key, etag: next.draft.etag }];
+  const replacement = await read(await submit(api, member, nextSelection), 201);
+  await read(await review(api, maintainer, replacement.id, "approve"));
+  assert.equal((await read(await submit(api, member, nextSelection), 409)).error, "already_approved");
+  assert.equal((await item(b.key)).review, null);
+  assert.equal((await item(a.key)).review, null);
+  assert.equal((await read(await review(api, maintainer, batch.id, "approve"), 409)).error, "stale_basis");
+  assert.deepEqual(await read(await api.request(`/api/changes/${batch.id}`, member)), batch);
+
+  const resubmitted = await read(await submit(api, member, [first]), 201);
+  assert.notEqual(resubmitted.id, batch.id);
+  assert.deepEqual((await item(a.key)).review, { changeId: resubmitted.id, version: a.draft.version });
+  await read(await review(api, maintainer, resubmitted.id, "reject"));
+  assert.equal((await item(a.key)).review, null);
+  assert.notEqual((await read(await submit(api, member, [first]), 201)).id, resubmitted.id);
 });
 
 test("an independent reviewer approves or rejects the frozen version, not a later draft", async (t) => {
@@ -356,7 +641,7 @@ test("the Nest preview seed is complete and preserves edits when a demo persona 
   await api.seedPreview();
   const [admin, member] = await Promise.all(["admin", "member"].map(api.signIn));
   const { items } = await read(await api.request("/api/items", member));
-  assert.equal(items.length, 17);
+  assert.equal(items.length, 25);
   const key = "rule:demo/api/cursor-pagination";
   const example = await read(await api.request(itemPath(key), member));
   assert.equal(example.approved.version, 1);
@@ -364,7 +649,7 @@ test("the Nest preview seed is complete and preserves edits when a demo persona 
   const next = await read(await save(api, member, { ...example.draft.item, body: "A local preview edit." }, example.draft.etag));
   await read(await api.request("/api/members/member@example.test", { ...admin, method: "PATCH", json: { role: "member", disabled: true } }));
   const changes = await read(await api.request("/api/changes", admin));
-  assert.deepEqual(changes.changes.map(({ status }) => status).sort(), ["approved", "approved", "open", "open", "rejected"]);
+  assert.deepEqual(changes.changes.map(({ status }) => status).sort(), ["approved", "approved", "approved", "approved", "approved", "approved", "open", "open", "open", "rejected"]);
   await api.seedPreview();
   assert.deepEqual(await read(await api.request("/api/changes", admin)), changes);
   assert.deepEqual((await read(await api.request(itemPath(key), admin))).draft, next.draft);

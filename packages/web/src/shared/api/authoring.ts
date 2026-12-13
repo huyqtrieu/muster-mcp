@@ -20,9 +20,14 @@ export const kindNames = {
   project: "Project",
   settings: "Settings",
   fixture: "Fixture",
+  workflow: "Workflow",
+  skill: "Skill",
+  template: "Template",
 } satisfies Record<Kind, string>;
 
 export const kindOptions = (Object.keys(kindNames) as Kind[]).map((value) => ({ value, label: kindNames[value] }));
+// Workflows are authored in the workflow editor, not as a new draft here.
+export const newDraftKindOptions = kindOptions.filter(({ value }) => value !== "workflow");
 
 export interface ItemSummary {
   key: string;
@@ -31,6 +36,8 @@ export interface ItemSummary {
   draftVersion: number | null;
   approvedVersion: number | null;
   etag: string | null;
+  /** Latest draft's Rule Summary, or null if unavailable or not a Rule. */
+  summary: string | null;
   classification?: Classification;
 }
 
@@ -46,6 +53,8 @@ export type ItemDetail = {
   id: string;
   draft: Draft | null;
   approved: ItemVersion | null;
+  /** An open Change for this draft whose entire selection still has the same approved basis. */
+  review: { changeId: string; version: number } | null;
   versions: VersionInfo[];
 };
 

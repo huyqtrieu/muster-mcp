@@ -1,0 +1,654 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T08:43:14.991Z",
+  "title": "Design System: Muster",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "canonical": "#f4f6f9",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 258.3)",
+          "oklch(26.4% 0.003 258.3)",
+          "oklch(37.9% 0.004 258.3)",
+          "oklch(49.3% 0.004 258.3)",
+          "oklch(60.7% 0.004 258.3)",
+          "oklch(72.1% 0.004 258.3)",
+          "oklch(83.6% 0.003 258.3)",
+          "oklch(95.0% 0.002 258.3)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 89.9)",
+          "oklch(26.4% 0.000 89.9)",
+          "oklch(37.9% 0.000 89.9)",
+          "oklch(49.3% 0.000 89.9)",
+          "oklch(60.7% 0.000 89.9)",
+          "oklch(72.1% 0.000 89.9)",
+          "oklch(83.6% 0.000 89.9)",
+          "oklch(95.0% 0.000 89.9)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Sidebar",
+        "canonical": "#f6f8fb",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 258.3)",
+          "oklch(26.4% 0.003 258.3)",
+          "oklch(37.9% 0.004 258.3)",
+          "oklch(49.3% 0.004 258.3)",
+          "oklch(60.7% 0.004 258.3)",
+          "oklch(72.1% 0.004 258.3)",
+          "oklch(83.6% 0.003 258.3)",
+          "oklch(95.0% 0.002 258.3)"
+        ]
+      },
+      "surface-muted": {
+        "role": "neutral",
+        "displayName": "Surface Muted",
+        "canonical": "#eaf0f6",
+        "tonalRamp": [
+          "oklch(15.0% 0.005 247.9)",
+          "oklch(26.4% 0.007 247.9)",
+          "oklch(37.9% 0.008 247.9)",
+          "oklch(49.3% 0.010 247.9)",
+          "oklch(60.7% 0.010 247.9)",
+          "oklch(72.1% 0.008 247.9)",
+          "oklch(83.6% 0.007 247.9)",
+          "oklch(95.0% 0.005 247.9)"
+        ]
+      },
+      "surface-pressed": {
+        "role": "neutral",
+        "displayName": "Surface Pressed",
+        "canonical": "#dce7f3",
+        "tonalRamp": [
+          "oklch(15.0% 0.011 250.4)",
+          "oklch(26.4% 0.013 250.4)",
+          "oklch(37.9% 0.016 250.4)",
+          "oklch(49.3% 0.019 250.4)",
+          "oklch(60.7% 0.019 250.4)",
+          "oklch(72.1% 0.016 250.4)",
+          "oklch(83.6% 0.013 250.4)",
+          "oklch(95.0% 0.011 250.4)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#192438",
+        "tonalRamp": [
+          "oklch(15.0% 0.022 261.9)",
+          "oklch(26.4% 0.027 261.9)",
+          "oklch(37.9% 0.033 261.9)",
+          "oklch(49.3% 0.038 261.9)",
+          "oklch(60.7% 0.038 261.9)",
+          "oklch(72.1% 0.033 261.9)",
+          "oklch(83.6% 0.027 261.9)",
+          "oklch(95.0% 0.022 261.9)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#46566f",
+        "tonalRamp": [
+          "oklch(15.0% 0.024 259.2)",
+          "oklch(26.4% 0.030 259.2)",
+          "oklch(37.9% 0.037 259.2)",
+          "oklch(49.3% 0.043 259.2)",
+          "oklch(60.7% 0.043 259.2)",
+          "oklch(72.1% 0.037 259.2)",
+          "oklch(83.6% 0.030 259.2)",
+          "oklch(95.0% 0.024 259.2)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Border",
+        "canonical": "#d0dbe8",
+        "tonalRamp": [
+          "oklch(15.0% 0.011 252.5)",
+          "oklch(26.4% 0.014 252.5)",
+          "oklch(37.9% 0.017 252.5)",
+          "oklch(49.3% 0.020 252.5)",
+          "oklch(60.7% 0.020 252.5)",
+          "oklch(72.1% 0.017 252.5)",
+          "oklch(83.6% 0.014 252.5)",
+          "oklch(95.0% 0.011 252.5)"
+        ]
+      },
+      "border-quiet": {
+        "role": "neutral",
+        "displayName": "Border Quiet",
+        "canonical": "#dfe5ed",
+        "tonalRamp": [
+          "oklch(15.0% 0.007 255.5)",
+          "oklch(26.4% 0.008 255.5)",
+          "oklch(37.9% 0.010 255.5)",
+          "oklch(49.3% 0.012 255.5)",
+          "oklch(60.7% 0.012 255.5)",
+          "oklch(72.1% 0.010 255.5)",
+          "oklch(83.6% 0.008 255.5)",
+          "oklch(95.0% 0.007 255.5)"
+        ]
+      },
+      "field-border": {
+        "role": "neutral",
+        "displayName": "Field Border",
+        "canonical": "#718098",
+        "tonalRamp": [
+          "oklch(15.0% 0.022 259.8)",
+          "oklch(26.4% 0.027 259.8)",
+          "oklch(37.9% 0.033 259.8)",
+          "oklch(49.3% 0.038 259.8)",
+          "oklch(60.7% 0.038 259.8)",
+          "oklch(72.1% 0.033 259.8)",
+          "oklch(83.6% 0.027 259.8)",
+          "oklch(95.0% 0.022 259.8)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Review Ink",
+        "canonical": "#2459a5",
+        "tonalRamp": [
+          "oklch(15.0% 0.071 258.0)",
+          "oklch(26.4% 0.089 258.0)",
+          "oklch(37.9% 0.108 258.0)",
+          "oklch(49.3% 0.126 258.0)",
+          "oklch(60.7% 0.126 258.0)",
+          "oklch(72.1% 0.108 258.0)",
+          "oklch(83.6% 0.089 258.0)",
+          "oklch(95.0% 0.071 258.0)"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Review Ink Hover",
+        "canonical": "#1b487e",
+        "tonalRamp": [
+          "oklch(15.0% 0.055 255.0)",
+          "oklch(26.4% 0.069 255.0)",
+          "oklch(37.9% 0.083 255.0)",
+          "oklch(49.3% 0.096 255.0)",
+          "oklch(60.7% 0.096 255.0)",
+          "oklch(72.1% 0.083 255.0)",
+          "oklch(83.6% 0.069 255.0)",
+          "oklch(95.0% 0.055 255.0)"
+        ]
+      },
+      "accent-pressed": {
+        "role": "primary",
+        "displayName": "Review Ink Pressed",
+        "canonical": "#15376b",
+        "tonalRamp": [
+          "oklch(15.0% 0.052 258.9)",
+          "oklch(26.4% 0.066 258.9)",
+          "oklch(37.9% 0.079 258.9)",
+          "oklch(49.3% 0.092 258.9)",
+          "oklch(60.7% 0.092 258.9)",
+          "oklch(72.1% 0.079 258.9)",
+          "oklch(83.6% 0.066 258.9)",
+          "oklch(95.0% 0.052 258.9)"
+        ]
+      },
+      "accent-tint": {
+        "role": "primary",
+        "displayName": "Review Ink Tint",
+        "canonical": "#e7f0fc",
+        "tonalRamp": [
+          "oklch(15.0% 0.010 255.5)",
+          "oklch(26.4% 0.012 255.5)",
+          "oklch(37.9% 0.015 255.5)",
+          "oklch(49.3% 0.018 255.5)",
+          "oklch(60.7% 0.018 255.5)",
+          "oklch(72.1% 0.015 255.5)",
+          "oklch(83.6% 0.012 255.5)",
+          "oklch(95.0% 0.010 255.5)"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "On Review Ink",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 89.9)",
+          "oklch(26.4% 0.000 89.9)",
+          "oklch(37.9% 0.000 89.9)",
+          "oklch(49.3% 0.000 89.9)",
+          "oklch(60.7% 0.000 89.9)",
+          "oklch(72.1% 0.000 89.9)",
+          "oklch(83.6% 0.000 89.9)",
+          "oklch(95.0% 0.000 89.9)"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Approved Green",
+        "canonical": "#21573d",
+        "tonalRamp": [
+          "oklch(15.0% 0.038 159.7)",
+          "oklch(26.4% 0.048 159.7)",
+          "oklch(37.9% 0.058 159.7)",
+          "oklch(49.3% 0.068 159.7)",
+          "oklch(60.7% 0.068 159.7)",
+          "oklch(72.1% 0.058 159.7)",
+          "oklch(83.6% 0.048 159.7)",
+          "oklch(95.0% 0.038 159.7)"
+        ]
+      },
+      "success-surface": {
+        "role": "status",
+        "displayName": "Approved Surface",
+        "canonical": "#e4f4e9",
+        "tonalRamp": [
+          "oklch(15.0% 0.012 155.9)",
+          "oklch(26.4% 0.015 155.9)",
+          "oklch(37.9% 0.018 155.9)",
+          "oklch(49.3% 0.021 155.9)",
+          "oklch(60.7% 0.021 155.9)",
+          "oklch(72.1% 0.018 155.9)",
+          "oklch(83.6% 0.015 155.9)",
+          "oklch(95.0% 0.012 155.9)"
+        ]
+      },
+      "success-border": {
+        "role": "status",
+        "displayName": "Approved Border",
+        "canonical": "#a8c1b2",
+        "tonalRamp": [
+          "oklch(15.0% 0.018 159.2)",
+          "oklch(26.4% 0.023 159.2)",
+          "oklch(37.9% 0.027 159.2)",
+          "oklch(49.3% 0.032 159.2)",
+          "oklch(60.7% 0.032 159.2)",
+          "oklch(72.1% 0.027 159.2)",
+          "oklch(83.6% 0.023 159.2)",
+          "oklch(95.0% 0.018 159.2)"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Draft Amber",
+        "canonical": "#64400d",
+        "tonalRamp": [
+          "oklch(15.0% 0.042 70.0)",
+          "oklch(26.4% 0.053 70.0)",
+          "oklch(37.9% 0.064 70.0)",
+          "oklch(49.3% 0.075 70.0)",
+          "oklch(60.7% 0.075 70.0)",
+          "oklch(72.1% 0.064 70.0)",
+          "oklch(83.6% 0.053 70.0)",
+          "oklch(95.0% 0.042 70.0)"
+        ]
+      },
+      "warning-surface": {
+        "role": "status",
+        "displayName": "Draft Surface",
+        "canonical": "#fbf2da",
+        "tonalRamp": [
+          "oklch(15.0% 0.017 89.8)",
+          "oklch(26.4% 0.022 89.8)",
+          "oklch(37.9% 0.026 89.8)",
+          "oklch(49.3% 0.031 89.8)",
+          "oklch(60.7% 0.031 89.8)",
+          "oklch(72.1% 0.026 89.8)",
+          "oklch(83.6% 0.022 89.8)",
+          "oklch(95.0% 0.017 89.8)"
+        ]
+      },
+      "warning-border": {
+        "role": "status",
+        "displayName": "Draft Border",
+        "canonical": "#c9b68c",
+        "tonalRamp": [
+          "oklch(15.0% 0.032 86.5)",
+          "oklch(26.4% 0.040 86.5)",
+          "oklch(37.9% 0.048 86.5)",
+          "oklch(49.3% 0.056 86.5)",
+          "oklch(60.7% 0.056 86.5)",
+          "oklch(72.1% 0.048 86.5)",
+          "oklch(83.6% 0.040 86.5)",
+          "oklch(95.0% 0.032 86.5)"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Rejected Red",
+        "canonical": "#851f28",
+        "tonalRamp": [
+          "oklch(15.0% 0.072 21.1)",
+          "oklch(26.4% 0.090 21.1)",
+          "oklch(37.9% 0.109 21.1)",
+          "oklch(49.3% 0.127 21.1)",
+          "oklch(60.7% 0.127 21.1)",
+          "oklch(72.1% 0.109 21.1)",
+          "oklch(83.6% 0.090 21.1)",
+          "oklch(95.0% 0.072 21.1)"
+        ]
+      },
+      "danger-surface": {
+        "role": "status",
+        "displayName": "Rejected Surface",
+        "canonical": "#faebef",
+        "tonalRamp": [
+          "oklch(15.0% 0.009 359.3)",
+          "oklch(26.4% 0.011 359.3)",
+          "oklch(37.9% 0.014 359.3)",
+          "oklch(49.3% 0.016 359.3)",
+          "oklch(60.7% 0.016 359.3)",
+          "oklch(72.1% 0.014 359.3)",
+          "oklch(83.6% 0.011 359.3)",
+          "oklch(95.0% 0.009 359.3)"
+        ]
+      },
+      "danger-border": {
+        "role": "status",
+        "displayName": "Rejected Border",
+        "canonical": "#99585e",
+        "tonalRamp": [
+          "oklch(15.0% 0.045 14.4)",
+          "oklch(26.4% 0.057 14.4)",
+          "oklch(37.9% 0.069 14.4)",
+          "oklch(49.3% 0.080 14.4)",
+          "oklch(60.7% 0.080 14.4)",
+          "oklch(72.1% 0.069 14.4)",
+          "oklch(83.6% 0.057 14.4)",
+          "oklch(95.0% 0.045 14.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "The single page heading (h1)."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Panel and section headings (h2)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI text."
+      },
+      "reading": {
+        "displayName": "Reading",
+        "purpose": "Editor fields and long-form Rule text; all fields on coarse pointers."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, buttons, navigation and table text."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Breadcrumbs, table headers, timestamps and hints."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Badges and counts only."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "IDs, digests, JSON source and CLI commands, shown literally."
+      }
+    },
+    "shadows": [
+      {
+        "name": "raised",
+        "value": "0 2px 4px rgb(19 31 51 / 8%), 0 6px 18px rgb(19 31 51 / 5%)",
+        "purpose": "Top-level .panel containers."
+      },
+      {
+        "name": "control",
+        "value": "0 1px 3px rgb(19 31 51 / 8%)",
+        "purpose": "Primary button, active tab, catalog list, workflow nodes."
+      },
+      {
+        "name": "recessed",
+        "value": "inset 0 1px 2px rgb(19 31 51 / 8%)",
+        "purpose": "Pressed state of outline, ghost and danger buttons."
+      },
+      {
+        "name": "overlay",
+        "value": "0 0.875rem 2.25rem rgb(19 31 51 / 22%), 0 2px 4px rgb(19 31 51 / 8%)",
+        "purpose": "Popovers, menus, sheets and dialogs over a 42% ink scrim."
+      }
+    ],
+    "motion": [
+      {
+        "name": "motion-fast",
+        "value": "140ms",
+        "purpose": "Hover, focus and press feedback, popover, menu and tooltip entry, the rail labels fading."
+      },
+      {
+        "name": "motion-panel",
+        "value": "220ms",
+        "purpose": "Navigation sheet slide, sidebar rail fold, the theme cross-fade, and the tab and kind indicators travelling."
+      },
+      {
+        "name": "motion-ease",
+        "value": "cubic-bezier(.22, 1, .36, 1)",
+        "purpose": "Ease-out for all user-triggered motion; disabled under prefers-reduced-motion."
+      },
+      {
+        "name": "motion-exit",
+        "value": "100ms",
+        "purpose": "Menus, popovers, dialogs and the old page leaving; exits are quicker than entries."
+      },
+      {
+        "name": "motion-route",
+        "value": "160ms",
+        "purpose": "The new page fading up in the content area during a route View Transition."
+      },
+      {
+        "name": "motion-ease-exit",
+        "value": "cubic-bezier(.4, 0, 1, 1)",
+        "purpose": "Ease-in for exits only; disabled under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "rail",
+        "value": "64rem"
+      },
+      {
+        "name": "catalog-dock (workspace container)",
+        "value": "75rem"
+      },
+      {
+        "name": "diff-split (review container)",
+        "value": "48rem"
+      },
+      {
+        "name": "changes-compact (workspace container)",
+        "value": "42rem"
+      },
+      {
+        "name": "narrow",
+        "value": "34rem"
+      },
+      {
+        "name": "compact",
+        "value": "30rem"
+      },
+      {
+        "name": "minimum",
+        "value": "320px"
+      }
+    ],
+    "focus": {
+      "width": "2px",
+      "offset": "3px",
+      "color": "var(--accent)",
+      "fieldOffset": "-1px"
+    },
+    "themes": {
+      "default": "light",
+      "optIn": {
+        "dark": ":root[data-theme=\"dark\"]"
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single main command of a view, such as Save draft or Approve.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\"/><path d=\"M7 3v4a1 1 0 0 0 1 1h7\"/></svg>Save draft</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:var(--control-height,2.25rem);padding:0 .75rem;border-radius:var(--radius-control,.5rem);border:1px solid transparent;font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms,box-shadow 140ms;background:var(--accent,#2459a5);color:var(--on-accent,#fff);box-shadow:0 1px 3px rgb(19 31 51 / 8%);}.ds-btn-primary:hover{background:var(--accent-hover,#1b487e);}.ds-btn-primary:active{background:var(--accent-pressed,#15376b);box-shadow:none;}.ds-btn-primary:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}.ds-btn-primary:disabled{background:var(--surface-muted,#eaf0f6);color:var(--muted,#46566f);border-color:var(--border,#d0dbe8);box-shadow:none;cursor:not-allowed;}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary commands beside a primary action.",
+      "html": "<button class=\"ds-btn-outline\">Submit for review</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:var(--control-height,2.25rem);padding:0 .75rem;border-radius:var(--radius-control,.5rem);border:1px solid transparent;font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms,box-shadow 140ms;background:var(--surface,#fff);color:var(--ink,#192438);border-color:var(--field-border,#718098);}.ds-btn-outline:hover{background:var(--surface-muted,#eaf0f6);}.ds-btn-outline:active{background:var(--surface-pressed,#dce7f3);box-shadow:inset 0 1px 2px rgb(19 31 51 / 8%);}.ds-btn-outline:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}"
+    },
+    {
+      "name": "Ghost Icon Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Tertiary and toolbar actions, usually icon-only with an aria-label.",
+      "html": "<button class=\"ds-btn-ghost\" aria-label=\"Next\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:var(--control-height,2.25rem);padding:0 .75rem;border-radius:var(--radius-control,.5rem);border:1px solid transparent;font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms,box-shadow 140ms;width:var(--control-height,2.25rem);padding:0;background:transparent;color:var(--ink,#192438);}.ds-btn-ghost:hover{background:var(--surface-muted,#eaf0f6);}.ds-btn-ghost:active{background:var(--surface-pressed,#dce7f3);box-shadow:inset 0 1px 2px rgb(19 31 51 / 8%);}.ds-btn-ghost:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive actions, such as Reject or Revoke, which confirm in a dialog.",
+      "html": "<button class=\"ds-btn-danger\">Reject</button>",
+      "css": ".ds-btn-danger{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:var(--control-height,2.25rem);padding:0 .75rem;border-radius:var(--radius-control,.5rem);border:1px solid transparent;font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms,box-shadow 140ms;background:var(--surface,#fff);color:var(--danger,#851f28);border-color:var(--danger-border,#99585e);}.ds-btn-danger:hover{background:var(--danger-surface,#faebef);}.ds-btn-danger:active{border-color:var(--danger,#851f28);box-shadow:inset 0 1px 2px rgb(19 31 51 / 8%);}.ds-btn-danger:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-approved",
+      "description": "Version and review state. Always text-labelled.",
+      "html": "<span class=\"ds-badge ds-badge-draft\">Draft v2</span> <span class=\"ds-badge ds-badge-approved\">Approved v1</span> <span class=\"ds-badge ds-badge-rejected\">Rejected</span> <span class=\"ds-badge\">Not approved</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:.25rem;padding:.125rem .5rem;border-radius:var(--radius-control,.5rem);border:1px solid transparent;font:600 .6875rem/1.25 \"Inter Variable\",system-ui,sans-serif;background:var(--surface-muted,#eaf0f6);color:var(--muted,#46566f);}.ds-badge-approved{background:var(--success-surface,#e4f4e9);color:var(--success,#21573d);border-color:var(--success-border,#a8c1b2);}.ds-badge-draft{background:var(--warning-surface,#fbf2da);color:var(--warning,#64400d);border-color:var(--warning-border,#c9b68c);}.ds-badge-rejected{background:var(--danger-surface,#faebef);color:var(--danger,#851f28);border-color:var(--danger-border,#99585e);}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Labelled input with a hint below.",
+      "html": "<label class=\"ds-field\"><span>Change title</span><input class=\"ds-input\" value=\"Clarify pagination edge cases\"><small>Reviewers see this title in Changes.</small></label>",
+      "css": ".ds-field{display:grid;gap:.25rem;font-family:\"Inter Variable\",system-ui,sans-serif;color:var(--ink,#192438);}.ds-field>span{font-size:.8125rem;font-weight:600;}.ds-field small{font-size:.75rem;color:var(--muted,#46566f);}.ds-input{min-height:var(--control-height,2.25rem);padding:.5rem .75rem;border:1px solid var(--field-border,#718098);border-radius:var(--radius-control,.5rem);background:var(--surface,#fff);color:var(--ink,#192438);font:400 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;}.ds-input:focus-visible{border-color:var(--focus,#2459a5);outline:2px solid var(--focus,#2459a5);outline-offset:-1px;}.ds-input:disabled{background:var(--surface-muted,#eaf0f6);color:var(--muted,#46566f);cursor:not-allowed;}"
+    },
+    {
+      "name": "Navigation Link",
+      "kind": "nav",
+      "refersTo": "nav-link-current",
+      "description": "Sidebar links in plain groups. The current page gets the Review Ink tint, ink-blue text and an ink-blue icon. Folded to the rail, the link keeps its label for assistive technology and shows it in a tooltip.",
+      "html": "<nav class=\"ds-nav\"><p>Catalog</p><a class=\"ds-nav-link\" href=\"#\" aria-current=\"page\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg>Rules</a><a class=\"ds-nav-link\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg>Projects</a></nav>",
+      "css": ".ds-nav{display:grid;gap:.25rem;padding:.75rem;background:var(--sidebar,#f6f8fb);font-family:\"Inter Variable\",system-ui,sans-serif;}.ds-nav p{margin:0;padding:.25rem .75rem;font-size:.75rem;font-weight:600;color:var(--muted,#46566f);}.ds-nav-link{display:flex;align-items:center;gap:.5rem;min-height:var(--control-height,2.25rem);padding:.25rem .75rem;border-radius:var(--radius-control,.5rem);color:var(--ink,#192438);font-size:.8125rem;text-decoration:none;transition:background-color 140ms;}.ds-nav-link:hover{background:var(--surface-muted,#eaf0f6);}.ds-nav-link[aria-current]{color:var(--accent-hover,#1b487e);background:var(--accent-tint,#e7f0fc);font-weight:600;}.ds-nav-link:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}.ds-nav-link[aria-current] svg{color:var(--accent,#2459a5);}"
+    },
+    {
+      "name": "Catalog Record",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "Signature index row of the Standards list.",
+      "html": "<ul class=\"ds-records\"><li><a class=\"ds-record\" href=\"#\" aria-current=\"page\"><span class=\"ds-record-icon\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg></span><span class=\"ds-record-text\"><strong>demo/api/cursor-pagination</strong><small>Rule</small></span><span class=\"ds-record-badges\"><span class=\"ds-badge ds-badge-draft\">Draft v2</span><span class=\"ds-badge ds-badge-approved\">Approved v1</span></span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></a></li><li><a class=\"ds-record\" href=\"#\"><span class=\"ds-record-icon\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg></span><span class=\"ds-record-text\"><strong>demo/api/input-validation</strong><small>Rule</small></span><span class=\"ds-record-badges\"><span class=\"ds-badge ds-badge-approved\">Approved v1</span></span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></a></li></ul>",
+      "css": ".ds-records{list-style:none;margin:0;padding:0;background:var(--surface,#fff);border:1px solid var(--border-quiet,#dfe5ed);border-radius:var(--radius,.75rem);overflow:clip;box-shadow:0 1px 3px rgb(19 31 51 / 8%);font-family:\"Inter Variable\",system-ui,sans-serif;}.ds-records li+li{border-top:1px solid var(--border-quiet,#dfe5ed);}.ds-record{display:grid;grid-template-columns:auto minmax(0,1fr) auto 1rem;align-items:center;gap:.75rem;padding:.75rem;color:var(--ink,#192438);text-decoration:none;transition:background-color 140ms;}.ds-record:hover{background:var(--sidebar,#f6f8fb);}.ds-record[aria-current]{background:var(--accent-tint,#e7f0fc);color:var(--accent-hover,#1b487e);}.ds-record:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:-2px;}.ds-record-icon{display:grid;place-items:center;width:2rem;aspect-ratio:1;border-radius:var(--radius-control,.5rem);background:var(--surface-muted,#eaf0f6);color:var(--muted,#46566f);}.ds-record-text strong{display:block;font-size:.8125rem;font-weight:600;}.ds-record-text small{display:block;font-size:.6875rem;color:var(--muted,#46566f);}.ds-record-badges{display:flex;gap:.25rem;flex-wrap:wrap;}.ds-record>svg{color:var(--muted,#46566f);}"
+    },
+    {
+      "name": "Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "Inline status or error message with a 2px inline-start rule.",
+      "html": "<p class=\"ds-notice\">Draft v2 saved.</p><p class=\"ds-notice ds-notice-error\">This draft changed since you opened it. Your edits are still here.</p>",
+      "css": ".ds-notice{margin:0 0 .5rem;padding:.75rem;border:1px solid color-mix(in srgb, var(--accent,#2459a5) 35%, var(--border,#d0dbe8));border-radius:var(--radius-control,.5rem);background:var(--accent-tint,#e7f0fc);color:var(--ink,#192438);font:400 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;}.ds-notice-error{border-color:var(--danger-border,#99585e);background:var(--danger-surface,#faebef);color:var(--danger,#851f28);}"
+    },
+    {
+      "name": "Editor Tabs",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Segmented mode switcher with a raised active tab and Review Ink underline.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Content</button><button class=\"ds-tab\" role=\"tab\">Details</button><button class=\"ds-tab\" role=\"tab\">JSON</button></div>",
+      "css": ".ds-tabs{display:inline-flex;gap:.25rem;padding:.25rem;border:1px solid var(--border,#d0dbe8);border-radius:var(--radius-control,.5rem);background:var(--surface-muted,#eaf0f6);}.ds-tab{position:relative;min-height:var(--control-height,2.25rem);padding:.25rem .75rem;border:0;border-radius:var(--radius-control,.5rem);background:transparent;color:var(--muted,#46566f);font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms,color 140ms;}.ds-tab:hover{background:var(--surface-pressed,#dce7f3);color:var(--ink,#192438);}.ds-tab[aria-selected=\"true\"]{background:var(--surface,#fff);color:var(--ink,#192438);box-shadow:0 1px 3px rgb(19 31 51 / 8%);}.ds-tab[aria-selected=\"true\"]::after{content:\"\";position:absolute;left:.5rem;right:.5rem;bottom:.5rem;height:2px;border-radius:.5rem;background:var(--accent,#2459a5);}.ds-tab:focus-visible{outline:2px solid var(--focus,#2459a5);outline-offset:3px;}"
+    },
+    {
+      "name": "Account Menu",
+      "kind": "menu",
+      "refersTo": "nav-link-current",
+      "description": "The avatar button at the right end of the top bar. Its menu shows the email and role, the theme choice (Light, Dark, System) and, in a demo, End demo session.",
+      "html": "<div class=\"ds-menu\" role=\"menu\"><div class=\"ds-menu-who\"><strong>member@example.test</strong><small>Member · Local demo</small></div><hr><p>Theme</p><div role=\"menuitemradio\" aria-checked=\"true\">Light</div><div role=\"menuitemradio\" aria-checked=\"false\">Dark</div><div role=\"menuitemradio\" aria-checked=\"false\">System</div><hr><div role=\"menuitem\">End demo session</div></div>",
+      "css": ".ds-menu{display:grid;min-width:15rem;padding:.25rem;border:1px solid var(--border,#d0dbe8);border-radius:var(--radius-control,.5rem);background:var(--surface,#fff);color:var(--ink,#192438);box-shadow:0 .875rem 2.25rem rgb(19 31 51 / 22%),0 2px 4px rgb(19 31 51 / 8%);font:400 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;}.ds-menu-who{display:grid;padding:.5rem;}.ds-menu-who small{color:var(--muted,#46566f);}.ds-menu hr{width:100%;height:1px;margin:.25rem 0;border:0;background:var(--border-quiet,#dfe5ed);}.ds-menu p{margin:0;padding:.25rem .75rem;font-size:.75rem;font-weight:600;color:var(--muted,#46566f);}.ds-menu [role^=menuitem]{min-height:2.25rem;display:flex;align-items:center;padding:0 .75rem 0 2rem;border-radius:var(--radius-control,.5rem);}.ds-menu [aria-checked=true]{color:var(--accent,#2459a5);font-weight:600;}.ds-menu [role^=menuitem]:hover{background:var(--accent-tint,#e7f0fc);}"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Searches as you type after a 300ms pause; Enter searches at once. A leading search icon turns into a quiet spinner while results are pending, a clear button appears once there is text, and a / key hint shows the shortcut on pointer devices.",
+      "html": "<label class=\"ds-search\"><span>Search standards</span><span class=\"ds-search-box\"><input type=\"search\" placeholder=\"Summary or ID\"><kbd>/</kbd></span></label>",
+      "css": ".ds-search{display:grid;gap:.25rem;font:600 .8125rem/1.5 \"Inter Variable\",system-ui,sans-serif;color:var(--ink,#192438);}.ds-search-box{position:relative;display:block;}.ds-search input{width:100%;min-height:2.25rem;padding:.5rem 2.25rem .5rem 2.25rem;border:1px solid var(--field-border,#718098);border-radius:var(--radius-control,.5rem);background:var(--surface,#fff);color:inherit;font:400 .8125rem/1.5 inherit;}.ds-search input:focus-visible{border-color:var(--focus,#2459a5);outline:2px solid var(--focus,#2459a5);outline-offset:-1px;}.ds-search kbd{position:absolute;top:50%;right:.75rem;translate:0 -50%;padding:0 .25rem;border:1px solid var(--border,#d0dbe8);border-radius:.25rem;background:var(--sidebar,#f6f8fb);color:var(--muted,#46566f);font-size:.6875rem;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Field Manual",
+    "overview": "Muster's console treats a team's standards as a well-kept technical manual. It is printed in plain type, indexed by exact IDs, and consulted mid-task by people who already know what they want. Everything on the screen should read like a reference you trust: the ID is the ID as stored, a version number means exactly that version, and every action says what it does and doesn't do. The interface stays out of the way so the standard itself is the thing you read.\n\nThe console is a dense developer tool, closer to an IDE side panel than a marketing dashboard. It uses compact type (a 14px body and 13px labels), 36px controls, tight 4px-based spacing, and lists that show many items per screen. Color is rationed: one ink-blue for action, selection and focus, and three status hues that only ever mean approved, draft or rejected. Structure comes from hairline borders, tonal surfaces and a small set of shadows, not from decoration.\n\nRejected: the generic SaaS card kit (gradient washes, identical rounded cards with the same shadow everywhere, hero stats), and template chrome such as tracked-out ALL-CAPS eyebrows above every heading.",
+    "keyCharacteristics": [
+      "Dense and tool-like: compact type, 36px controls, a 4px spacing grid.",
+      "One action color (Review Ink); status colors are reserved for review state.",
+      "Exact, literal identifiers in monospace that are never transformed.",
+      "Sentence case everywhere, with no tracked capitals.",
+      "Light theme by default, plus a complete dark theme and a follow-the-system choice, switched from the top bar or the account menu (remembered in the browser)."
+    ],
+    "rules": [
+      {
+        "name": "The Meaningful Color Rule",
+        "body": "Color carries meaning or nothing at all. Review Ink marks what you can act on or what is selected. Green, amber and red only describe review state or errors, and they always sit beside a text label.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Themes Rule",
+        "body": "Every color is a token with a dark-theme counterpart under `:root[data-theme=\"dark\"]`. Never hard-code a hex value in a component.",
+        "section": "colors"
+      },
+      {
+        "name": "The Literal Source Rule",
+        "body": "IDs, keys, digests and source appear exactly as stored, in monospace when shown as code. Never uppercase, truncate without a title, or restyle an identifier.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, labels, nav group names, column headers and eyebrows use sentence case at normal tracking. There are no ALL-CAPS labels.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Lift Per Layer Rule",
+        "body": "Raised is only for top-level panels, Control is only for small interactive elements, and Overlay is only for floating layers. Don't put a shadow on badges, rows or anything nested inside a panel.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use the CSS custom properties in `packages/web/src/style.css` for every color, size, radius, shadow and duration.",
+      "**Do** keep controls 36px high (`--control-height`), rising to 44px on coarse pointers.",
+      "**Do** show IDs, digests and source literally in monospace, and give truncated text a `title`.",
+      "**Do** pair every status color with a text label (\"Draft v2\", \"Rejected\").",
+      "**Do** mark the current item with the Review Ink tint and ink-blue text or icon.",
+      "**Do** give every detail view the same heading: icon, title, literal key, then a row of badges led by an outlined kind badge.",
+      "**Do** keep text contrast at 4.5:1 or more and borders, focus rings and indicators at 3:1 or more, in both themes.",
+      "**Do** use the motion tokens (100ms `motion-exit`, 140ms `motion-fast`, 160ms `motion-route` and 220ms `motion-panel`, entering on `cubic-bezier(.22, 1, .36, 1)` and exiting on `cubic-bezier(.4, 0, 1, 1)`) only for responses to user actions: pages cross-fade in the content area, menus, popovers, tooltips and dialogs scale in from their anchor, indicators slide, notices settle in, and disclosures open smoothly. Remove all of it under `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "**Don't** use uppercase or letter-spaced labels anywhere, or put an eyebrow label above a heading.",
+      "**Don't** draw a coloured bar down one side of a card, notice, row or nav item.",
+      "**Don't** add a second accent, gradients or decorative color.",
+      "**Don't** put shadows on nested elements, badges or rows.",
+      "**Don't** introduce a radius other than 12px for panels and 8px for controls.",
+      "**Don't** add subtitles under page titles, or a hero or stats band in the console.",
+      "**Don't** hard-code hex values, or add a color without its dark-theme counterpart."
+    ]
+  }
+}

@@ -1,0 +1,246 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { lintWorkflow, producedKind, workflowOrder } from "../../../core/src/index.ts";
+import { workflowConfigurationPath, workflowConfigurationV2, type WorkflowConfigurationV2 } from "../../../core/src/workflow.ts";
+import { writeExport } from "../export-files.ts";
+import { checkSubmissionV2, failedChecks, type CheckContext, type StepSubmission } from "../workflow-checks-v2.ts";
+import { checkedOutBranch } from "../workflow-git.ts";
+import { fromJson, readLocalFile, sha256, toJson, type Artifact } from "../workflow-files.ts";
+import {
+  acceptStep, downstream, initialRun, isComplete, readySteps, reopen, waitingFor, type RunState, type WorkflowGraph,
+} from "../workflow-graph-run.ts";
+import {
+  assertAssignment, assertIdentity, checkBundleArtifacts, inputPath, inventoryAt, matchesBundle, readBundle, runArtifact, save,
+  stateFile,
+} from "../workflow-handoff-checks.ts";
+import { handoffV2, manifestV2, snapshotPath, submissionV2, type HandoffV2, type ManifestV2 } from "../workflow-records-v2.ts";
+import { renderGraphRunbook } from "../workflow-runbook-v2.ts";
+
+/**
+ * The artifacts a revision 2 bundle adds: each step Brief and its references, from revision 4 each step's staged Skills
+ * and Templates, which bundle.json must also list as artifacts, and for a pulled bundle the snapshot, which must be the
+ * snapshot bundle.json records. Only a pulled bundle may carry the snapshot.
+ */
+function addedArtifacts(data: ManifestV2): Set<string> {
+  const refs = Object.values(data.steps ?? {}).flatMap(({ brief, references, skills = {}, templates = {} }) =>
+    [brief, references, ...Object.values(skills), ...Object.values(templates)]);
+  for (const ref of refs) {
+    if (!data.artifacts.some((artifact) => isDeepStrictEqual(artifact, ref))) {
+      throw new Error(`bundle.json: step file ${JSON.stringify(ref.path)} is not a listed artifact.`);
+    }
+  }
+  const paths = refs.map(({ path }) => path);
+  if (data.source?.kind !== "pull") return new Set(paths);
+  const snapshot = data.artifacts.find(({ path }) => path === snapshotPath);
+  if (!snapshot) throw new Error(`bundle.json: a pulled bundle must carry ${snapshotPath}.`);
+  if (snapshot.sha256 !== data.snapshot.sha256) throw new Error(`bundle.json: ${snapshotPath} is not the recorded snapshot.`);
+  return new Set([...paths, snapshotPath]);
+}
+
+/**
+ * Checks a format 2 bundle as format 1 does (digest, artifacts, assignment) and returns the reviewed workflow it pins.
+ * The runbook must be the one this std version renders from that workflow at the bundle's revision, and from revision 2
+ * the bundle must hold a Brief for exactly the workflow's agent steps, each for the step's Agent Profile or the
+ * assignment Role. From revision 4 it must hold exactly the Skills and Templates each agent step names; before it, the
+ * workflow may name none and may not open a pull request.
+ */
+async function bundleAt(root: string, expected?: string) {
+  const { data, digest } = await readBundle(root, manifestV2, expected);
+  if (data.artifacts.filter(({ path }) => path === workflowConfigurationPath).length !== 1) {
+    throw new Error(`bundle.json: expected one ${workflowConfigurationPath} artifact.`);
+  }
+  const found: { config?: WorkflowConfigurationV2 } = {};
+  await checkBundleArtifacts(root, data, (ref, bytes) => {
+    if (ref.path !== workflowConfigurationPath) return;
+    found.config = fromJson(bytes, workflowConfigurationV2, ref.path);
+    assertAssignment(ref.path, found.config.assignment, data.assignment);
+  }, addedArtifacts(data));
+  const config = found.config!;
+  if (data.steps) {
+    const roles = Object.fromEntries(config.steps.flatMap((step) =>
+      step.type === "agent" ? [[step.id, step.agent?.profile ?? data.assignment.role]] : []));
+    if (!isDeepStrictEqual(Object.fromEntries(Object.entries(data.steps).map(([id, { role }]) => [id, role])), roles)) {
+      throw new Error("bundle.json: step Briefs differ from the workflow's agent steps; prepare a new bundle.");
+    }
+  }
+  if (data.runbook.revision >= 4) {
+    const staged = (recorded: Record<string, unknown> = {}) => Object.keys(recorded).sort();
+    const named = (ids: readonly string[] = []) => [...ids].sort();
+    const differs = config.steps.some((step) => step.type === "agent" && (
+      !isDeepStrictEqual(staged(data.steps?.[step.id]?.skills), named(step.agent?.skills)) ||
+      !isDeepStrictEqual(staged(data.steps?.[step.id]?.templates), named(step.agent?.templates))));
+    if (differs) throw new Error("bundle.json: step Skills or Templates differ from the workflow's agent steps; prepare a new bundle.");
+  } else if (config.steps.some((step) => step.agent?.skills?.length || step.agent?.templates?.length || producedKind(step) === "pull-request")) {
+    throw new Error("bundle.json: this workflow uses Skills, Templates or a pull-request step, which need runbook revision 4; prepare a new bundle.");
+  }
+  if (!isDeepStrictEqual(config.workflow, data.workflow)) throw new Error(`${workflowConfigurationPath}: workflow differs from bundle.json.`);
+  const graph: WorkflowGraph = { steps: config.steps, edges: config.edges };
+  // Agent Profiles were checked against the snapshot at prepare; the graph itself must still lint clean.
+  const errors = lintWorkflow({ kind: "workflow", id: data.workflow.key, name: config.name, ...graph }, { agentProfiles: null })
+    .filter(({ severity }) => severity === "error");
+  if (errors.length) {
+    throw new Error(`${workflowConfigurationPath}: workflow has errors (${errors.map(({ code }) => code).join(", ")}); prepare a new bundle.`);
+  }
+  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config, data.runbook.revision))) {
+    throw new Error("bundle.json: wrong runbook revision or digest; prepare a new bundle with this std version.");
+  }
+  return { data, digest, graph };
+}
+
+/** Whether the workflow has a pull-request step, which bundleAt allows only from runbook revision 4. */
+const opensPullRequest = (graph: WorkflowGraph) => graph.steps.some((step) => producedKind(step) === "pull-request");
+
+const runState = ({ round, accepted, rounds, history }: HandoffV2): RunState => ({ round, accepted, rounds, history });
+
+/**
+ * Prints the steps that are ready, each agent step with its Brief when the bundle has step Briefs, or throws the recorded
+ * pause; a pause comes first because completion ignores it.
+ */
+function report(graph: WorkflowGraph, state: HandoffV2, steps: ManifestV2["steps"]) {
+  if (state.pause) throw new Error(`Paused at ${state.pause.at}: ${state.pause.reason}`);
+  const named = state.ready.map((id) => steps?.[id] ? `${id} (brief: ${steps[id].brief.path})` : id);
+  if (state.ready.length) console.log(`Next ${state.ready.length === 1 ? "step" : "steps"}: ${named.join(", ")}`);
+  else if (isComplete(graph, runState(state))) console.log("Next step: complete");
+  else throw new Error(`${stateFile}: no step is ready and the run is not complete; hand it to a human.`);
+}
+
+export async function startV2(bundle: string, run: string, registered: string): Promise<void> {
+  const { data, digest, graph } = await bundleAt(bundle);
+  const pins = await inventoryAt(registered, data.inventory.sha256);
+  const initial = initialRun();
+  const state = handoffV2.parse({
+    format: 2, runId: randomUUID(), bundleSha256: digest, runbookRevision: data.runbook.revision, inventorySha256: pins.digest,
+    assignment: data.assignment, snapshot: data.snapshot, briefSha256: data.brief.sha256, workflow: data.workflow,
+    ready: readySteps(graph, initial), ...initial,
+    // A pull request may not push to the branch the run started from; a run that opens none needs no Git checkout here.
+    ...(opensPullRequest(graph) ? { baseBranch: await checkedOutBranch(stateFile) } : {}),
+  });
+  await writeExport(run, [{ path: stateFile, text: toJson(state) }]);
+  report(graph, state, data.steps);
+}
+
+/** Throws unless the step is ready: a step of the workflow, not accepted, and every edge into it taken. */
+function assertReady(graph: WorkflowGraph, state: RunState, step: string) {
+  if (!graph.steps.some(({ id }) => id === step)) throw new Error(`${step} is not a step of this workflow.`);
+  if (state.accepted[step] !== undefined) throw new Error(`${step} is not ready; it is already accepted.`);
+  const waiting = waitingFor(graph, state, step);
+  if (waiting.length) throw new Error(`${step} is not ready; waiting for: ${waiting.join(", ")}`);
+}
+
+/**
+ * The context an accepted submission was checked in: only sessions paused by its round. A later paused replacement can
+ * leave a step downstream of it accepted, and that step was not checked against the replacement's session.
+ */
+const atRound = (ctx: CheckContext, paused: NonNullable<HandoffV2["pausedSessions"]>, round: number): CheckContext =>
+  ({ ...ctx, handoff: { ...ctx.handoff, pausedSessions: paused.filter((entry) => entry.round <= round) } });
+
+/**
+ * Re-checks every accepted submission against the run it was accepted into: the same round, and every other accepted
+ * step, which holds its inputs. Any upstream step that was redone since would have reopened it. Earlier rounds'
+ * records must still match their digests.
+ */
+async function recheck(run: string, ctx: (record: Artifact) => CheckContext, graph: WorkflowGraph, state: HandoffV2) {
+  const steps = new Set(graph.steps.map(({ id }) => id));
+  const paused = state.pausedSessions ?? [];
+  const known = [...Object.keys(state.accepted), ...[...state.history, ...paused].map(({ step }) => step), ...(state.pause ? [state.pause.at] : [])];
+  if (known.some((step) => !steps.has(step)) || !isDeepStrictEqual(state.ready, readySteps(graph, runState(state))) ||
+      Object.values(state.accepted).some(({ round }) => round > state.round)) {
+    throw new Error(`${stateFile}: inconsistent accepted steps.`);
+  }
+  for (const step of workflowOrder(graph)) {
+    const entry = state.accepted[step];
+    if (entry === undefined) continue;
+    const { record } = entry;
+    const input = fromJson(await runArtifact(run, record), submissionV2, record.path);
+    const { [step]: _, ...others } = state.accepted;
+    const again = input.kind === "pause" || input.step !== step ? undefined
+      : await checkSubmissionV2(atRound(ctx(record), paused, entry.round), graph, { ...runState(state), round: entry.round, accepted: others }, input);
+    if (!isDeepStrictEqual(again, entry)) throw new Error(`${stateFile}: inconsistent ${step} at round ${entry.round}.`);
+  }
+  for (const { record } of state.history) await runArtifact(run, record);
+  // A paused submission was checked against a state that is gone, so only its link to the recorded session is checked again.
+  // A paused replacement names the next round, which the run reaches only when a replacement is accepted.
+  const pausedReplacement = state.pause !== undefined && state.accepted[state.pause.at] !== undefined;
+  for (const { step, round, record, sessions } of paused) {
+    const input = fromJson(await runArtifact(run, record), submissionV2, record.path);
+    if (round > state.round + (pausedReplacement ? 1 : 0) || input.kind === "pause" || input.step !== step || input.round !== round || !("session" in input) ||
+        !isDeepStrictEqual(sessions, [input.session.id.toLowerCase()])) {
+      throw new Error(`${stateFile}: inconsistent paused session at ${step}.`);
+    }
+  }
+}
+
+export async function validateV2(bundle: string, run: string, assets: string, registered: string,
+                                 inputArg: string | undefined): Promise<void> {
+  const state = fromJson(await readLocalFile(join(run, stateFile), stateFile), handoffV2, stateFile);
+  const { data, graph } = await bundleAt(bundle, state.bundleSha256);
+  if (!matchesBundle(state, data) || !isDeepStrictEqual(state.workflow, data.workflow)) {
+    throw new Error(`${stateFile}: assignment, snapshot, Brief, inventory, workflow or runbook differs from the registered bundle.`);
+  }
+  if ((state.baseBranch !== undefined) !== opensPullRequest(graph)) {
+    throw new Error(`${stateFile}: invalid baseBranch: it is recorded exactly when the workflow has a pull-request step.`);
+  }
+  const pins = (await inventoryAt(registered, data.inventory.sha256)).data.assets;
+  const ctx = (record: Artifact): CheckContext => ({ run, assets, pins, handoff: state, record });
+  await recheck(run, ctx, graph, state);
+  if (inputArg === undefined) return report(graph, state, data.steps);
+
+  const path = inputPath(inputArg);
+  const bytes = await readLocalFile(join(run, path), path);
+  const input = fromJson(bytes, submissionV2, path);
+  const record = { path, sha256: sha256(bytes) };
+  const step = input.kind === "pause" ? input.at : input.step;
+  const before = runState(state);
+  // Resubmitting an accepted agent step replaces its artifact in a new round, reopening it and everything after it.
+  const replacing = input.kind !== "pause" && before.accepted[step] !== undefined &&
+    graph.steps.find(({ id }) => id === step)?.type === "agent";
+  const { pause } = state;
+  if (pause && pause.at !== step && !(replacing && downstream(graph, step).has(pause.at))) {
+    throw new Error(`${path}: the run is paused at ${pause.at}; only a submission for ${pause.at}, or a replacement that reopens it, continues it.`);
+  }
+  if (replacing && submittedArtifact(input)?.sha256 === before.accepted[step]!.artifact?.sha256) {
+    throw new Error(`${path}: replacement must have a different ${input.kind} digest.`);
+  }
+  const base = replacing ? reopen(graph, before, step) : before;
+  assertReady(graph, base, step);
+  if (input.kind === "pause") {
+    assertIdentity(state, input, path, state.round);
+    state.pause = { at: step, reason: input.reason, input: record };
+  } else {
+    const entry = await checkSubmissionV2(ctx(record), graph, base, input);
+    // A failed check names what failed, read back from its verification file while the patch it checked is accepted.
+    const failed = entry.outcome === "failed" && input.kind === "check"
+      ? await failedChecks(ctx(record), graph, base, input).then((names) => `required check${names.length === 1 ? "" : "s"} ${names.join(", ")}`)
+      : undefined;
+    const result = acceptStep(graph, base, step, entry);
+    if (result.pause !== undefined) {
+      // The run keeps its state from before this submission, so a corrected submission for the step can clear the pause.
+      state.pause = { at: step, reason: failed ? `${result.pause}; ${failed}` : result.pause, input: record };
+      // Its session was checked for the step, so it counts as used there through later pauses and rounds.
+      if (entry.sessions.length) {
+        const used = { step, round: entry.round, record, sessions: entry.sessions };
+        state.pausedSessions = [...(state.pausedSessions ?? []).filter((other) => !isDeepStrictEqual(other, used)), used];
+      }
+    } else {
+      Object.assign(state, result.state);
+      delete state.pause;
+      if (failed) console.error(`${step} ended failed: ${failed}.`);
+    }
+  }
+  state.ready = readySteps(graph, runState(state));
+  await save(run, handoffV2.parse(state));
+  report(graph, state, data.steps);
+}
+
+/** The artifact an agent submission hands on; gates and checks hand on none. */
+function submittedArtifact(input: StepSubmission): Artifact | undefined {
+  switch (input.kind) {
+    case "plan": return input.plan;
+    case "patch": return input.patch;
+    case "review": return input.findings;
+    case "notes": return input.notes;
+    case "pull-request": return input.description;
+    default: return undefined;
+  }
+}

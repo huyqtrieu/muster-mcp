@@ -1,15 +1,29 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { BookOpen, Boxes, ChevronRight, FolderKanban, GitPullRequest, LogOut,
-  PanelLeft, Plug, ShieldCheck, Tags, Users, X } from "lucide-react";
+import { LayoutGroup, m } from "motion/react";
+import {
+  Boxes, ChevronRight, GitPullRequest, LayoutDashboard, PanelLeft, PanelLeftClose, PanelLeftOpen, Plug, Search, Tags, Users,
+  Workflow, X,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { kindNames } from "../shared/api/authoring.ts";
-import type { Identity } from "../shared/api/authoring.ts";
-import { Badge, Button, Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "../shared/ui/primitives.tsx";
+import { isActor, request } from "../shared/api/authoring.ts";
+import type { ChangeSummary, Identity } from "../shared/api/authoring.ts";
+import {
+  applyTheme, followSystemTheme, readThemePreference, resolveTheme, writeThemePreference, type Theme, type ThemePreference,
+} from "./theme.ts";
+import {
+  Badge, Button, Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger, Tip, TipProvider,
+} from "../shared/ui/primitives.tsx";
+import { AccountMenu } from "../shared/ui/kokonut/profile-dropdown.tsx";
+import { CommandButton } from "../shared/ui/kokonut/command-button.tsx";
+import { ToastProvider } from "../shared/ui/kokonut/promise-toast.tsx";
+import { SwitchButton } from "../shared/ui/kokonut/switch-button.tsx";
+import { WorkspaceSearch } from "./WorkspaceSearch.tsx";
 import { links } from "./routes.ts";
 import type { Route } from "./routes.ts";
-import { visibleText } from "../shared/text.ts";
 import { ClassificationEnabled } from "../features/classification/classification.ts";
+import { startViewTransition } from "./view-transition.ts";
+import { slide } from "../shared/ui/motion.tsx";
 import musterLink from "../assets/muster-link.svg?no-inline";
 
 type NavigationProps = {
@@ -19,105 +33,210 @@ type NavigationProps = {
 const Brand = () => {
   return <div className="workspace-brand">
     <img className="workspace-logo" src={musterLink} width={64} height={64} alt="" />
-    <div><strong>Muster</strong><small>Standards workspace</small></div>
+    <div className="workspace-brand-text"><strong>Muster</strong><small>Standards workspace</small></div>
   </div>;
 };
 
-const NavigationLink = ({ icon: Icon, href, current, onNavigate, children }: {
-  icon: LucideIcon; href: string; current: boolean; onNavigate?: () => void; children: ReactNode;
+const NavigationLink = ({ icon: Icon, href, current, onNavigate, count, countLabel, rail, children }: {
+  icon: LucideIcon; href: string; current: boolean; onNavigate?: () => void; count?: number; countLabel?: string;
+  rail: boolean; children: string;
 }) => {
-  return <a className="workspace-link" href={href} aria-current={current ? "page" : undefined} onClick={onNavigate}>
-    <Icon size={16} aria-hidden="true" />{children}
-  </a>;
+  const countId = useId();
+  const shown = count !== undefined && count > 0;
+  // The current page's tint is one shared marker that slides to the link you choose.
+  return <div className="workspace-link-slot">
+    {current && <m.span layoutId="current-page" className="workspace-link-marker" aria-hidden="true" transition={slide()} />}
+    <Tip label={children} side="right" disabled={!rail}>
+      <a className="workspace-link" href={href} aria-current={current ? "page" : undefined} onClick={onNavigate}
+        aria-describedby={shown ? countId : undefined}>
+        <Icon size={16} aria-hidden="true" /><span className="workspace-link-label">{children}</span>
+        {shown && <><span className="workspace-link-count" aria-hidden="true">{count}</span>
+          <span id={countId} className="sr-only">{countLabel}</span></>}
+      </a>
+    </Tip>
+  </div>;
 };
 
-const Navigation = ({ route, identity, demo, mcpConnect, ending, onSignOut, onNavigate }: NavigationProps & {
-  onNavigate?: () => void;
-}) => {
+const NavigationGroup = ({ label, children }: { label: string; children: ReactNode }) => {
+  const id = useId();
+  return <div className="workspace-link-group" role="group" aria-labelledby={id}>
+    <p id={id} className="workspace-group-label">{label}</p>
+    {children}
+  </div>;
+};
+
+const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail = false }:
+  Pick<NavigationProps, "route" | "identity" | "mcpConnect"> & { reviewCount: number; onNavigate?: () => void; rail?: boolean }) => {
+  // Every catalog route is the one Standards page; its kind is an on-page filter, not a destination.
   const catalog = "filters" in route || route.view === "new-draft";
-  const kind = "filters" in route ? route.filters.kind : "";
+  const changes = route.view === "changes" || route.view === "change";
+  const workflows = route.view === "workflows" || route.view === "workflow" || route.view === "new-workflow";
   const classificationEnabled = useContext(ClassificationEnabled);
-  return <>
-    <Brand />
-    <nav className="workspace-links" aria-label="Workspace">
-      <div className="workspace-link-group">
-        <p>Catalog</p>
-        <NavigationLink icon={Boxes} href={links.standards} current={catalog && !kind} onNavigate={onNavigate}>Standards</NavigationLink>
-        <NavigationLink icon={BookOpen} href={links.catalog({ kind: "rule", query: "" })}
-          current={catalog && kind === "rule"} onNavigate={onNavigate}>Rules</NavigationLink>
-        <NavigationLink icon={FolderKanban} href={links.catalog({ kind: "project", query: "" })}
-          current={catalog && kind === "project"} onNavigate={onNavigate}>Projects</NavigationLink>
-        <NavigationLink icon={ShieldCheck} href={links.catalog({ kind: "agent", query: "" })}
-          current={catalog && kind === "agent"} onNavigate={onNavigate}>Agent Profiles</NavigationLink>
-      </div>
-      <div className="workspace-link-group">
-        <p>Team</p>
-        <NavigationLink icon={GitPullRequest} href={links.changes}
-          current={route.view === "changes" || route.view === "change"} onNavigate={onNavigate}>Changes</NavigationLink>
-        {mcpConnect && <NavigationLink icon={Plug} href={links.connectMcp} current={route.view === "connect-mcp"}
-          onNavigate={onNavigate}>Connect MCP</NavigationLink>}
-        {identity.role === "admin" && <NavigationLink icon={Users} href={links.members}
-          current={route.view === "members"} onNavigate={onNavigate}>Members</NavigationLink>}
-        {identity.role === "admin" && classificationEnabled &&
-          <NavigationLink icon={Tags} href={links.classification} current={route.view === "classification"}
-            onNavigate={onNavigate}>Classification</NavigationLink>}
-      </div>
-    </nav>
-    <div className="workspace-account">
-      <div className="workspace-avatar" aria-hidden="true">{identity.email.slice(0, 1).toUpperCase()}</div>
-      <div className="workspace-account-text">
-        <strong title={visibleText(identity.email)}>{visibleText(identity.email)}</strong>
-        <small>{identity.role}</small>
-      </div>
-      {demo && <Button variant="ghost" size="icon" aria-label="End demo session" title="End demo session"
-        disabled={ending} onClick={onSignOut}><LogOut aria-hidden="true" /></Button>}
+  const admin = identity.role === "admin";
+  const link = { onNavigate, rail };
+  const group = useId();
+  const connect = mcpConnect && <NavigationLink icon={Plug} href={links.connectMcp} current={route.view === "connect-mcp"}
+    {...link}>Connect MCP</NavigationLink>;
+  return <LayoutGroup id={group}><nav className="workspace-links" aria-label="Workspace">
+    <div className="workspace-link-group">
+      <NavigationLink icon={LayoutDashboard} href={links.dashboard} current={route.view === "dashboard"} {...link}>Dashboard</NavigationLink>
+      <NavigationLink icon={Boxes} href={links.standards} current={catalog} {...link}>Standards</NavigationLink>
+      <NavigationLink icon={GitPullRequest} href={changes ? links.changeList(route.queueStatus) : links.changes}
+        current={changes} count={reviewCount} {...link}
+        countLabel={`${reviewCount} open ${reviewCount === 1 ? "change" : "changes"} to review`}>Changes</NavigationLink>
+      <NavigationLink icon={Workflow} href={links.workflows} current={workflows} {...link}>Workflows</NavigationLink>
     </div>
-  </>;
+    {/* Admins issue MCP tokens on the Connect MCP page, so it sits with the other administration pages for them. */}
+    {!admin && connect && <NavigationGroup label="Setup">{connect}</NavigationGroup>}
+    {admin && <NavigationGroup label="Administration">
+      <NavigationLink icon={Users} href={links.members} current={route.view === "members"} {...link}>Members</NavigationLink>
+      {classificationEnabled && <NavigationLink icon={Tags} href={links.classification}
+        current={route.view === "classification"} {...link}>Classification</NavigationLink>}
+      {connect}
+    </NavigationGroup>}
+  </nav></LayoutGroup>;
 };
 
-const locationLabel = (route: Route) => {
+export const locationLabel = (route: Route) => {
+  if (route.view === "dashboard") return "Dashboard";
+  if (route.view === "workflows" || route.view === "workflow" || route.view === "new-workflow") return "Workflows";
   if (route.view === "changes" || route.view === "change") return "Changes";
   if (route.view === "members") return "Members";
   if (route.view === "classification") return "Classification";
   if (route.view === "connect-mcp") return "Connect MCP";
+  if (route.view === "not-found") return "Page not found";
+  if (route.view === "new-draft") return "New draft";
   return "Standards";
 };
 
+/** Open Changes this person may review; reviewers can't review their own submissions. */
+const useReviewCount = (identity: Identity, view: Route["view"]) => {
+  const [count, setCount] = useState(0);
+  const reviewer = identity.role === "maintainer" || identity.role === "admin";
+  useEffect(() => {
+    if (!reviewer) return;
+    const controller = new AbortController();
+    request<{ changes: ChangeSummary[] }>("/changes", { signal: controller.signal })
+      .then(({ changes }) => setCount(changes.filter((change) => change.status === "open" && !isActor(identity, change.author)).length))
+      .catch(() => { /* The count is a convenience; the Changes page reports real errors. */ });
+    return () => controller.abort();
+  }, [reviewer, identity, view]);
+  return reviewer ? count : 0;
+};
+
+/** The chosen theme preference and the theme it resolves to, following the system while "system" is chosen. */
+const useTheme = () => {
+  const [preference, setPreference] = useState<ThemePreference>(readThemePreference);
+  const [theme, setTheme] = useState<Theme>(() => resolveTheme(preference));
+  useEffect(() => {
+    if (preference !== "system") return;
+    return followSystemTheme((next) => {
+      applyTheme(next);
+      setTheme(next);
+    });
+  }, [preference]);
+  /** `origin` spreads the new theme from that point (the top bar's switch) instead of cross-fading the page. */
+  const choose = (next: ThemePreference, origin?: { x: number; y: number }) => {
+    if (next === preference) return;
+    startViewTransition(() => {
+      writeThemePreference(next);
+      setPreference(next);
+      setTheme(resolveTheme(next));
+    }, "theme", origin);
+  };
+  return { preference, theme, choose };
+};
+
+const sidebarKey = "muster.sidebar";
+/** The desktop sidebar can fold to an icon rail; the choice is remembered in this browser. */
+const useCollapsedSidebar = () => {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(sidebarKey) === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => setCollapsed((current) => {
+    try {
+      if (current) window.localStorage.removeItem(sidebarKey);
+      else window.localStorage.setItem(sidebarKey, "collapsed");
+    } catch { /* The choice still applies for this page. */ }
+    return !current;
+  });
+  return { collapsed, toggle };
+};
+
+/** Another dialog (the navigation sheet, a confirmation, the workflow editor's palette) keeps ⌘K to itself. */
+const otherDialogOpen = () => document.querySelector('[role="dialog"]:not([data-app-palette]), [role="alertdialog"]') !== null;
+
 export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { children: ReactNode }) => {
   const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const { preference, theme, choose } = useTheme();
+  const { collapsed, toggle } = useCollapsedSidebar();
+  const reviewCount = useReviewCount(navigation.identity, navigation.route.view);
+  const classificationEnabled = useContext(ClassificationEnabled);
+  const shared = { route: navigation.route, identity: navigation.identity, mcpConnect: navigation.mcpConnect, reviewCount };
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 64rem)");
     const closeOnDesktop = (event: MediaQueryListEvent) => { if (event.matches) setOpen(false); };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
+  const sidebarLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  // The workflow editor has its own ⌘K palette; there the shell leaves the shortcut alone.
+  const editorOpen = navigation.route.view === "workflow";
 
-  const kind = "filters" in navigation.route ? navigation.route.filters.kind : "";
-  return <div className="workspace-frame">
-    <aside data-slot="sidebar" className="workspace-sidebar"><Navigation {...navigation} /></aside>
-    <div data-slot="sidebar-inset" className="workspace-body">
-      <header className="workspace-topbar">
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger render={<Button className="lg:hidden" variant="outline" size="icon" />}
-            aria-label="Open workspace menu"><PanelLeft aria-hidden="true" /></SheetTrigger>
-          <SheetContent className="workspace-sheet">
-            <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-            <SheetDescription className="sr-only">Navigate standards, reviews and team settings.</SheetDescription>
-            <SheetClose render={<Button className="absolute top-3 right-3" variant="ghost" size="icon" />}
-              aria-label="Close workspace menu"><X aria-hidden="true" /></SheetClose>
-            <Navigation {...navigation} onNavigate={() => setOpen(false)} />
-          </SheetContent>
-        </Sheet>
-        <nav className="workspace-crumb" aria-label="Breadcrumb">
-          <span>Workspace</span><ChevronRight size={14} aria-hidden="true" />
-          <strong>{locationLabel(navigation.route)}</strong>
-          {kind && <><ChevronRight size={14} aria-hidden="true" /><span>{kindNames[kind]}</span></>}
-        </nav>
-        {navigation.demo && <Badge variant="outline" className="workspace-context"><span aria-hidden="true" />Local demo</Badge>}
-      </header>
-      <main id="content" className="main" tabIndex={-1}>{children}</main>
+  return <TipProvider><ToastProvider>
+    <div className="workspace-frame" data-sidebar={collapsed ? "collapsed" : undefined}>
+      <aside data-slot="sidebar" id="workspace-sidebar" className="workspace-sidebar">
+        <Brand /><Navigation {...shared} rail={collapsed} />
+      </aside>
+      <div data-slot="sidebar-inset" className="workspace-body">
+        <header className="workspace-topbar">
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger render={<Button className="lg:hidden" variant="outline" size="icon" />}
+              aria-label="Open workspace menu"><PanelLeft aria-hidden="true" /></SheetTrigger>
+            <SheetContent className="workspace-sheet">
+              <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
+              <SheetDescription className="sr-only">Navigate standards, reviews and team settings.</SheetDescription>
+              <SheetClose render={<Button className="absolute top-2 right-2" variant="ghost" size="icon" />}
+                aria-label="Close workspace menu"><X aria-hidden="true" /></SheetClose>
+              <Brand />
+              <Navigation {...shared} onNavigate={() => setOpen(false)} />
+            </SheetContent>
+          </Sheet>
+          <Tip label={sidebarLabel}>
+            <Button className="workspace-collapse hidden lg:inline-flex" variant="ghost" size="icon" aria-label={sidebarLabel}
+              aria-expanded={!collapsed} aria-controls="workspace-sidebar" onClick={toggle}>
+              {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            </Button>
+          </Tip>
+          <nav className="workspace-crumb" aria-label="Breadcrumb">
+            <span>Workspace</span><ChevronRight size={14} aria-hidden="true" />
+            <strong>{locationLabel(navigation.route)}</strong>
+          </nav>
+          <div className="workspace-tools">
+            <CommandButton className="workspace-search" aria-label="Search workspace" active={!editorOpen} onClick={() => setSearching(true)}
+              claims={() => searching || !otherDialogOpen()} onShortcut={() => setSearching((current) => !current)}>
+              <Search size={16} aria-hidden="true" /><span className="command-button-label">Search</span>
+            </CommandButton>
+            {navigation.demo && <Badge variant="outline" className="workspace-context"><span aria-hidden="true" />Local demo</Badge>}
+            <Tip label="Dark theme">
+              <SwitchButton theme={theme} onThemeChange={(next, origin) => choose(next, origin)} />
+            </Tip>
+            <AccountMenu email={navigation.identity.email} role={navigation.identity.role} demo={navigation.demo}
+              ending={navigation.ending} onSignOut={() => { setOpen(false); navigation.onSignOut(); }}
+              preference={preference} onPreference={choose} />
+          </div>
+        </header>
+        <main id="content" className="main" tabIndex={-1}>{children}</main>
+      </div>
     </div>
-  </div>;
+    <WorkspaceSearch open={searching} onOpenChange={setSearching} identity={navigation.identity} mcpConnect={navigation.mcpConnect}
+      classificationEnabled={classificationEnabled} />
+  </ToastProvider></TipProvider>;
 };
 
 export { Brand };
