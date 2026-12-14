@@ -6,7 +6,7 @@ import { writeExport } from "./export-files.ts";
 import { fromJson, pathInRoot, sha256, toJson } from "./workflow-files.ts";
 import { inventory, inventoryPath, type Inventory } from "./workflow-records.ts";
 import {
-  manifestV2, snapshotPath, stepBriefPath, stepReferencesPath, stepSkillPath, stepTemplatePath, type ManifestV2,
+  bundleGitOf, manifestV2, snapshotPath, stepBriefPath, stepReferencesPath, stepSkillPath, stepTemplatePath, type ManifestV2,
 } from "./workflow-records-v2.ts";
 import { runbook, runbookRevision } from "./workflow-runbook.ts";
 import { assetSlot, graphRunbookRevision, renderGraphRunbook } from "./workflow-runbook-v2.ts";
@@ -120,7 +120,8 @@ function checkGraph(config: WorkflowConfigurationV2, snapshot: Snapshot, pins: I
  * Resolves the assignment against the enrolled repository and writes a new bundle to dest: the Brief and its
  * references, the runbook, the reviewed inventory and, for a workflow, its staged configuration. A format 2 bundle also
  * gets a Brief and references for every agent step, composed for the step's Agent Profile or else the assignment Role,
- * with the Skills and Templates the step names, and snapshot.json when asked. bundle.json is written last.
+ * with the Skills and Templates the step names, and snapshot.json when asked, and pins the project's Git workflow from
+ * the snapshot when it declares one. bundle.json is written last.
  */
 export async function stageBundle(input: StageInput): Promise<void> {
   const { snapshot, snapshotBytes, config, targets, repositoryRoot, inventoryBytes, dest, source, includeSnapshot } = input;
@@ -145,9 +146,11 @@ export async function stageBundle(input: StageInput): Promise<void> {
   // The staged configuration carries the resolved assignment, and the runbook is rendered from it as start renders it.
   const staged = config && { ...config, assignment: { role, task, paths } };
   const pins = { path: inventoryPath, text: inventoryBytes.toString("utf8") };
+  // Copied from the snapshot's project, as validation compares it, never from a draft.
+  const git = graph ? bundleGitOf(project) : undefined;
   const composed = composeBriefWithReferences(snapshot, assignment);
   const brief = { path: "BRIEF.md", text: composed.text };
-  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision) : runbook };
+  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision, git) : runbook };
   const supporting = renderReferences(composed);
   if (staged) supporting.push({ path: workflowConfigurationPath, text: toJson(staged) });
 
@@ -191,7 +194,8 @@ export async function stageBundle(input: StageInput): Promise<void> {
     inventory: record(pins),
     artifacts: supporting.map(record),
   };
-  const manifest = graph ? { format: 2, workflow: graph.workflow, ...records, steps, source } : { format: 1, ...records };
+  const manifest = graph
+    ? { format: 2, workflow: graph.workflow, ...records, steps, source, ...(git ? { git } : {}) } : { format: 1, ...records };
   // Write the manifest last so an interrupted export has no completed bundle to consume.
   await writeExport(dest, [brief, guide, pins, ...supporting, { path: "bundle.json", text: toJson(manifest) }]);
 }

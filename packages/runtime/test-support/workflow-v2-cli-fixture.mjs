@@ -69,6 +69,22 @@ export const planImplementReviewPullRequest = () => {
   graph.edges.push({ from: "review", to: "open-pr", when: "approved" });
   return graph;
 };
+/** Standards files that give the example corpus's acme-api project a Git flow workflow, protected branches out of order. */
+export const gitFlow = {
+  "projects/acme-api.yaml": `${readFileSync(join(root, "fixtures/corpus-acme/projects/acme-api.yaml"), "utf8")}git:
+  base_branch: develop
+  protected_branches: ["main", "develop", "release/*", "hotfix/**"]
+`,
+};
+/** gitFlow plus a second project, other-api, enrolled for other checkouts and declaring no Git workflow. */
+export const gitFlowAndOther = {
+  ...gitFlow,
+  "projects/other-api.yaml": readFileSync(join(root, "fixtures/corpus-acme/projects/acme-api.yaml"), "utf8")
+    .replace('roots: ["**/corpus-acme-repo"]', 'roots: ["**/other-api-repo"]'),
+};
+/** The Git workflow bundle.json pins for gitFlow: the snapshot's, whose protected branches are sorted. */
+export const gitFlowPinned = { baseBranch: "develop", protectedBranches: ["develop", "hotfix/**", "main", "release/*"] };
+
 /** The parallel compare template: two providers implement the approved plan and a compare step joins them. */
 export const parallelCompare = () => ({
   steps: [

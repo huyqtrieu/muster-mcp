@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  capabilities, fixture, json, parallelCompare, planImplementReview, planImplementReviewPullRequest, readJson, rejected, requiredChecks,
-  sha256, success,
+  capabilities, fixture, gitFlow, gitFlowPinned, json, parallelCompare, planImplementReview, planImplementReviewPullRequest, readJson,
+  rejected, requiredChecks, sha256, success,
 } from "../test-support/workflow-v2-cli-fixture.mjs";
 import { renderGraphRunbook } from "../src/workflow-runbook-v2.ts";
 
@@ -212,10 +212,10 @@ test("the round limit pause clears on a corrected submission", (t) => {
 
 /**
  * A run whose patch is implemented, checked and approved, so the step that opens the pull request is ready. The run
- * starts on startOn, a new branch, when given; tag also tags the base with that name.
+ * starts on startOn, a new branch, when given; tag also tags the base with that name. standards adds files to the corpus.
  */
-function atPullRequest(t, { startOn, tag } = {}) {
-  const f = fixture(t, planImplementReviewPullRequest());
+function atPullRequest(t, { startOn, tag, standards } = {}) {
+  const f = fixture(t, planImplementReviewPullRequest(), { standards });
   if (startOn) f.git("checkout", "-q", "-b", startOn);
   if (tag) f.git("tag", tag);
   success(f.start());
@@ -351,6 +351,49 @@ test("a pull request needs a new branch, an https URL and a description", (t) =>
     assert.deepEqual(readFileSync(f.handoff), before, message);
   }
   assert.equal(success(f.pullRequest({ branch: "elsewhere" })), "Next step: complete\n");
+});
+
+test("a pull request may not push to the Project's base branch or a branch it protects", (t) => {
+  const f = atPullRequest(t, { startOn: "feature/start", standards: gitFlow });
+  assert.deepEqual(readJson(join(f.bundle, "bundle.json")).git, gitFlowPinned);
+  const before = readFileSync(f.handoff);
+  const cases = [
+    // The format checks come first, and main, master and the start branch stay refused.
+    [{ branch: "heads/develop" }, 'branch "heads/develop" must be a short branch name, not starting with refs/, heads/, tags/ or remotes/.'],
+    [{ branch: "main" }, "branch must not be main or master."],
+    [{ branch: "Master" }, "branch must not be main or master."],
+    [{ branch: "feature/start" }, 'branch must not be "feature/start", the branch the run started from.'],
+    [{ branch: "develop" }, 'branch must not be "develop", the Project\'s base branch.'],
+    [{ branch: "Develop" }, 'branch must not be "develop", the Project\'s base branch.'],
+    [{ branch: "release/1.2" }, 'branch "release/1.2" matches the Project\'s protected branch "release/*".'],
+    [{ branch: "Release/2.0" }, 'branch "Release/2.0" matches the Project\'s protected branch "release/*".'],
+    [{ branch: "hotfix" }, 'branch "hotfix" matches the Project\'s protected branch "hotfix/**".'],
+    [{ branch: "hotfix/a/b" }, 'branch "hotfix/a/b" matches the Project\'s protected branch "hotfix/**".'],
+  ];
+  for (const [fields, message] of cases) {
+    const result = f.pullRequest(fields);
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(result.stderr.replace(/^submission-\d+\.json: /u, ""), `${message}\n`, JSON.stringify(fields));
+    assert.deepEqual(readFileSync(f.handoff), before, message);
+  }
+  assert.equal(success(f.pullRequest({ branch: "feature/x" })), "Next step: complete\n");
+  // Validation re-checks the accepted pull request against the same rules.
+  assert.equal(success(f.validate()), "Next step: complete\n");
+});
+
+test("a run may start from the Project's base branch, which its pull request may not push to", (t) => {
+  const f = atPullRequest(t, { startOn: "develop", standards: gitFlow });
+  assert.equal(f.state().baseBranch, "develop");
+  const before = readFileSync(f.handoff);
+  for (const [branch, message] of [["develop", 'branch must not be "develop", the branch the run started from.'],
+    ["release/1.2", 'branch "release/1.2" matches the Project\'s protected branch "release/*".']]) {
+    const result = f.pullRequest({ branch });
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(result.stderr.replace(/^submission-\d+\.json: /u, ""), `${message}\n`);
+    assert.deepEqual(readFileSync(f.handoff), before);
+  }
+  // release/* covers one segment only.
+  assert.equal(success(f.pullRequest({ branch: "release/1/2" })), "Next step: complete\n");
 });
 
 test("a revision 1, 2 or 3 runbook has no text for a pull-request step", () => {

@@ -8,6 +8,7 @@ export { classificationFields, classificationSchema, classificationValue } from 
 export { loadStandards, type StandardsFile } from "./layout.ts";
 export { renderAgentSkill, renderStandards } from "./export-standards.ts";
 export { findNativeRuleDuplicates, renderClaudeMd, renderNativeLean, renderNativeRules } from "./export-native.ts";
+export { branchName, branchPattern, matchesBranchPattern } from "./branch.ts";
 export { canonicalize } from "./canonical.ts";
 export { digest } from "./digest.ts";
 export { lintStandards, type LintDiagnostic } from "./lint.ts";

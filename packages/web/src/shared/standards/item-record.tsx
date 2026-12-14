@@ -10,7 +10,9 @@ export type FieldEntry = { path: string[]; value: unknown };
 export const asRecord = (value: unknown) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
-const fieldNames: Record<string, string> = { id: "ID", when: "Scope", review_by: "Review by", do_not_touch: "Do not touch" };
+const fieldNames: Record<string, string> = {
+  id: "ID", when: "Scope", review_by: "Review by", do_not_touch: "Do not touch", git: "Git workflow",
+};
 export const fieldLabel = (path: string[]) => path.map((key, index) =>
   key === "tags" && path[index - 1] === "classification" ? "Discovery Tags" :
     fieldNames[key] ?? visibleText(key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " "))).join(" · ");
@@ -59,10 +61,15 @@ const readingFields = ["body", "instructions", "description", "facts"];
 const ruleScopeFields = new Set(["when", "tasks", "keywords"]);
 
 const FieldValue = ({ path, value }: FieldEntry) => {
-  if (typeof value === "string") return path.at(-1) === "id" ? <code>{visibleText(value)}</code> : <>{visibleText(value, true)}</>;
+  // IDs and branch names are shown literally, as code.
+  const literal = path.at(-1) === "id" || path[0] === "git";
+  if (typeof value === "string") return literal ? <code>{visibleText(value)}</code> : <>{visibleText(value, true)}</>;
   if (typeof value === "boolean") return <>{value ? "Yes" : "No"}</>;
   if (typeof value === "number") return <>{value}</>;
-  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) return <>{visibleText(value.join(", "))}</>;
+  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) {
+    return literal ? <>{value.map((entry, index) => <span key={index}>{index > 0 && ", "}<code>{visibleText(entry)}</code></span>)}</>
+      : <>{visibleText(value.join(", "))}</>;
+  }
   return <pre className="source item-record-source">{jsonSource(value)}</pre>;
 };
 

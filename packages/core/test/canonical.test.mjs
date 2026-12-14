@@ -140,3 +140,24 @@ test("canonical digest of a skill covers name, description and body only", async
     }
   }
 });
+
+test("canonical digest of a project covers its Git workflow only when set", async () => {
+  // Golden entry for the project's Git workflow, added deliberately; a project without one keeps its digest above.
+  const project = (await loadStandards(goldenStandards())).find((item) => item.kind === "project");
+  const hash = await digest(project);
+  assert.equal(canonicalize(project).includes('"git"'), false);
+  assert.equal(await digest({ ...project, git: undefined }), hash);
+  const git = { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] };
+  const withGit = { ...project, git };
+  assert.ok(canonicalize(withGit).includes(
+    '"git":{"base_branch":"develop","protected_branches":["develop","hotfix/*","main","release/*"]}'), canonicalize(withGit));
+  assert.equal(await digest(withGit), "51a31464cb0b");
+  assert.equal(await digest({ ...project, git: { ...git, protected_branches: [...git.protected_branches].reverse() } }),
+    await digest(withGit), "protected branch order");
+  for (const [label, changed] of [
+    ["base branch", { ...git, base_branch: "main" }],
+    ["protected branches", { ...git, protected_branches: ["main", "develop"] }],
+  ]) {
+    assert.notEqual(await digest({ ...project, git: changed }), await digest(withGit), label);
+  }
+});

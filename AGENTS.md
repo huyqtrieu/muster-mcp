@@ -49,6 +49,7 @@ Read before domain work: [PRODUCT.md](PRODUCT.md) (users, positioning, principle
   - MCP never exposes drafts or open Changes.
   - Briefs are advisory.
   - Classification, Discovery Tags, Skills and Templates never affect rule selection.
+  - A Project's Git workflow (`git`: base branch and protected branches) never affects rule selection. It is pinned into a bundle (runbook revision 5) and guards the pull request step; it catches mistakes and does not replace branch protection on the Git host.
   - Canonical digests exclude owner, review date and classification.
   - Changing `packages/core/src/canonical.ts` requires updating its golden test deliberately.
 - **Security:** demo sign-in is local-only. The server refuses demo auth on non-loopback hosts (except the Compose preview), and MCP requires demo mode in local previews. Never commit tokens, and never write `MUSTER_MCP_TOKEN` into config files.

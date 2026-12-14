@@ -4,8 +4,10 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { matchesBranchPattern } from "../../core/src/index.ts";
 import { findRepository, gitDirectories } from "./repository.ts";
 import { pathInRoot } from "./workflow-files.ts";
+import type { BundleGit } from "./workflow-records-v2.ts";
 
 const exec = promisify(execFile);
 
@@ -149,11 +151,12 @@ const refPrefix = /^(?:refs|heads|tags|remotes)\//iu;
  * Refuses a pull request unless its URL is https without credentials, a query or a fragment, its description is not
  * blank, its branch is a short branch name other than main, master and the branch the run started from (none when HEAD
  * was detached), compared without regard to case, and its head is one local commit whose only parent is base and whose
- * tree is base's tree with the accepted patch applied. It never contacts a remote, and what is checked out now does not
- * matter.
+ * tree is base's tree with the accepted patch applied. With the Project's Git workflow, the branch must also not be its
+ * base branch, compared without regard to case, nor match any of its protected branches. It never contacts a remote,
+ * and what is checked out now does not matter.
  */
 export async function checkPullRequest(run: string, input: PullRequest, acceptedPatch: { sha256: string; bytes: Buffer },
-                                       base: string, baseBranch: string | null, label: string) {
+                                       base: string, startBranch: string | null, project: BundleGit | undefined, label: string) {
   if (input.patchSha256 !== acceptedPatch.sha256) throw new Error(`${label}: patchSha256 must name the accepted patch input.`);
   let url: URL | undefined;
   try {
@@ -177,8 +180,15 @@ export async function checkPullRequest(run: string, input: PullRequest, accepted
     // Branch names differ only in case on a case-insensitive file system or forge, so compare them without case.
     const name = branch.toLowerCase();
     if (name === "main" || name === "master") throw new Error(`${label}: branch must not be main or master.`);
-    if (baseBranch !== null && name === baseBranch.toLowerCase()) {
-      throw new Error(`${label}: branch must not be ${JSON.stringify(baseBranch)}, the branch the run started from.`);
+    if (startBranch !== null && name === startBranch.toLowerCase()) {
+      throw new Error(`${label}: branch must not be ${JSON.stringify(startBranch)}, the branch the run started from.`);
+    }
+    if (project && name === project.baseBranch.toLowerCase()) {
+      throw new Error(`${label}: branch must not be ${JSON.stringify(project.baseBranch)}, the Project's base branch.`);
+    }
+    const guarded = project?.protectedBranches.find((pattern) => matchesBranchPattern(branch, pattern));
+    if (guarded !== undefined) {
+      throw new Error(`${label}: branch ${JSON.stringify(branch)} matches the Project's protected branch ${JSON.stringify(guarded)}.`);
     }
     const type = await git("cat-file", "-t", head).catch(() => undefined);
     if (type?.toString() !== "commit\n") throw new Error(`${label}: headRevision must identify a local Git commit.`);

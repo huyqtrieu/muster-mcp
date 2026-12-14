@@ -158,7 +158,7 @@ test("pull stages a step's Skills and Templates from the pinned standards", asyn
   const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
   const snapshot = JSON.parse(readFileSync(join(dest, "snapshot.json"), "utf8"));
   assert.equal(manifest.snapshot.format, 4);
-  assert.equal(manifest.runbook.revision, 4);
+  assert.equal(manifest.runbook.revision, 5);
   const skillPath = "steps/implement/skills/create-pr/SKILL.md";
   const templatePath = "steps/implement/templates/pr-description.md";
   const skill = readFileSync(join(dest, skillPath), "utf8");
@@ -176,6 +176,42 @@ test("pull stages a step's Skills and Templates from the pinned standards", asyn
   const pinned = join(dest, "asset-inventory.json");
   const started = await space.run(["workflow", "start", "--bundle", dest, "--run", join(space.cwd, "run"), "--inventory", pinned]);
   assert.equal(started.stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n", started.stderr);
+});
+
+test("pull pins the Git workflow of a Git flow project and its pull request targets the base branch", async (t) => {
+  const gitFlow = { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] };
+  const items = corpus().map((item) => item.kind === "project" && item.id === "acme-api" ? { ...item, git: gitFlow } : item);
+  const opensPullRequest = workflow();
+  opensPullRequest.steps.push({ id: "open-pr", label: "Open pull request", type: "agent", inputs: ["patch"],
+    agent: { provider: "claude-code", output: "pull-request", produces: "pull-request" } });
+  opensPullRequest.edges.push({ from: "review", to: "open-pr", when: "approved" });
+  const origin = await stub(t, [...items.map(approved), approved(opensPullRequest)]);
+  const space = workspace(t);
+  const dest = join(space.cwd, "bundle");
+  const result = await space.pull(origin, dest);
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+  const snapshot = JSON.parse(readFileSync(join(dest, "snapshot.json"), "utf8"));
+  assert.equal(snapshot.format, 5);
+  assert.equal(manifest.snapshot.format, 5);
+  assert.equal(manifest.runbook.revision, 5);
+  const pinned = { baseBranch: "develop", protectedBranches: ["develop", "hotfix/*", "main", "release/*"] };
+  assert.deepEqual(manifest.git, pinned);
+  assert.deepEqual(snapshot.projects.find(({ id }) => id === "acme-api").git,
+    { base_branch: pinned.baseBranch, protected_branches: pinned.protectedBranches });
+  const runbook = readFileSync(join(dest, "RUNBOOK.md"), "utf8").replace(/\s+/gu, " ");
+  assert.ok(runbook.includes('Open the pull request against the base branch with --base "develop".'), runbook);
+  assert.ok(runbook.includes('protected branches are "develop", "hotfix/*", "main", "release/*".'), runbook);
+
+  const pinnedInventory = join(dest, "asset-inventory.json");
+  const flags = ["--bundle", dest, "--inventory", pinnedInventory];
+  const started = await space.run(["workflow", "start", ...flags, "--run", join(space.cwd, "run")]);
+  assert.equal(started.stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n", started.stderr);
+  // The pulled snapshot is the reference: a Git workflow edited in bundle.json is refused.
+  writeFileSync(join(dest, "bundle.json"), JSON.stringify({ ...manifest, git: { ...pinned, protectedBranches: ["main"] } }));
+  const edited = await space.run(["workflow", "start", ...flags, "--run", join(space.cwd, "run-edited")]);
+  assert.equal(edited.status, 1, edited.stdout);
+  assert.equal(edited.stderr, 'bundle.json: git differs from the Git workflow of project "acme-api" in the pinned snapshot; prepare a new bundle.\n');
 });
 
 test("pull fails when a step names a skill the catalog lacks", async (t) => {
@@ -415,6 +451,13 @@ test("every approved workflow of the seeded preview pulls without compile errors
     assert.equal(result.status, 0, `${key}: ${result.stderr}`);
     assert.doesNotMatch(result.stderr, /^error/mu, key);
     assert.ok(existsSync(join(dest, "snapshot.json")), key);
+    if (key === "workflow:demo/feature-delivery") {
+      // The pull request step targets the Git workflow of demo-api, the seeded GitHub flow project.
+      const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+      assert.deepEqual(manifest.git, { baseBranch: "main", protectedBranches: ["main"] });
+      const runbook = readFileSync(join(dest, "RUNBOOK.md"), "utf8").replace(/\s+/gu, " ");
+      assert.ok(runbook.includes('Open the pull request against the base branch with --base "main".'), runbook);
+    }
   }
   // Feature delivery ends by opening the pull request with the seeded Skill and Template beside its Brief.
   const bundle = join(space.cwd, "demo-feature-delivery");
@@ -429,6 +472,6 @@ test("every approved workflow of the seeded preview pulls without compile errors
   assert.ok(readFileSync(join(bundle, skill), "utf8").endsWith(`${byId("skill", "create-pr").body}\n`));
   assert.equal(readFileSync(join(bundle, template), "utf8"), `${byId("template", "pr-description").body}\n`);
   const runbook = readFileSync(join(bundle, "RUNBOOK.md"), "utf8");
-  assert.match(runbook, /^# Muster workflow runbook — revision 4$/mu);
+  assert.match(runbook, /^# Muster workflow runbook — revision 5$/mu);
   assert.match(runbook, /^### 6\. Open pull request \(open-pr\)\n\n- Type: agent step that opens a pull request$/mu);
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { branchName, branchPattern } from "./branch.ts";
 import { classificationSchema } from "./classification-schema.ts";
 import { normalizeText } from "./normalize.ts";
 import { isRelativePath } from "./path.ts";
@@ -102,6 +103,19 @@ const agent = z.strictObject({
   }).optional(),
 });
 
+/** Where pull requests go and which branches an agent must never push to; branches are compared without case. */
+const projectGit = z.strictObject({
+  base_branch: branchName,
+  protected_branches: z.array(branchPattern).min(1).max(20).superRefine((patterns, ctx) => {
+    const seen = new Set<string>();
+    patterns.forEach((pattern, i) => {
+      const key = pattern.toLowerCase();
+      if (seen.has(key)) ctx.addIssue({ code: "custom", path: [i], message: `"${pattern}" is listed more than once.` });
+      seen.add(key);
+    });
+  }),
+});
+
 const project = z.strictObject({
   kind: z.literal("project"),
   id,
@@ -117,6 +131,7 @@ const project = z.strictObject({
   ungated: strings,
   stack_overrides: keyed(strings),
   log_paths: z.boolean().default(false),
+  git: projectGit.optional(),
 });
 
 const settings = z.strictObject({
@@ -273,9 +288,11 @@ export const snapshotCompatibility = {
   legacy: { format: 2, min_runtime: "0.0.1" },
   nativeEffort: { format: 3, min_runtime: "0.0.2" },
   skills: { format: 4, min_runtime: "0.0.3" },
+  gitWorkflow: { format: 5, min_runtime: "0.0.4" },
 } as const;
 
 export const usesNativeEffort = (item: AuthoredItem) => item.kind === "agent" && item.native?.effort !== undefined;
+export const usesGitWorkflow = (item: AuthoredItem) => item.kind === "project" && item.git !== undefined;
 
 const snapshot = z.strictObject({
   min_runtime: text,
@@ -294,7 +311,18 @@ const snapshot = z.strictObject({
 });
 export const isSkillOrTemplate = (item: { kind: string }) => item.kind === "skill" || item.kind === "template";
 
-/** Only format 4 carries Skills and Templates, so older runtimes never meet them. */
+/** Only format 5 carries a project's Git workflow, so older runtimes never meet it. */
+const withoutGitWorkflow = ({ projects }: z.output<typeof snapshot>, ctx: z.RefinementCtx) => {
+  projects.forEach((project, index) => {
+    if (project.git !== undefined) {
+      ctx.addIssue({
+        code: "custom", path: ["projects", index, "git"], message: "A project's Git workflow requires snapshot format 5.",
+      });
+    }
+  });
+};
+
+/** Only formats 4 and 5 carry Skills and Templates, so older runtimes never meet them. */
 const withoutSkillsOrTemplates = ({ items }: z.output<typeof snapshot>, ctx: z.RefinementCtx) => {
   items.forEach((item, index) => {
     if (isSkillOrTemplate(item)) {
@@ -311,16 +339,28 @@ const legacySnapshot = snapshot.extend({
     }
   });
   withoutSkillsOrTemplates(value, ctx);
+  withoutGitWorkflow(value, ctx);
 });
 const effortSnapshot = snapshot.extend({
   format: z.literal(snapshotCompatibility.nativeEffort.format),
   min_runtime: z.literal(snapshotCompatibility.nativeEffort.min_runtime),
-}).superRefine(withoutSkillsOrTemplates);
+}).superRefine((value, ctx) => {
+  withoutSkillsOrTemplates(value, ctx);
+  withoutGitWorkflow(value, ctx);
+});
 
 const skillsSnapshot = snapshot.extend({
   format: z.literal(snapshotCompatibility.skills.format),
   min_runtime: z.literal(snapshotCompatibility.skills.min_runtime),
+}).superRefine(withoutGitWorkflow);
+
+/** Format 5 is a superset of format 4: it may also carry Skills, Templates and native effort. */
+const gitWorkflowSnapshot = snapshot.extend({
+  format: z.literal(snapshotCompatibility.gitWorkflow.format),
+  min_runtime: z.literal(snapshotCompatibility.gitWorkflow.min_runtime),
 });
 
-export const snapshotSchema = z.discriminatedUnion("format", [legacySnapshot, effortSnapshot, skillsSnapshot]);
+export const snapshotSchema = z.discriminatedUnion("format", [
+  legacySnapshot, effortSnapshot, skillsSnapshot, gitWorkflowSnapshot,
+]);
 export type Snapshot = z.output<typeof snapshotSchema>;

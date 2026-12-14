@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { lintWorkflow, producedKind, workflowOrder } from "../../../core/src/index.ts";
 import { workflowConfigurationPath, workflowConfigurationV2, type WorkflowConfigurationV2 } from "../../../core/src/workflow.ts";
+import { enrolledProject } from "../brief-assignment.ts";
+import { readPinnedSnapshot } from "../bundle-standards.ts";
 import { writeExport } from "../export-files.ts";
+import { findRepository } from "../repository.ts";
 import { checkSubmissionV2, failedChecks, type CheckContext, type StepSubmission } from "../workflow-checks-v2.ts";
 import { checkedOutBranch } from "../workflow-git.ts";
 import { fromJson, readLocalFile, sha256, toJson, type Artifact } from "../workflow-files.ts";
@@ -14,7 +17,9 @@ import {
   assertAssignment, assertIdentity, checkBundleArtifacts, inputPath, inventoryAt, matchesBundle, readBundle, runArtifact, save,
   stateFile,
 } from "../workflow-handoff-checks.ts";
-import { handoffV2, manifestV2, snapshotPath, submissionV2, type HandoffV2, type ManifestV2 } from "../workflow-records-v2.ts";
+import {
+  bundleGitOf, handoffV2, manifestV2, snapshotPath, submissionV2, type HandoffV2, type ManifestV2,
+} from "../workflow-records-v2.ts";
 import { renderGraphRunbook } from "../workflow-runbook-v2.ts";
 
 /**
@@ -43,7 +48,9 @@ function addedArtifacts(data: ManifestV2): Set<string> {
  * The runbook must be the one this std version renders from that workflow at the bundle's revision, and from revision 2
  * the bundle must hold a Brief for exactly the workflow's agent steps, each for the step's Agent Profile or the
  * assignment Role. From revision 4 it must hold exactly the Skills and Templates each agent step names; before it, the
- * workflow may name none and may not open a pull request.
+ * workflow may name none and may not open a pull request. At start, from revision 5 its Git workflow must be the one the
+ * pinned snapshot gives the assignment's project, and before it the project may have none. expected, the registered
+ * bundle's digest, is given when validating a run and absent at start.
  */
 async function bundleAt(root: string, expected?: string) {
   const { data, digest } = await readBundle(root, manifestV2, expected);
@@ -82,10 +89,56 @@ async function bundleAt(root: string, expected?: string) {
   if (errors.length) {
     throw new Error(`${workflowConfigurationPath}: workflow has errors (${errors.map(({ code }) => code).join(", ")}); prepare a new bundle.`);
   }
-  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config, data.runbook.revision))) {
+  await checkGit(root, data, opensPullRequest(graph), expected === undefined);
+  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config, data.runbook.revision, data.git))) {
     throw new Error("bundle.json: wrong runbook revision or digest; prepare a new bundle with this std version.");
   }
   return { data, digest, graph };
+}
+
+/**
+ * At start, refuses a bundle whose Git workflow is not the one the pinned snapshot gives the assignment's project: from
+ * revision 5 bundle.json records it exactly when the project declares one, and an earlier revision, which can't record
+ * it, is refused for a project that declares one. A bundle that records a Git workflow and opens a pull request must also
+ * start in a checkout the pinned snapshot enrolls as the assignment's project, so a bundle.json that drifted to another
+ * project is caught, and it does not start when the pinned snapshot is not available here. Other bundles never use the
+ * Git workflow and are checked only while their snapshot is available. After start the bundle digest pins bundle.json, so
+ * validate does not read the snapshot again. These checks run over files the agent's machine can edit: they catch
+ * mistakes and drift against the pinned snapshot and the enrolled checkout, not a bundle edited on purpose before start.
+ * Branch protection on the Git host is what enforces the protected branches.
+ */
+async function checkGit(root: string, data: ManifestV2, pullRequest: boolean, starting: boolean) {
+  if (!starting) return;
+  const guarded = pullRequest && data.git !== undefined;
+  const snapshot = await readPinnedSnapshot(root, data);
+  if (!snapshot) {
+    if (guarded) {
+      throw new Error("bundle.json: the snapshot this bundle pinned is not available to check the Project's Git workflow; " +
+        "pull or prepare the bundle again.");
+    }
+    return;
+  }
+  const { project } = data.assignment;
+  const enrolled = snapshot.projects.find(({ id }) => id === project);
+  if (!enrolled) throw new Error(`bundle.json: the pinned snapshot has no project ${JSON.stringify(project)}; prepare a new bundle.`);
+  if (guarded) {
+    const repository = await findRepository(process.cwd(), { directory: true });
+    const checkout = repository && (await enrolledProject(snapshot, repository))?.project.id;
+    if (checkout !== project) {
+      throw new Error(`bundle.json: the run's checkout is not project ${JSON.stringify(project)} in the pinned snapshot` +
+        `${checkout === undefined ? "" : ` but ${JSON.stringify(checkout)}`}; run from the project's checkout or prepare a new bundle.`);
+    }
+  }
+  const pinned = bundleGitOf(enrolled);
+  if (data.runbook.revision < 5) {
+    if (pinned) {
+      throw new Error(`bundle.json: project ${JSON.stringify(project)} has a Git workflow in the pinned snapshot, which needs runbook ` +
+        "revision 5; prepare a new bundle.");
+    }
+  } else if (!isDeepStrictEqual(data.git, pinned)) {
+    throw new Error(`bundle.json: git differs from the Git workflow of project ${JSON.stringify(project)} in the pinned snapshot; ` +
+      "prepare a new bundle.");
+  }
 }
 
 /** Whether the workflow has a pull-request step, which bundleAt allows only from runbook revision 4. */
@@ -182,7 +235,7 @@ export async function validateV2(bundle: string, run: string, assets: string, re
     throw new Error(`${stateFile}: invalid baseBranch: it is recorded exactly when the workflow has a pull-request step.`);
   }
   const pins = (await inventoryAt(registered, data.inventory.sha256)).data.assets;
-  const ctx = (record: Artifact): CheckContext => ({ run, assets, pins, handoff: state, record });
+  const ctx = (record: Artifact): CheckContext => ({ run, assets, pins, handoff: state, record, git: data.git });
   await recheck(run, ctx, graph, state);
   if (inputArg === undefined) return report(graph, state, data.steps);
 

@@ -293,7 +293,7 @@ for (const revision of [2, 3]) test(`a revision ${revision} bundle still runs an
   assert.equal(cli.success(f.validate()), "Next step: implement (brief: steps/implement/BRIEF.md)\n");
 });
 
-test("14. a revision 4 run that opens a pull request must keep the base branch it recorded at start", (t) => {
+test("14. a run from revision 4 that opens a pull request must keep the base branch it recorded at start", (t) => {
   const f = cli.fixture(t, cli.planImplementReviewPullRequest());
   cli.success(f.start());
   const { baseBranch, ...state } = f.state();
@@ -302,18 +302,140 @@ test("14. a revision 4 run that opens a pull request must keep the base branch i
   cli.rejected(f.validate(), /^handoff\.json: invalid baseBranch/u);
 });
 
-test("15. a revision 4 run without a pull-request step records no base branch and needs no Git checkout to start", (t) => {
+test("15. a run from revision 4 without a pull-request step records no base branch and needs no Git checkout to start", (t) => {
   const f = cli.fixture(t, cli.planImplementReview());
   const elsewhere = mkdtempSync(join(tmpdir(), "std-no-checkout-"));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   assert.equal(cli.success(f.start(elsewhere)), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
   const state = f.state();
-  assert.equal(state.runbookRevision, 4);
+  assert.equal(state.runbookRevision, 5);
   assert.equal(Object.hasOwn(state, "baseBranch"), false);
   assert.equal(cli.success(f.plan()), "Next step: approve-plan\n");
   // A base branch added to a run that opens no pull request is refused like a missing one.
   cli.json(f.handoff, { ...f.state(), baseBranch: "master" });
   cli.rejected(f.validate(), /^handoff\.json: invalid baseBranch/u);
+});
+
+/**
+ * Rewrites a prepared bundle's Git workflow and runbook as a std of that revision would have written them, so only the
+ * check against the pinned snapshot can tell: git undefined drops it.
+ */
+function withGit(f, git, revision = 5) {
+  const manifestPath = join(f.bundle, "bundle.json");
+  const { git: _, ...manifest } = cli.readJson(manifestPath);
+  const runbook = renderGraphRunbook(cli.readJson(join(f.bundle, "workflow-config.json")), revision, git);
+  writeFileSync(join(f.bundle, "RUNBOOK.md"), runbook);
+  cli.json(manifestPath, {
+    ...manifest, runbook: { revision, path: "RUNBOOK.md", sha256: cli.sha256(runbook) }, ...(git === undefined ? {} : { git }),
+  });
+}
+
+test("16. a bundle.json whose Git workflow differs from the pinned snapshot's is refused", (t) => {
+  const f = cli.fixture(t, cli.planImplementReviewPullRequest(), { standards: cli.gitFlow });
+  const mismatch = /^bundle\.json: git differs from the Git workflow of project "acme-api" in the pinned snapshot; prepare a new bundle\.\n$/u;
+  // A protected pattern dropped, the base branch moved, or the whole Git workflow removed.
+  const dropped = { ...cli.gitFlowPinned, protectedBranches: ["develop", "hotfix/**", "main"] };
+  for (const git of [dropped, { ...cli.gitFlowPinned, baseBranch: "main" }, undefined]) {
+    withGit(f, git);
+    cli.rejected(f.start(), mismatch);
+  }
+  withGit(f, cli.gitFlowPinned);
+  assert.equal(cli.success(f.start()), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
+  // After start, the bundle digest pins it too.
+  withGit(f, dropped);
+  cli.rejected(f.validate(), /^bundle\.json: digest differs from the registered bundle/u);
+
+  // A bundle.json naming a project the pinned snapshot lacks is caught too.
+  withGit(f, undefined);
+  const manifestPath = join(f.bundle, "bundle.json");
+  const manifest = cli.readJson(manifestPath);
+  cli.json(manifestPath, { ...manifest, assignment: { ...manifest.assignment, project: "missing-api" } });
+  cli.rejected(f.start(), /^bundle\.json: the pinned snapshot has no project "missing-api"; prepare a new bundle\.\n$/u);
+
+  // A Git workflow added to the bundle of a project that declares none is refused the same way.
+  const plain = cli.fixture(t, cli.planImplementReviewPullRequest());
+  withGit(plain, cli.gitFlowPinned);
+  cli.rejected(plain.start(), mismatch);
+});
+
+test("17. a revision 4 bundle starts, validates and opens a pull request unchanged", (t) => {
+  const f = cli.fixture(t, cli.planImplementReviewPullRequest());
+  withGit(f, undefined, 4);
+  assert.match(readFileSync(join(f.bundle, "RUNBOOK.md"), "utf8"), /^# Muster workflow runbook — revision 4\n/u);
+  cli.success(f.start());
+  assert.equal(f.state().runbookRevision, 4);
+  cli.success(f.plan());
+  cli.success(f.approvePlan());
+  cli.success(f.patch("implement", "impl-1", "claude-code"));
+  cli.success(f.checks("implement"));
+  cli.success(f.review("reviewer-1", "approved"));
+  const refused = f.pullRequest({ branch: "master" });
+  cli.rejected(refused, /^submission-\d+\.json: branch must not be main or master\.\n$/u);
+  assert.equal(cli.success(f.pullRequest({ branch: "release/1.2" })), "Next step: complete\n");
+  assert.equal(cli.success(f.validate()), "Next step: complete\n");
+
+  // Revision 4 records no Git workflow. While the pinned snapshot is available, a bundle of a project that has one and
+  // says revision 4 is caught as drift.
+  const git = cli.fixture(t, cli.planImplementReviewPullRequest(), { standards: cli.gitFlow });
+  withGit(git, cli.gitFlowPinned, 4);
+  cli.rejected(git.start(), /^bundle\.json: invalid git/u);
+  withGit(git, undefined, 4);
+  cli.rejected(git.start(),
+    /^bundle\.json: project "acme-api" has a Git workflow in the pinned snapshot, which needs runbook revision 5; prepare a new bundle\.\n$/u);
+});
+
+test("18. a pull request bundle that records a Git workflow starts only with the snapshot it pinned", (t) => {
+  const unavailable = /^bundle\.json: the snapshot this bundle pinned is not available to check the Project's Git workflow; pull or prepare the bundle again\.\n$/u;
+  const rebuild = (each) => cli.success(each.run("build", join(each.cwd, "standards")));
+  // Building again activates another snapshot, so the pinned one is no longer available to check the Git workflow against.
+  const f = cli.fixture(t, cli.planImplementReviewPullRequest(), { standards: cli.gitFlow });
+  const noGit = cli.fixture(t, cli.planImplementReviewPullRequest());
+  const plain = cli.fixture(t, cli.planImplementReview(), { standards: cli.gitFlow });
+  for (const each of [f, noGit, plain]) rebuild(each);
+  // Start checks a pull request bundle that records a Git workflow against its pinned snapshot, so with the snapshot out of
+  // reach it is refused rather than run unchecked. These checks catch drift; a bundle edited on purpose before start is out
+  // of scope, and branch protection on the Git host is what enforces the protected branches.
+  cli.rejected(f.start(), unavailable);
+  // A bundle that records no Git workflow, or whose workflow opens no pull request, starts as before.
+  assert.equal(cli.success(noGit.start()), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
+  assert.equal(cli.success(plain.start()), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
+  // Nor does it need an enrolled checkout: with its snapshot available, it starts in a worktree the project's roots miss.
+  const elsewhere = cli.fixture(t, cli.planImplementReviewPullRequest());
+  const worktree = join(elsewhere.cwd, "not-enrolled");
+  elsewhere.git("worktree", "add", "-q", "-b", "ticket/paging", worktree);
+  assert.equal(cli.success(elsewhere.start(worktree)), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
+  assert.equal(elsewhere.state().baseBranch, "ticket/paging");
+
+  // After start the bundle digest pins bundle.json, so validate does not read the snapshot again.
+  const started = cli.fixture(t, cli.planImplementReviewPullRequest(), { standards: cli.gitFlow });
+  const startedNoGit = cli.fixture(t, cli.planImplementReviewPullRequest());
+  for (const each of [started, startedNoGit]) {
+    cli.success(each.start());
+    cli.success(each.plan());
+    rebuild(each);
+    assert.equal(cli.success(each.validate()), "Next step: approve-plan\n");
+    assert.equal(cli.success(each.approvePlan()), "Next step: implement (brief: steps/implement/BRIEF.md)\n");
+  }
+});
+
+test("19. a bundle that records a Git workflow and opens a pull request must name the project the pinned snapshot enrolls for the checkout", (t) => {
+  const f = cli.fixture(t, cli.planImplementReviewPullRequest(), { standards: cli.gitFlowAndOther });
+  const manifestPath = join(f.bundle, "bundle.json");
+  // Drifted to another project of the same snapshot: the checkout is enrolled as acme-api, so the mismatch is caught.
+  const manifest = cli.readJson(manifestPath);
+  cli.json(manifestPath, { ...manifest, assignment: { ...manifest.assignment, project: "other-api" } });
+  cli.rejected(f.start(), /^bundle\.json: the run's checkout is not project "other-api" in the pinned snapshot but "acme-api"; run from the project's checkout or prepare a new bundle\.\n$/u);
+  // The bundle as prepared starts, but not from a directory the project does not enroll.
+  cli.json(manifestPath, manifest);
+  const elsewhere = mkdtempSync(join(tmpdir(), "std-not-enrolled-"));
+  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+  const notEnrolled = /^bundle\.json: the run's checkout is not project "acme-api" in the pinned snapshot; run from the project's checkout or prepare a new bundle\.\n$/u;
+  cli.rejected(f.start(elsewhere), notEnrolled);
+  // A worktree of the project's repository that its roots miss is not its checkout either.
+  const worktree = join(f.cwd, "not-enrolled");
+  f.git("worktree", "add", "-q", "-b", "ticket/paging", worktree);
+  cli.rejected(f.start(worktree), notEnrolled);
+  assert.equal(cli.success(f.start()), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
 });
 
 /** A review submission for any review step of the patch implement handed on; a replacement names the next round. */

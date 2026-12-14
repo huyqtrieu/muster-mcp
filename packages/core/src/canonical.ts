@@ -9,7 +9,7 @@ const fields = {
   stack: ["detect", "facts", "kits"],
   kit: ["name", "description", "summary", "when", "files"],
   agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native"],
-  project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths"],
+  project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths", "git"],
   settings: ["brief_chars", "read_chars", "pull_chars", "compact_chars", "inject_on_read", "tasks"],
   workflow: ["name", "description", "assignment_defaults", "steps", "edges"],
   fixture: ["project", "role", "path", "stacks", "task", "expect", "absent"],
@@ -21,7 +21,7 @@ const fields = {
 const sets = new Set([
   "when.paths", "when.stacks", "when.projects", "kits", "rules", "tasks", "keywords",
   "match.remotes", "match.roots", "ungated", "native.tools", "native.disallowedTools",
-  "config.do_not_touch", "stacks", "expect", "absent",
+  "config.do_not_touch", "stacks", "expect", "absent", "git.protected_branches",
 ]);
 
 function encode(value: unknown, kind: Kind, path: readonly string[] = []): string {

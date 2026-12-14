@@ -31,8 +31,10 @@ const friendlyMessage = (issue: Issue): string => {
     case "unrecognized_keys":
       return issue.keys?.length ? `Remove ${issue.keys.length === 1 ? "the unknown field" : "unknown fields"} ${issue.keys.join(", ")}.` : issue.message;
     case "too_big":
+      if (issue.origin === "array" && typeof issue.maximum === "number") return `Use ${issue.maximum} entries or fewer.`;
       return issue.origin === "string" && typeof issue.maximum === "number" ? `Use ${issue.maximum} characters or fewer.` : issue.message;
     case "too_small":
+      if (issue.origin === "array" && issue.minimum === 1) return "Add at least one entry.";
       return issue.origin === "string" && issue.minimum === 1 ? "This field can’t be empty." : issue.message;
     case "invalid_union": {
       const nested = issue.errors?.flat()[0];

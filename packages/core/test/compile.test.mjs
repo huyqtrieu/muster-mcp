@@ -317,8 +317,11 @@ test("compileStandards keeps skills and templates in a format 4 snapshot", async
   assert.equal(core.snapshotSchema.safeParse({ ...snapshot, min_runtime: "0.0.2" }).success, false);
 });
 
-test("catalogs without skills or templates compile unchanged", async () => {
-  // Snapshot bytes captured before Skills and Templates existed.
+const gitFlow = { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] };
+const withGitWorkflow = (items, git = gitFlow) => items.map((item) => item.kind === "project" ? { ...item, git } : item);
+
+test("catalogs without project git compile unchanged", async () => {
+  // Snapshot bytes captured before Projects could declare a Git workflow (formats 2 and 3 before Skills and Templates).
   const golden = await core.loadStandards(goldenStandards());
   const legacy = (await core.compileStandards(golden, options)).snapshot;
   assert.equal(legacy.format, 2);
@@ -326,4 +329,42 @@ test("catalogs without skills or templates compile unchanged", async () => {
   const effort = (await core.compileStandards(withNativeEffort(golden), options)).snapshot;
   assert.equal(effort.format, 3);
   assert.equal(sha256(effort), "8e045f8c44ed29275e40c3d79affed6400508b82b90b3a6dd814d04470844634");
+  const skills = (await core.compileStandards([...withNativeEffort(golden), template(), skill()], options)).snapshot;
+  assert.equal(skills.format, 4);
+  assert.equal(sha256(skills), "94d1c5ee82c2ab345c8a5eeffdff1380f8fec0bdddcaca9573a3bbc56bafd94b");
+});
+
+test("a project's Git workflow is only written in a format 5 snapshot", async () => {
+  const golden = await core.loadStandards(goldenStandards());
+  const legacy = (await core.compileStandards(golden, options)).snapshot;
+  const { snapshot, diagnostics } = await core.compileStandards(withGitWorkflow(golden), options);
+  assert.ok(snapshot, JSON.stringify(diagnostics));
+  assert.equal(snapshot.format, 5);
+  assert.equal(snapshot.min_runtime, "0.0.4");
+  assert.deepEqual(core.snapshotSchema.parse(snapshot), snapshot);
+  const [project] = snapshot.projects;
+  // Protected branches are a set, so the snapshot holds them in canonical order.
+  assert.deepEqual(project.git, { base_branch: "develop", protected_branches: ["develop", "hotfix/*", "main", "release/*"] });
+  assert.equal(project.digest, await core.digest(withGitWorkflow(golden).find(({ kind }) => kind === "project")));
+  const { git, digest, ...rest } = project;
+  const { digest: legacyDigest, ...legacyRest } = legacy.projects[0];
+  assert.notEqual(digest, legacyDigest);
+  assert.deepEqual(rest, legacyRest);
+  assert.deepEqual({ ...snapshot, format: legacy.format, min_runtime: legacy.min_runtime, projects: legacy.projects }, legacy);
+
+  const everything = (await core.compileStandards([...withGitWorkflow(withNativeEffort(golden)), skill(), template()], options)).snapshot;
+  assert.equal(everything.format, 5);
+  const parsed = core.snapshotSchema.parse(everything);
+  assert.equal(parsed.items.find(({ kind }) => kind === "agent").native.effort, "high");
+  assert.deepEqual(parsed.items.filter(({ kind }) => kind === "skill" || kind === "template").map(({ id }) => id),
+    ["create-pr", "pr-description"]);
+
+  for (const older of [{ format: 4, min_runtime: "0.0.3" }, { format: 3, min_runtime: "0.0.2" }, { format: 2, min_runtime: "0.0.1" }]) {
+    const result = core.snapshotSchema.safeParse({ ...snapshot, ...older });
+    assert.equal(result.success, false, JSON.stringify(older));
+    assert.ok(result.error.issues.some(({ path }) => path.join(".") === "projects.0.git"), JSON.stringify(result.error.issues));
+  }
+  assert.equal(core.snapshotSchema.safeParse({ ...snapshot, min_runtime: "0.0.3" }).success, false);
+  // Format 5 is a superset: a catalog without Git workflows still parses at format 5.
+  assert.equal(core.snapshotSchema.safeParse({ ...legacy, format: 5, min_runtime: "0.0.4" }).success, true);
 });

@@ -3,7 +3,9 @@ import { digest } from "./digest.ts";
 import { matchesAny } from "./glob.ts";
 import { lintStandards, type LintDiagnostic } from "./lint.ts";
 import { resolveRules } from "./resolve.ts";
-import { isSkillOrTemplate, snapshotCompatibility, usesNativeEffort, type AuthoredItem, type Snapshot } from "./schema.ts";
+import {
+  isSkillOrTemplate, snapshotCompatibility, usesGitWorkflow, usesNativeEffort, type AuthoredItem, type Snapshot,
+} from "./schema.ts";
 
 type Compiled<T> = T extends AuthoredItem ? T & { digest: string } : never;
 type CompileDiagnostic = Omit<LintDiagnostic, "kind"> & { kind: LintDiagnostic["kind"] | "snapshot" };
@@ -90,7 +92,9 @@ export async function compileStandards(items: readonly AuthoredItem[], {
   }] };
 
   const profiles = compiled.filter((item) => item.kind === "agent");
-  const compatibility = compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills
+  // Each format is chosen only when needed, so other catalogs keep their bytes.
+  const compatibility = compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow
+    : compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills
     : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
   const roles = Object.fromEntries(compiled.filter((item) => item.kind === "rule").flatMap((rule) => {
     const bindings = profiles.filter((profile) => matchesAny(rule.id, profile.rules)).map(({ id }) => id);

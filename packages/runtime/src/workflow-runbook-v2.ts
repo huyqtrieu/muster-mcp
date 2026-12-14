@@ -1,14 +1,15 @@
 import { producedKind, resolveInput, workflowEdges, workflowOrder, type ArtifactKind, type WorkflowEdge } from "../../core/src/index.ts";
 import { workflowClients, type WorkflowConfigurationV2 } from "../../core/src/workflow.ts";
 import { continuation, type Outcome } from "./workflow-graph-run.ts";
-import { stepBriefPath, stepSkillPath, stepTemplatePath } from "./workflow-records-v2.ts";
+import { stepBriefPath, stepSkillPath, stepTemplatePath, type BundleGit } from "./workflow-records-v2.ts";
 
 /**
  * The runbook revision new bundles get. Revisions 1 (without step Briefs), 2 (step Briefs, "pull" resolved to the staged
- * references) and 3 (std pull answers from the bundle) are frozen: their text must not change.
+ * references), 3 (std pull answers from the bundle) and 4 (staged Skills and Templates, pull-request steps) are frozen:
+ * their text must not change.
  */
-export const graphRunbookRevision = 4;
-type Revision = 1 | 2 | 3 | typeof graphRunbookRevision;
+export const graphRunbookRevision = 5;
+type Revision = 1 | 2 | 3 | 4 | typeof graphRunbookRevision;
 
 /** A step's `review` asset is the inventory's `reviewer` slot; every other asset name is its slot. */
 export const assetSlot = (asset: string) => asset === "review" ? "reviewer" : asset;
@@ -18,6 +19,42 @@ const remoteEffect = `- Changes the remote: it pushes one new branch and opens o
   never pushes to the base branch, never force-pushes, never merges. The
   client's own Git and forge credentials are used (for example gh); Muster's
   MCP Token is never involved.`;
+
+/** From revision 5, where a pull request goes when the Project declares no Git workflow. */
+const startBranchBase = `- Git workflow: the Project declares none. Open the pull request against the
+  branch the run started from (baseBranch in handoff.json) with --base and
+  that branch; if baseBranch is null, ask the operator for the base.`;
+
+/** Wraps a list item at 78 columns, continuing it two spaces in. */
+function listItem(text: string): string {
+  const lines: string[] = [];
+  let line = "-";
+  for (const word of text.split(" ")) {
+    if (line.length > 1 && line.length + 1 + word.length > 78) {
+      lines.push(line);
+      line = " ";
+    }
+    line += ` ${word}`;
+  }
+  return [...lines, line].join("\n");
+}
+
+/**
+ * From revision 5, what a pull-request step's branch checks are for and, when the Project declares a Git workflow, where
+ * its run must start.
+ */
+const branchChecks = (git: BundleGit | undefined) => listItem([
+  "Branch checks: they catch mistakes and drift; they do not replace branch protection on the Git host, which the team",
+  "should configure for the protected branches.",
+  ...(git ? ["Start this run from a checkout the project enrolls (by remote or root), so a worktree must match the project's roots or remotes."] : []),
+].join(" "));
+
+/** From revision 5, the Project's Git workflow as a pull-request step's section states it. */
+const gitWorkflow = ({ baseBranch, protectedBranches }: BundleGit) => listItem([
+  `Git workflow: the Project's base branch is ${quote(baseBranch)} and its protected branches are ${list(protectedBranches)}.`,
+  `Open the pull request against the base branch with --base ${quote(baseBranch)}.`,
+  "In a protected branch, * matches any characters except / and a ** segment matches any number of whole segments.",
+].join(" "));
 
 /** Capabilities an agent session must report for what its step produces. */
 export const kindCapabilities: Record<ArtifactKind, readonly string[]> = {
@@ -94,6 +131,23 @@ const submissions: Record<ArtifactKind | "gate" | "check", string> = {
   result is "passed", "failed" or "not-run".`,
 };
 
+/** From revision 5, a pull-request submission when the Project declares a Git workflow. */
+const protectedPullRequest = `kind "pull-request", session, baseRevision: the plan's approved
+  base; patchSha256: the sha256 of the accepted patch input; branch: the new
+  branch pushed, a short branch name (not @, and not starting with refs/,
+  heads/, tags/ or remotes/) that is not main, not master, not the branch
+  the run started from (baseBranch in handoff.json) and not the Project's
+  base branch, and that matches none of the Project's protected branches,
+  compared without regard to case; headRevision: the pushed commit, a full
+  Git commit ID available locally, one commit whose only parent is
+  baseRevision and whose tree is the base tree with the accepted patch
+  applied; url: the https URL of the pull request opened, with no user name,
+  password, query or fragment; and description: a ref to the pull request
+  description, a non-empty Markdown file in the format of the step's
+  Templates. The runner checks the commit offline; that the pull request
+  exists is the session's attestation. Keep the pushed branch, or its
+  commit, in the local repository: later validation re-reads headRevision.`;
+
 function agentLines({ agent }: Step): string[] {
   if (!agent) return [];
   const provider = Object.hasOwn(workflowClients, agent.provider)
@@ -108,7 +162,8 @@ function agentLines({ agent }: Step): string[] {
   return lines;
 }
 
-function stepSection(config: WorkflowConfigurationV2, step: Step, position: number, back: Set<WorkflowEdge>, revision: Revision): string {
+function stepSection(config: WorkflowConfigurationV2, step: Step, position: number, back: Set<WorkflowEdge>, revision: Revision,
+                     git: BundleGit | undefined): string {
   const kind = producedKind(step);
   if (kind === "pull-request" && revision < 4) throw new Error(`Runbook revision ${revision} has no pull-request step; prepare a new bundle.`);
   const type = step.type === "agent"
@@ -133,8 +188,10 @@ function stepSection(config: WorkflowConfigurationV2, step: Step, position: numb
   if (step.independent_of !== undefined) lines.push(`- Independent of: ${quote(step.independent_of)}`);
   if (kind !== null) lines.push(`- Session capabilities: ${kindCapabilities[kind].join(", ")}`);
   if (kind === "pull-request") lines.push(remoteEffect);
+  const guarded = revision >= 5 && kind === "pull-request";
+  if (guarded) lines.push(git ? gitWorkflow(git) : startBranchBase, branchChecks(git));
   const open = revision >= 3 && kind === "patch" && !config.assignment.paths.length;
-  lines.push(`- Submit: ${open ? openScopePatch : submissions[kind ?? (step.type as "gate" | "check")]}`);
+  lines.push(`- Submit: ${open ? openScopePatch : guarded && git ? protectedPullRequest : submissions[kind ?? (step.type as "gate" | "check")]}`);
   const out = config.edges.filter((edge) => edge.from === step.id);
   const outcomes = outcomesOf(step);
   if (!out.length && outcomes.length === 1) {
@@ -207,14 +264,16 @@ patch against the plan's list.`);
 /**
  * The operator's runbook for one format 2 workflow; the same configuration and revision always render the same bytes.
  * Revision 2 sends each agent step to its own Brief; revision 3 also sends the agent to std pull for the standards of
- * each file and for every pull a Brief asks for; revision 4 also lists each agent step's staged Skills and Templates.
- * Revisions 1 to 3 are kept for bundles prepared before them.
+ * each file and for every pull a Brief asks for; revision 4 also lists each agent step's staged Skills and Templates;
+ * revision 5 also states, in a pull-request step, the branch to open it against and the branches it may not push to,
+ * from the Project's Git workflow when the bundle pins one. Revisions 1 to 4 are kept for bundles prepared before them,
+ * and ignore git.
  */
-export function renderGraphRunbook(config: WorkflowConfigurationV2, revision: Revision = graphRunbookRevision): string {
+export function renderGraphRunbook(config: WorkflowConfigurationV2, revision: Revision = graphRunbookRevision, git?: BundleGit): string {
   const { workflow } = config;
   const back = new Set(workflowEdges(config).back);
   const steps = new Map(config.steps.map((step) => [step.id, step]));
-  const sections = workflowOrder(config).map((id, index) => stepSection(config, steps.get(id)!, index + 1, back, revision));
+  const sections = workflowOrder(config).map((id, index) => stepSection(config, steps.get(id)!, index + 1, back, revision, git));
   return `# Muster workflow runbook — revision ${revision}
 
 Workflow ${quote(config.name)}: ${quote(workflow.key)} version ${workflow.version},

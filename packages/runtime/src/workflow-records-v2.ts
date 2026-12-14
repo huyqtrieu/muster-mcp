@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { workspaceId } from "../../core/src/index.ts";
+import { branchName, branchPattern, workspaceId, type Snapshot } from "../../core/src/index.ts";
 import { artifact, digest, text } from "./workflow-files.ts";
 import type { Outcome } from "./workflow-graph-run.ts";
 import { identity, manifest, pauseReason, plan, session } from "./workflow-records.ts";
@@ -17,16 +17,28 @@ export const stepTemplatePath = (step: string, id: string) => `steps/${step}/tem
 export const snapshotPath = "snapshot.json";
 
 /**
+ * A Project's Git workflow as a bundle pins it from the snapshot: the branch pull requests target and the branches, or
+ * patterns, a pull request may never push to.
+ */
+export const bundleGit = z.strictObject({ baseBranch: branchName, protectedBranches: z.array(branchPattern).min(1).max(20) });
+export type BundleGit = z.infer<typeof bundleGit>;
+
+/** A snapshot project's Git workflow as bundle.json records it, or undefined when the project declares none. */
+export const bundleGitOf = ({ git }: Snapshot["projects"][number]): BundleGit | undefined =>
+  git && { baseBranch: git.base_branch, protectedBranches: git.protected_branches };
+
+/**
  * A format 2 bundle: the format 1 manifest plus the reviewed workflow it was prepared from and a generated runbook.
  * From runbook revision 2 it also records each agent step's Brief, composed for the step's Agent Profile or else the
  * assignment Role, and where the standards came from: the local snapshot, or a pull from a Muster server's catalog.
  * Revision 3 records the same; only its runbook text differs. Revision 4 also records, for every agent step, the Skills
- * and Templates staged for it by ID, empty when it names none.
+ * and Templates staged for it by ID, empty when it names none. Revision 5 also records the assignment project's Git
+ * workflow, exactly when the project declares one.
  */
 export const manifestV2 = manifest.extend({
   format: z.literal(2),
   workflow: z.strictObject({ key: text, version: z.int().positive(), digest: text }),
-  runbook: artifact.extend({ path: z.literal("RUNBOOK.md"), revision: z.literal([1, 2, 3, 4]) }),
+  runbook: artifact.extend({ path: z.literal("RUNBOOK.md"), revision: z.literal([1, 2, 3, 4, 5]) }),
   steps: z.record(stepId, z.strictObject({
     role: text, brief: artifact, references: artifact,
     skills: z.record(workspaceId, artifact).optional(), templates: z.record(workspaceId, artifact).optional(),
@@ -35,10 +47,12 @@ export const manifestV2 = manifest.extend({
     z.strictObject({ kind: z.literal("local") }),
     z.strictObject({ kind: z.literal("pull"), server: text, catalog: digest }),
   ]).optional(),
-}).superRefine(({ runbook, steps, source }, ctx) => {
+  git: bundleGit.optional(),
+}).superRefine(({ runbook, steps, source, git }, ctx) => {
   const listed = runbook.revision !== 1;
   if ((steps !== undefined) !== listed) ctx.addIssue({ code: "custom", path: ["steps"], message: "steps are recorded from runbook revision 2" });
   if ((source !== undefined) !== listed) ctx.addIssue({ code: "custom", path: ["source"], message: "source is recorded from runbook revision 2" });
+  if (git !== undefined && runbook.revision < 5) ctx.addIssue({ code: "custom", path: ["git"], message: "git is recorded from runbook revision 5" });
   const staged = runbook.revision >= 4;
   for (const [step, { brief, references, skills, templates }] of Object.entries(steps ?? {})) {
     if (brief.path !== stepBriefPath(step) || references.path !== stepReferencesPath(step)) {

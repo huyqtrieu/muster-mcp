@@ -2,12 +2,17 @@ import { detectStacks, matchProject, ungatedReason, type Snapshot } from "../../
 import { manifestReader } from "./manifest.ts";
 import { findRepository, readRemotes, toPosix } from "./repository.ts";
 
+/** The project the snapshot enrolls for a repository, by its root and remotes, as Briefs and bundles resolve it. */
+export async function enrolledProject(snapshot: Snapshot, repository: Parameters<typeof readRemotes>[0]) {
+  return matchProject(snapshot.projects, toPosix(repository.root), await readRemotes(repository));
+}
+
 /** Resolve local project, path, and stack context for both Brief delivery modes. */
 export async function readBriefAssignment(snapshot: Snapshot, role: string, task: string, paths: readonly string[]) {
   const target = paths[0];
   const repository = target === undefined
     ? await findRepository(process.cwd(), { directory: true }) : await findRepository(target);
-  const match = repository && matchProject(snapshot.projects, toPosix(repository.root), await readRemotes(repository));
+  const match = repository && await enrolledProject(snapshot, repository);
   if (!repository || !match) return undefined;
 
   const { project } = match;

@@ -86,7 +86,7 @@ std workflow validate --bundle "$bundle" --run "$run" --inventory "$inventory" -
 std workflow validate --bundle "$bundle" --run "$run" --inventory "$inventory" --assets "$assets" --input approval.json
 ```
 
-`start` validates the staged manifest and every listed artifact, requires the selected inventory to match the manifest's `inventory` ref and digest, and registers both digests in `$run/handoff.json`. It does not need access to the active snapshot. `validate` repeats those checks and checks the accepted predecessors for the requested step. Once a plan is submitted or accepted, run `validate` from a Git checkout that contains its exact base commit and the objects needed to verify the patch. It can be a different checkout with those same objects; the working tree and index do not have to match the base.
+`start` validates the staged manifest and every listed artifact, requires the selected inventory to match the manifest's `inventory` ref and digest, and registers both digests in `$run/handoff.json`. It does not need access to the active snapshot, except that a revision 5 bundle that records a Project's Git workflow and opens a pull request needs the snapshot it pinned (see below). `validate` repeats those checks and checks the accepted predecessors for the requested step. Once a plan is submitted or accepted, run `validate` from a Git checkout that contains its exact base commit and the objects needed to verify the patch. It can be a different checkout with those same objects; the working tree and index do not have to match the base.
 
 A clean validation or accepted submission exits `0` and prints `Next step: plan|implement|review|complete` (one value). A rejection or pause exits `1` with a diagnostic on stderr. Malformed, stale or out-of-scope inputs leave accepted state unchanged. A well-formed blocker writes `pause` with the attempted step, reason and, when submitted, a digest reference to the input that recorded it. An input-less recheck may pass after an asset is restored; it does not clear the pause or attest client capabilities. A blocked replacement is an exception: preflight stays blocked until a valid replacement is accepted. Only a successful submission clears a pause.
 
@@ -198,12 +198,22 @@ An agent step that produces `pull-request` commits the accepted patch, pushes a 
 
 Before pushing, the agent checks that the commit holds exactly the reviewed change: it records `git write-tree` right after `git apply --index`, commits with `--no-verify` so a commit hook can't change the reviewed tree, and then requires `git rev-parse HEAD^{tree}` to print the recorded tree and `git rev-parse HEAD^@` to print exactly the approved base. If either differs, it stops and asks the user instead of pushing. `validate` checks the same commit offline afterwards, but by then the branch is on the remote.
 
+#### The Project's Git workflow
+
+A Project can declare a Git workflow: a `base_branch` where pull requests go and `protected_branches`, the branches an agent must never push to. A protected branch is a name or a pattern: `*` matches any characters except `/` and a `**` segment matches any number of whole segments, compared without regard to case (`release/*` protects `release/1.2` but not `release/1.2/fix`). Declaring one needs snapshot format 5 and plugin 0.0.4; lint warns (`project_base_unprotected`) when the base branch is not itself protected. The console offers GitHub flow, Git flow and Release branches as starting points. The preview seeds GitHub flow for `demo-api` and Git flow for `demo-console`.
+
+From runbook revision 5, `pull` pins the workflow in `bundle.json` as `git` (`baseBranch`, `protectedBranches`), and `start` refuses a `bundle.json` whose `git` differs from the Project's in the pinned snapshot; after start the bundle digest pins `bundle.json`, so `validate` does not read the snapshot again. The pull request step's section in `RUNBOOK.md` states the `Git workflow:` line, and the agent opens the pull request with `--base` set to the base branch. `--base` is guidance: Muster cannot see which branch the remote pull request targets. Without a Git workflow, the pull request goes to `baseBranch` from `handoff.json`, the branch the run started from.
+
+`validate` refuses a `branch` that is `main`, `master` (always, even when the Project does not list them), the branch the run started from, the Project's base branch, or any protected branch. When the Project declares a Git workflow, a run with a pull request step must start from a checkout the Project enrolls by remote or root, so the pinned Project is the one the checkout belongs to, and it needs the snapshot the bundle pinned at start. A bundle for a Project without a Git workflow starts as before.
+
+These checks catch mistakes and drift. They do not replace branch protection on the Git host: teams should configure branch protection for the protected branches there.
+
 Lint requires the step to take the accepted patch as an input (`workflow_pull_request_needs_patch`) and allows one such step per workflow (`workflow_multiple_pull_requests`). It warns when the patch can reach the step without an approved review or gate (`workflow_unreviewed_pull_request`). The preview's Feature delivery workflow opens its pull request after the review approves, with the `create-pr` Skill and the `pr-description` Template.
 
 The submission is `{kind: "pull-request", step, session, baseRevision, patchSha256, branch, headRevision, url, description}`. `validate` rejects it unless:
 
 - `patchSha256` is the digest of the accepted patch the step takes as input, and `baseRevision` is that patch's approved base;
-- `branch` is a valid short branch name: not `@`, not starting with `refs/`, `heads/`, `tags/` or `remotes/`, and, compared without regard to case, not `main`, `master` or `baseBranch` from `handoff.json`;
+- `branch` is a valid short branch name: not `@`, not starting with `refs/`, `heads/`, `tags/` or `remotes/`, and, compared without regard to case, not `main`, `master` or `baseBranch` from `handoff.json`, and, when the Project declares a Git workflow, not its base branch and matching none of its protected branches;
 - `headRevision` is a full Git commit ID available locally, one commit whose only parent is `baseRevision` and whose tree is the base tree with the accepted patch applied, so what was pushed is exactly the reviewed change;
 - `url` is an https URL without a user name, password, query or fragment;
 - `description` is a non-empty run file.

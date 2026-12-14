@@ -76,6 +76,17 @@ test("the preview approves the pull request Skill and Template before the workfl
   assert.deepEqual(template.match(/^## .+$/gmu), ["## Summary", "## Why", "## How it was tested", "## Risks"]);
 });
 
+test("the preview projects declare a Git workflow each: GitHub flow for demo-api and Git flow for demo-console", () => {
+  const git = (id) => fixtures.items.find((item) => item.kind === "project" && item.id === id).git;
+  assert.deepEqual(git("demo-api"), { base_branch: "main", protected_branches: ["main"] });
+  assert.deepEqual(git("demo-console"), { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] });
+  // The Skill takes --base from the runbook's Git workflow, falling back to the branch the run started from.
+  const skill = fixtures.items.find(({ kind, id }) => kind === "skill" && id === "create-pr").body;
+  assert.match(skill, /Git workflow:[^\n]*RUNBOOK\.md|RUNBOOK\.md[^\n]*Git workflow:/u);
+  assert.match(skill, /protected branch/u);
+  assert.match(skill, /branch protection/u);
+});
+
 test("every preview workflow step has a position on the canvas, and no two share one", () => {
   for (const item of workflows) {
     assert.deepEqual(Object.keys(item.layout).sort(), item.steps.map(({ id }) => id).sort(), `${item.id} places every step`);

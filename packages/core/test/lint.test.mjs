@@ -232,3 +232,19 @@ test("Skill and Template IDs are one lowercase-hyphen segment of at most 64 char
     }
   }
 });
+
+test("lint warns when no protected branch matches a project's base branch", async () => {
+  const { project } = await itemsByKind();
+  const findings = (git) => lintStandards([{ ...project, git }]);
+  const [warning, ...rest] = findings({ base_branch: "develop", protected_branches: ["main", "release/*"] });
+  assert.deepEqual(rest, []);
+  assert.deepEqual({ ...warning, message: undefined }, {
+    severity: "warning", code: "project_base_unprotected", kind: "project", id: project.id, field: "git.protected_branches",
+    message: undefined,
+  });
+  assert.match(warning.message, /"develop"/u);
+  for (const protectedBranches of [["main", "develop"], ["Develop"], ["dev*"], ["**"]]) {
+    assert.deepEqual(findings({ base_branch: "develop", protected_branches: protectedBranches }), [], protectedBranches.join());
+  }
+  assert.deepEqual(lintStandards([project]), []);
+});

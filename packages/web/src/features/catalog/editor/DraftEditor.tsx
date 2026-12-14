@@ -203,7 +203,7 @@ export const DraftEditor = ({ ref, initial, existing, justSaved, history, afterE
         </SmoothTabPanel>)}
         {hasFields && !isRule && <SmoothTabPanel value="fields" className="editor-tab">
           <fieldset className="flow" disabled={busy || hashing} aria-label="Draft contents">
-            {value.kind === "project" && <ProjectFields project={value} setProject={setValue} locked={!!existing} />}
+            {value.kind === "project" && <ProjectFields project={value} setProject={setValue} locked={!!existing} diagnostics={diagnostics} />}
             {value.kind === "agent" && <AgentFields agent={value} setAgent={setValue} locked={!!existing} />}
             {value.kind === "skill" && <SkillFields skill={value} setSkill={setValue} locked={!!existing} />}
             {value.kind === "template" && <TemplateFields template={value} setTemplate={setValue} locked={!!existing} />}

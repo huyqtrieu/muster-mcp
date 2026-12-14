@@ -53,3 +53,12 @@ test("the skill hands a step its Skills and Templates and stops a pull request w
   }
   assert.doesNotMatch(text, /--force|git merge|gh pr merge/u);
 });
+
+test("the skill opens the pull request against the base branch the runbook states and leaves protection to the Git host", async () => {
+  const text = await readFile(skillUrl, "utf8");
+  assert.match(text, /Git workflow[^\n]*--base/u);
+  assert.match(text, /baseBranch[^\n]*handoff\.json/u);
+  assert.match(text, /protected branch/u);
+  assert.match(text, /branch protection[^\n]*Git host/u);
+  assert.match(text, /enrolls[^\n]*remote or root/u);
+});

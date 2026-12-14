@@ -1,4 +1,5 @@
 import picomatch from "picomatch/posix.js";
+import { matchesBranchPattern } from "./branch.ts";
 import { normalizeKeyword, normalizeText } from "./normalize.ts";
 import { isRelativePath } from "./path.ts";
 import type { AuthoredItem } from "./schema.ts";
@@ -247,6 +248,12 @@ function lintAdvisories(item: AuthoredItem, tasks: ReadonlySet<string> | undefin
     }
   } else if (item.kind === "agent" && item.default_task !== undefined) {
     checkTag(item.default_task, "default_task");
+  } else if (item.kind === "project" && item.git) {
+    const { base_branch: base, protected_branches: patterns } = item.git;
+    if (!patterns.some((pattern) => matchesBranchPattern(base, pattern))) {
+      report("warning", "project_base_unprotected", "git.protected_branches",
+        `Add the base branch ${JSON.stringify(base)} to the protected branches so agents can't push to it.`);
+    }
   }
 }
 

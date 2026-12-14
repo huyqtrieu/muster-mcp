@@ -23,6 +23,10 @@ _Avoid_: asset (the reviewed external planning, TDD, verification and review ass
 The approved format of an output an agent writes, such as a pull request description. An agent step names its Templates, and the agent writes the step's output in that format. Nothing fills in or checks a Template automatically.
 _Avoid_: example (a starter workflow in the workflow editor)
 
+**Git workflow**:
+A Project's declaration of the branch pull requests target (`base_branch`) and the branches an agent must never push to (`protected_branches`, names or patterns). A workflow run pins it and checks the pull request's branch against it. These checks catch mistakes and drift; they do not replace branch protection on the Git host.
+_Avoid_: branch policy, policy enforcement
+
 **Discovery Tag**:
 A topic label on a Rule, Project, or **Agent Profile** that helps people and agents find relevant guidance. It does not determine whether a Rule applies or grant access.
 

@@ -668,3 +668,178 @@ test("a body over 20,000 characters cannot be saved", async (t) => {
   assert.equal(await draftBody.getAttribute("aria-invalid"), null);
   assert.equal(await save.isDisabled(), false);
 });
+
+const projectDraftUrl = "/api/items/project%3Aexample-app/draft";
+const gitFlow = { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] };
+const shown = async (control) => (await control.innerText()).trim();
+const monospace = (field) => field.evaluate((element) => getComputedStyle(element).fontFamily.includes("monospace"));
+
+/** Opens a new Project draft whose saves are captured in `saves`. */
+async function newProjectDraft(t, saves) {
+  const page = await openConsole(t, identityFixture({
+    async route(req, res, url) {
+      if (url.pathname !== projectDraftUrl || req.method !== "PUT") return false;
+      const item = await body(req);
+      saves.push(item);
+      reply(res, 200, { key: "project:example-app", draft: { ...version(1, item), etag: '"example-app-1"' }, warnings: [] });
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  await page.getByRole("link", { name: "New draft" }).click();
+  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Project");
+  const editor = page.getByRole("form", { name: "Project editor", exact: true });
+  const model = editor.getByRole("combobox", { name: "Git model", exact: true });
+  await model.waitFor();
+  return {
+    page, editor, model,
+    base: editor.getByRole("textbox", { name: "Base branch", exact: true }),
+    branches: editor.getByRole("textbox", { name: "Protected branches", exact: true }),
+    save: editor.getByRole("button", { name: "Save draft" }),
+  };
+}
+
+test("choosing Git flow fills the base and protected branches", async (t) => {
+  const saves = [];
+  const { page, editor, model, base, branches, save } = await newProjectDraft(t, saves);
+  assert.equal(await shown(model), "None", "a new Project has no Git workflow");
+  assert.equal(await base.count(), 0);
+  await editor.getByText(/Without a Git workflow, agents can.t push to main, master or the branch a run starts from\./).waitFor();
+  await model.click();
+  const models = page.getByRole("listbox").filter({ has: page.getByRole("option", { name: "GitHub flow", exact: true }) });
+  await models.waitFor();
+  assert.deepEqual(await models.getByRole("option").allTextContents(),
+    ["None", "GitHub flow", "Git flow", "Release branches", "Custom"]);
+  await models.getByRole("option", { name: "Git flow", exact: true }).click();
+  assert.equal(await base.inputValue(), "develop");
+  assert.equal(await branches.inputValue(), "main\ndevelop\nrelease/*\nhotfix/*");
+  assert.equal(await monospace(base), true, "the base branch is edited in mono");
+  assert.equal(await monospace(branches), true, "protected branches are edited in mono");
+  await editor.getByText(/\* matches within one part of a branch name/).waitFor();
+  const preview = editor.getByText(/^Agents can.t push to:/);
+  assert.equal(await preview.textContent(), "Agents can’t push to: main, develop, release/*, hotfix/*.");
+
+  await chooseOption(model, "GitHub flow");
+  assert.equal(await base.inputValue(), "main");
+  assert.equal(await branches.inputValue(), "main", "a preset replaces the protected list");
+  assert.equal(await preview.textContent(), "Agents can’t push to: main.");
+  await chooseOption(model, "Git flow");
+  assert.equal(await shown(model), "Git flow");
+  assert.equal(await editor.getByRole("region", { name: "Editor diagnostics" }).count(), 0);
+  await save.click();
+  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  assert.deepEqual(saves.at(-1).git, gitFlow);
+});
+
+test("editing a preset field shows Custom", async (t) => {
+  const saves = [];
+  const { page, editor, model, base, branches, save } = await newProjectDraft(t, saves);
+  await chooseOption(model, "Release branches");
+  assert.equal(await branches.inputValue(), "main\nrelease/*");
+  await base.fill("trunk");
+  assert.equal(await shown(model), "Custom");
+  await editor.getByRole("region", { name: "Editor diagnostics" })
+    .getByText(/git\.protected_branches.*Add the base branch "trunk" to the protected branches/).waitFor();
+  assert.equal(await save.isDisabled(), false, "an unprotected base branch is a warning, not an error");
+  await base.fill("main");
+  assert.equal(await shown(model), "Release branches", "values that equal a preset show that preset");
+  await branches.fill("release/*\nmain");
+  assert.equal(await shown(model), "Release branches", "the order of protected branches does not matter");
+  await branches.fill("release/*\nmain\nhotfix/**");
+  assert.equal(await shown(model), "Custom");
+  await editor.getByText(/^Agents can.t push to:/).getByText("hotfix/**", { exact: true }).waitFor();
+
+  await chooseOption(model, "None");
+  await base.waitFor({ state: "detached" });
+  await chooseOption(model, "Custom");
+  assert.equal(await shown(model), "Custom", "choosing Custom stays on Custom");
+  assert.equal(await base.inputValue(), "main");
+  assert.equal(await branches.inputValue(), "main");
+  await save.click();
+  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  assert.deepEqual(saves.at(-1).git, { base_branch: "main", protected_branches: ["main"] });
+});
+
+test("None removes the Git workflow", async (t) => {
+  const key = "project:checkout";
+  const path = "/api/items/project%3Acheckout";
+  // Snapshots and approved versions store protected branches sorted; the preset is still recognised.
+  const project = {
+    kind: "project", id: "checkout", match: { remotes: [], roots: ["**/checkout"] }, mode: "observe",
+    ungated: [], stack_overrides: {}, log_paths: false,
+    git: { base_branch: "develop", protected_branches: ["develop", "hotfix/*", "main", "release/*"] },
+  };
+  let saved;
+  const page = await openConsole(t, identityFixture({
+    async route(req, res, url) {
+      if (url.pathname === `${path}/draft` && req.method === "PUT") {
+        saved = await body(req);
+        reply(res, 200, { key, draft: { ...version(3, saved), etag: '"checkout-3"' }, warnings: [] });
+      } else if (url.pathname === path) {
+        const { item: _item, ...info } = version(2, project);
+        reply(res, 200, { key, kind: "project", id: "checkout", review: null,
+          draft: { ...version(2, project), etag: '"checkout-2"' }, approved: version(1, project),
+          versions: [info, { ...info, version: 1 }] });
+      } else return false;
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 }, initialHash: "#/standards/items/project%3Acheckout" });
+  const editor = page.getByRole("form", { name: "Project editor", exact: true });
+  const model = editor.getByRole("combobox", { name: "Git model", exact: true });
+  await model.waitFor();
+  assert.equal(await shown(model), "Git flow");
+
+  await page.getByRole("button", { name: "View approved text" }).click();
+  const approved = page.getByRole("region", { name: /Approved v1/ });
+  const baseShown = approved.locator("dt", { hasText: "Git workflow · Base branch" }).locator("+ dd");
+  assert.equal(await baseShown.textContent(), "develop");
+  assert.equal(await monospace(baseShown.locator("code")), true, "branch names are shown literally in mono");
+  assert.equal(await approved.locator("dt", { hasText: "Git workflow · Protected branches" }).locator("+ dd").textContent(),
+    "develop, hotfix/*, main, release/*");
+
+  await chooseOption(model, "None");
+  await editor.getByRole("textbox", { name: "Base branch", exact: true }).waitFor({ state: "detached" });
+  assert.equal(await editor.getByText(/^Agents can.t push to:/).count(), 0);
+  await editor.getByRole("button", { name: "Save draft" }).click();
+  await page.getByText("Draft v3 saved.", { exact: true }).waitFor();
+  assert.equal("git" in saved, false, "the saved draft has no Git workflow");
+  assert.equal(saved.id, "checkout");
+});
+
+test("an invalid branch pattern blocks saving with a message", async (t) => {
+  const saves = [];
+  const { page, editor, model, base, branches, save } = await newProjectDraft(t, saves);
+  await chooseOption(model, "GitHub flow");
+  const diagnostics = editor.getByRole("region", { name: "Editor diagnostics" });
+  /** The error message a field's control is described by. */
+  const errorOf = async (control) => {
+    const id = (await control.getAttribute("aria-describedby"))?.split(" ").find((each) => each.endsWith("-error"));
+    assert.ok(id, "the field describes its control with an error");
+    return editor.locator(`[id="${id}"]`).textContent();
+  };
+  await branches.fill("main\nrefs/heads/release");
+  await diagnostics.getByText(/git\.protected_branches\.1.*Use a short branch name, not starting with refs\//).waitFor();
+  // The problem is marked on the field too, naming the entry it is about.
+  assert.equal(await branches.getAttribute("aria-invalid"), "true");
+  assert.equal(await errorOf(branches),
+    "refs/heads/release: Use a short branch name, not starting with refs/, heads/, tags/ or remotes/.");
+  assert.equal(await base.getAttribute("aria-invalid"), null);
+  assert.equal(await save.isDisabled(), true);
+  await editor.getByText("Fix the errors above to save.", { exact: true }).waitFor();
+  await base.fill("HEAD");
+  await diagnostics.getByText(/git\.base_branch.*"HEAD" is not a branch name\./).waitFor();
+  assert.equal(await base.getAttribute("aria-invalid"), "true");
+  assert.equal(await errorOf(base), "\"HEAD\" is not a branch name.");
+  await base.fill("main");
+  assert.equal(await base.getAttribute("aria-invalid"), null);
+  await branches.fill("");
+  await diagnostics.getByText(/git\.protected_branches.*Add at least one entry\./).waitFor();
+  assert.equal(await errorOf(branches), "Add at least one entry.");
+  assert.equal(await save.isDisabled(), true);
+  await branches.fill("main\nrelease/*");
+  await diagnostics.waitFor({ state: "detached" });
+  assert.equal(await branches.getAttribute("aria-invalid"), null);
+  assert.equal(await save.isDisabled(), false);
+  await save.click();
+  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  assert.deepEqual(saves.at(-1).git, { base_branch: "main", protected_branches: ["main", "release/*"] });
+});

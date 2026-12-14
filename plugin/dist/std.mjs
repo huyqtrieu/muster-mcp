@@ -14353,6 +14353,80 @@ var init_zod = __esm({
   }
 });
 
+// packages/core/src/branch.ts
+function branchProblem(value, pattern) {
+  if (value.length < 1 || value.length > 100) return "Use 1 to 100 characters.";
+  if (value === "@" || value.toUpperCase() === "HEAD") return `"${value}" is not a branch name.`;
+  if (refPrefix.test(value)) return "Use a short branch name, not starting with refs/, heads/, tags/ or remotes/.";
+  for (const part of ["..", "@{", "//"]) if (value.includes(part)) return `Remove "${part}".`;
+  if (!(pattern ? /^[A-Za-z0-9._\-/*]+$/u : /^[A-Za-z0-9._\-/]+$/u).test(value)) {
+    return pattern ? "Use only letters, digits, and . _ - / *." : "Use only letters, digits, and . _ - /.";
+  }
+  if (value.startsWith("-")) return "Don't start with -.";
+  if (value.startsWith("/") || value.endsWith("/")) return "Don't start or end with /.";
+  const segments = value.split("/");
+  if (segments.some((segment) => segment.startsWith("."))) {
+    return "Don't start the name, or a part after /, with a dot.";
+  }
+  if (segments.some((segment) => /(?:\.lock|\.)$/u.test(segment))) {
+    return "Don't end the name, or a part before /, with .lock or a dot.";
+  }
+  return void 0;
+}
+function matchesSegment(name, part) {
+  let i = 0;
+  let j = 0;
+  let star = -1;
+  let resume = 0;
+  while (i < name.length) {
+    if (j < part.length && part[j] === "*") {
+      while (j < part.length && part[j] === "*") j++;
+      star = j;
+      resume = i;
+    } else if (j < part.length && part[j] === name[i]) {
+      i++;
+      j++;
+    } else if (star >= 0) {
+      j = star;
+      i = ++resume;
+    } else {
+      return false;
+    }
+  }
+  while (j < part.length && part[j] === "*") j++;
+  return j === part.length;
+}
+function matchesBranchPattern(branch2, pattern) {
+  const names = branch2.toLowerCase().split("/");
+  const parts = pattern.toLowerCase().split("/");
+  const seen = /* @__PURE__ */ new Map();
+  const match = (i, j) => {
+    if (j === parts.length) return i === names.length;
+    const key = i * (parts.length + 1) + j;
+    const known = seen.get(key);
+    if (known !== void 0) return known;
+    const part = parts[j];
+    const result = part === "**" ? match(i, j + 1) || i < names.length && match(i + 1, j) : i < names.length && matchesSegment(names[i], part) && match(i + 1, j + 1);
+    seen.set(key, result);
+    return result;
+  };
+  return match(0, 0);
+}
+var refPrefix, branch, branchName, branchPattern;
+var init_branch = __esm({
+  "packages/core/src/branch.ts"() {
+    "use strict";
+    init_zod();
+    refPrefix = /^(?:refs|heads|tags|remotes)\//iu;
+    branch = (pattern) => external_exports.string().superRefine((value, ctx) => {
+      const message = branchProblem(value, pattern);
+      if (message) ctx.addIssue({ code: "custom", message });
+    });
+    branchName = branch(false);
+    branchPattern = branch(true);
+  }
+});
+
 // packages/core/src/classification.ts
 var classificationFacets, classificationSelectionLimit;
 var init_classification = __esm({
@@ -14572,11 +14646,12 @@ function keyed(value) {
     return input;
   }, external_exports.record(text, value));
 }
-var text, strings, path, id, when, rule, detect, stack, kitFile, kit, kitDescriptorSchema, claudeEffortLevels, agent, project, settings, fixtureSchema, nonblank, artifactKind, workspaceId, workspaceIds, stepAgent, workflowStep, readLegacyInput, workflowStepSchema, workflowEdgeSchema, workflow, skill, template, discovery, authoredItemSchema, digest, roleBindings, snapshotCompatibility, usesNativeEffort, snapshot, isSkillOrTemplate, withoutSkillsOrTemplates, legacySnapshot, effortSnapshot, skillsSnapshot, snapshotSchema;
+var text, strings, path, id, when, rule, detect, stack, kitFile, kit, kitDescriptorSchema, claudeEffortLevels, agent, projectGit, project, settings, fixtureSchema, nonblank, artifactKind, workspaceId, workspaceIds, stepAgent, workflowStep, readLegacyInput, workflowStepSchema, workflowEdgeSchema, workflow, skill, template, discovery, authoredItemSchema, digest, roleBindings, snapshotCompatibility, usesNativeEffort, usesGitWorkflow, snapshot, isSkillOrTemplate, withoutGitWorkflow, withoutSkillsOrTemplates, legacySnapshot, effortSnapshot, skillsSnapshot, gitWorkflowSnapshot, snapshotSchema;
 var init_schema = __esm({
   "packages/core/src/schema.ts"() {
     "use strict";
     init_zod();
+    init_branch();
     init_classification_schema();
     init_normalize();
     init_path();
@@ -14652,6 +14727,17 @@ var init_schema = __esm({
         omit_claude_md: external_exports.boolean().optional()
       }).optional()
     });
+    projectGit = external_exports.strictObject({
+      base_branch: branchName,
+      protected_branches: external_exports.array(branchPattern).min(1).max(20).superRefine((patterns, ctx) => {
+        const seen = /* @__PURE__ */ new Set();
+        patterns.forEach((pattern, i) => {
+          const key = pattern.toLowerCase();
+          if (seen.has(key)) ctx.addIssue({ code: "custom", path: [i], message: `"${pattern}" is listed more than once.` });
+          seen.add(key);
+        });
+      })
+    });
     project = external_exports.strictObject({
       kind: external_exports.literal("project"),
       id,
@@ -14666,7 +14752,8 @@ var init_schema = __esm({
       }).optional(),
       ungated: strings,
       stack_overrides: keyed(strings),
-      log_paths: external_exports.boolean().default(false)
+      log_paths: external_exports.boolean().default(false),
+      git: projectGit.optional()
     });
     settings = external_exports.strictObject({
       kind: external_exports.literal("settings"),
@@ -14798,9 +14885,11 @@ var init_schema = __esm({
     snapshotCompatibility = {
       legacy: { format: 2, min_runtime: "0.0.1" },
       nativeEffort: { format: 3, min_runtime: "0.0.2" },
-      skills: { format: 4, min_runtime: "0.0.3" }
+      skills: { format: 4, min_runtime: "0.0.3" },
+      gitWorkflow: { format: 5, min_runtime: "0.0.4" }
     };
     usesNativeEffort = (item) => item.kind === "agent" && item.native?.effort !== void 0;
+    usesGitWorkflow = (item) => item.kind === "project" && item.git !== void 0;
     snapshot = external_exports.strictObject({
       min_runtime: text,
       lint: external_exports.int().positive(),
@@ -14821,6 +14910,17 @@ var init_schema = __esm({
       roles: roleBindings
     });
     isSkillOrTemplate = (item) => item.kind === "skill" || item.kind === "template";
+    withoutGitWorkflow = ({ projects }, ctx) => {
+      projects.forEach((project2, index) => {
+        if (project2.git !== void 0) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["projects", index, "git"],
+            message: "A project's Git workflow requires snapshot format 5."
+          });
+        }
+      });
+    };
     withoutSkillsOrTemplates = ({ items }, ctx) => {
       items.forEach((item, index) => {
         if (isSkillOrTemplate(item)) {
@@ -14837,16 +14937,29 @@ var init_schema = __esm({
         }
       });
       withoutSkillsOrTemplates(value, ctx);
+      withoutGitWorkflow(value, ctx);
     });
     effortSnapshot = snapshot.extend({
       format: external_exports.literal(snapshotCompatibility.nativeEffort.format),
       min_runtime: external_exports.literal(snapshotCompatibility.nativeEffort.min_runtime)
-    }).superRefine(withoutSkillsOrTemplates);
+    }).superRefine((value, ctx) => {
+      withoutSkillsOrTemplates(value, ctx);
+      withoutGitWorkflow(value, ctx);
+    });
     skillsSnapshot = snapshot.extend({
       format: external_exports.literal(snapshotCompatibility.skills.format),
       min_runtime: external_exports.literal(snapshotCompatibility.skills.min_runtime)
+    }).superRefine(withoutGitWorkflow);
+    gitWorkflowSnapshot = snapshot.extend({
+      format: external_exports.literal(snapshotCompatibility.gitWorkflow.format),
+      min_runtime: external_exports.literal(snapshotCompatibility.gitWorkflow.min_runtime)
     });
-    snapshotSchema = external_exports.discriminatedUnion("format", [legacySnapshot, effortSnapshot, skillsSnapshot]);
+    snapshotSchema = external_exports.discriminatedUnion("format", [
+      legacySnapshot,
+      effortSnapshot,
+      skillsSnapshot,
+      gitWorkflowSnapshot
+    ]);
   }
 });
 
@@ -23072,9 +23185,9 @@ var require_parse = __commonJS({
       parts.push(value);
       return parts;
     };
-    var isPlainBranch = (branch) => {
+    var isPlainBranch = (branch2) => {
       let escaped = false;
-      for (const ch of branch) {
+      for (const ch of branch2) {
         if (escaped === true) {
           escaped = false;
           continue;
@@ -23089,8 +23202,8 @@ var require_parse = __commonJS({
       }
       return true;
     };
-    var normalizeSimpleBranch = (branch) => {
-      let value = branch.trim();
+    var normalizeSimpleBranch = (branch2) => {
+      let value = branch2.trim();
       let changed = true;
       while (changed === true) {
         changed = false;
@@ -23184,15 +23297,15 @@ var require_parse = __commonJS({
         if (!match || match.type !== "*") {
           return;
         }
-        const branches = splitTopLevel(match.body).map((branch2) => branch2.trim());
+        const branches = splitTopLevel(match.body).map((branch3) => branch3.trim());
         if (branches.length !== 1) {
           return;
         }
-        const branch = normalizeSimpleBranch(branches[0]);
-        if (!branch || branch.length !== 1) {
+        const branch2 = normalizeSimpleBranch(branches[0]);
+        if (!branch2 || branch2.length !== 1) {
           return;
         }
-        chars3.push(branch);
+        chars3.push(branch2);
         index += match.end + 1;
       }
       if (chars3.length < 1) {
@@ -23217,18 +23330,18 @@ var require_parse = __commonJS({
         return { risky: false };
       }
       const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants3.DEFAULT_MAX_EXTGLOB_RECURSION;
-      const branches = splitTopLevel(body).map((branch) => branch.trim());
+      const branches = splitTopLevel(body).map((branch2) => branch2.trim());
       if (branches.length > 1) {
-        if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
+        if (branches.some((branch2) => branch2 === "") || branches.some((branch2) => /^[*?]+$/.test(branch2)) || hasRepeatedCharPrefixOverlap(branches)) {
           return { risky: true };
         }
       }
-      for (const branch of branches) {
-        const safeOutput = getStarExtglobSequenceOutput(branch);
+      for (const branch2 of branches) {
+        const safeOutput = getStarExtglobSequenceOutput(branch2);
         if (safeOutput) {
           return { risky: true, safeOutput };
         }
-        if (repeatedExtglobRecursion(branch) > max) {
+        if (repeatedExtglobRecursion(branch2) > max) {
           return { risky: true };
         }
       }
@@ -24369,7 +24482,7 @@ var init_canonical = __esm({
       stack: ["detect", "facts", "kits"],
       kit: ["name", "description", "summary", "when", "files"],
       agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native"],
-      project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths"],
+      project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths", "git"],
       settings: ["brief_chars", "read_chars", "pull_chars", "compact_chars", "inject_on_read", "tasks"],
       workflow: ["name", "description", "assignment_defaults", "steps", "edges"],
       fixture: ["project", "role", "path", "stacks", "task", "expect", "absent"],
@@ -24392,7 +24505,8 @@ var init_canonical = __esm({
       "config.do_not_touch",
       "stacks",
       "expect",
-      "absent"
+      "absent",
+      "git.protected_branches"
     ]);
   }
 });
@@ -24587,7 +24701,7 @@ function lintWorkflow(item, context) {
       if (branches.length >= 2) groups.set(JSON.stringify([...branches].sort()), branches);
     }
     for (const branches of groups.values()) {
-      const reaches = branches.map((branch) => reach([branch], successors));
+      const reaches = branches.map((branch2) => reach([branch2], successors));
       const common = graph.ids.filter((candidate) => reaches.every((set2) => set2.has(candidate)));
       if (!common.length) {
         report2(
@@ -24601,9 +24715,9 @@ function lintWorkflow(item, context) {
       for (const join14 of common.filter((candidate) => !predecessors(candidate).some((other) => common.includes(other)))) {
         const before = reach(predecessors(join14), predecessors);
         const taken = consumed(join14);
-        branches.forEach((branch, k) => {
+        branches.forEach((branch2, k) => {
           const own = [...reaches[k]].filter((candidate) => before.has(candidate) && reaches.every((set2, j) => j === k || !set2.has(candidate)));
-          if (own.length && !own.some((candidate) => taken.has(candidate))) unjoined.set(join14, (unjoined.get(join14) ?? /* @__PURE__ */ new Set()).add(branch));
+          if (own.length && !own.some((candidate) => taken.has(candidate))) unjoined.set(join14, (unjoined.get(join14) ?? /* @__PURE__ */ new Set()).add(branch2));
         });
       }
     }
@@ -24613,7 +24727,7 @@ function lintWorkflow(item, context) {
       "error",
       "workflow_join_inputs",
       `steps.${item.steps.findIndex((entry) => entry.id === join14)}`,
-      `Step "${join14}" joins parallel branches but takes no output from ${[...branches].map((branch) => `"${branch}"`).join(" or ")}. Add each branch's output to its inputs.`
+      `Step "${join14}" joins parallel branches but takes no output from ${[...branches].map((branch2) => `"${branch2}"`).join(" or ")}. Add each branch's output to its inputs.`
     );
   }
   item.steps.forEach((entry, i) => {
@@ -24966,6 +25080,16 @@ function lintAdvisories(item, tasks, today, report2) {
     }
   } else if (item.kind === "agent" && item.default_task !== void 0) {
     checkTag(item.default_task, "default_task");
+  } else if (item.kind === "project" && item.git) {
+    const { base_branch: base, protected_branches: patterns } = item.git;
+    if (!patterns.some((pattern) => matchesBranchPattern(base, pattern))) {
+      report2(
+        "warning",
+        "project_base_unprotected",
+        "git.protected_branches",
+        `Add the base branch ${JSON.stringify(base)} to the protected branches so agents can't push to it.`
+      );
+    }
   }
 }
 function lintStandards(items, { today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), catalog = false } = {}) {
@@ -25006,6 +25130,7 @@ var init_lint = __esm({
   "packages/core/src/lint.ts"() {
     "use strict";
     import_posix2 = __toESM(require_posix(), 1);
+    init_branch();
     init_normalize();
     init_path();
     init_workflow_graph();
@@ -25282,7 +25407,7 @@ async function compileStandards(items, {
     message: "Add the required Settings item."
   }] };
   const profiles = compiled.filter((item) => item.kind === "agent");
-  const compatibility = compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
+  const compatibility = compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow : compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
   const roles = Object.fromEntries(compiled.filter((item) => item.kind === "rule").flatMap((rule2) => {
     const bindings = profiles.filter((profile) => matchesAny(rule2.id, profile.rules)).map(({ id: id2 }) => id2);
     return bindings.length ? [[rule2.id, bindings]] : [];
@@ -25624,6 +25749,7 @@ var init_src = __esm({
     init_layout();
     init_export_standards();
     init_export_native();
+    init_branch();
     init_canonical();
     init_digest();
     init_lint();
@@ -26179,10 +26305,13 @@ var init_why = __esm({
 });
 
 // packages/runtime/src/brief-assignment.ts
+async function enrolledProject(snapshot2, repository) {
+  return matchProject(snapshot2.projects, toPosix(repository.root), await readRemotes(repository));
+}
 async function readBriefAssignment(snapshot2, role, task, paths) {
   const target = paths[0];
   const repository = target === void 0 ? await findRepository(process.cwd(), { directory: true }) : await findRepository(target);
-  const match = repository && matchProject(snapshot2.projects, toPosix(repository.root), await readRemotes(repository));
+  const match = repository && await enrolledProject(snapshot2, repository);
   if (!repository || !match) return void 0;
   const { project: project2 } = match;
   const targets = [];
@@ -26611,9 +26740,9 @@ async function checkedOutBranch(label2) {
   if (!repo) throw new Error(`${label2}: start the run from the Git checkout it works in, to record its base branch.`);
   const { gitDir } = await gitDirectories(repo);
   const unreadable = () => new Error(`${label2}: cannot read the branch HEAD points to in ${repo.root}.`);
-  let branch;
+  let branch2;
   try {
-    branch = (await exec2("git", ["--no-pager", `--git-dir=${gitDir}`, "symbolic-ref", "--quiet", "HEAD"], {
+    branch2 = (await exec2("git", ["--no-pager", `--git-dir=${gitDir}`, "symbolic-ref", "--quiet", "HEAD"], {
       cwd: repo.root,
       encoding: "utf8",
       env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull2, GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" }
@@ -26623,11 +26752,11 @@ async function checkedOutBranch(label2) {
     if (failure.code === 1 && !failure.stderr) return null;
     throw unreadable();
   }
-  const name = /^refs\/heads\/(.+)$/u.exec(branch)?.[1];
+  const name = /^refs\/heads\/(.+)$/u.exec(branch2)?.[1];
   if (name === void 0 || name === ".invalid" || /[\r\n]/u.test(name)) throw unreadable();
   return name;
 }
-async function checkPullRequest(run, input, acceptedPatch, base, baseBranch, label2) {
+async function checkPullRequest(run, input, acceptedPatch, base, startBranch, project2, label2) {
   if (input.patchSha256 !== acceptedPatch.sha256) throw new Error(`${label2}: patchSha256 must name the accepted patch input.`);
   let url2;
   try {
@@ -26637,18 +26766,25 @@ async function checkPullRequest(run, input, acceptedPatch, base, baseBranch, lab
   if (url2?.protocol !== "https:") throw new Error(`${label2}: url must be an https URL.`);
   if (url2.username || url2.password || /[?#]/u.test(input.url)) throw new Error(`${label2}: url must not carry credentials, a query or a fragment.`);
   if (!input.description.toString("utf8").trim()) throw new Error(`${label2}: description must not be empty.`);
-  const { branch, headRevision: head } = input;
+  const { branch: branch2, headRevision: head } = input;
   await withBase(run, base, label2, async (git, scratch) => {
-    const valid = branch !== "@" && branch.toUpperCase() !== "HEAD" && await git("check-ref-format", "--branch", branch).then((out) => out.toString() === `${branch}
+    const valid = branch2 !== "@" && branch2.toUpperCase() !== "HEAD" && await git("check-ref-format", "--branch", branch2).then((out) => out.toString() === `${branch2}
 `, () => false);
-    if (!valid) throw new Error(`${label2}: branch ${JSON.stringify(branch)} is not a valid branch name.`);
-    if (refPrefix.test(branch)) {
-      throw new Error(`${label2}: branch ${JSON.stringify(branch)} must be a short branch name, not starting with refs/, heads/, tags/ or remotes/.`);
+    if (!valid) throw new Error(`${label2}: branch ${JSON.stringify(branch2)} is not a valid branch name.`);
+    if (refPrefix2.test(branch2)) {
+      throw new Error(`${label2}: branch ${JSON.stringify(branch2)} must be a short branch name, not starting with refs/, heads/, tags/ or remotes/.`);
     }
-    const name = branch.toLowerCase();
+    const name = branch2.toLowerCase();
     if (name === "main" || name === "master") throw new Error(`${label2}: branch must not be main or master.`);
-    if (baseBranch !== null && name === baseBranch.toLowerCase()) {
-      throw new Error(`${label2}: branch must not be ${JSON.stringify(baseBranch)}, the branch the run started from.`);
+    if (startBranch !== null && name === startBranch.toLowerCase()) {
+      throw new Error(`${label2}: branch must not be ${JSON.stringify(startBranch)}, the branch the run started from.`);
+    }
+    if (project2 && name === project2.baseBranch.toLowerCase()) {
+      throw new Error(`${label2}: branch must not be ${JSON.stringify(project2.baseBranch)}, the Project's base branch.`);
+    }
+    const guarded = project2?.protectedBranches.find((pattern) => matchesBranchPattern(branch2, pattern));
+    if (guarded !== void 0) {
+      throw new Error(`${label2}: branch ${JSON.stringify(branch2)} matches the Project's protected branch ${JSON.stringify(guarded)}.`);
     }
     const type = await git("cat-file", "-t", head).catch(() => void 0);
     if (type?.toString() !== "commit\n") throw new Error(`${label2}: headRevision must identify a local Git commit.`);
@@ -26672,16 +26808,17 @@ async function checkPullRequest(run, input, acceptedPatch, base, baseBranch, lab
     }
   });
 }
-var exec2, numstatPaths, inRepository, refPrefix;
+var exec2, numstatPaths, inRepository, refPrefix2;
 var init_workflow_git = __esm({
   "packages/runtime/src/workflow-git.ts"() {
     "use strict";
+    init_src();
     init_repository();
     init_workflow_files();
     exec2 = promisify2(execFile2);
     numstatPaths = (bytes, label2, scope) => pathsIn(bytes, label2, scope).map((row) => row.replace(/^[^\t]*\t[^\t]*\t/u, ""));
     inRepository = (path2) => pathInRoot.safeParse(path2).success && !path2.split("/").some((part) => part.toLowerCase() === ".git");
-    refPrefix = /^(?:refs|heads|tags|remotes)\//iu;
+    refPrefix2 = /^(?:refs|heads|tags|remotes)\//iu;
   }
 });
 
@@ -26696,7 +26833,7 @@ var init_workflow_records = __esm({
     manifest = external_exports.strictObject({
       format: external_exports.literal(1),
       assignment: external_exports.strictObject({ project: text2, role: text2, task: external_exports.string(), paths: external_exports.array(pathInRoot) }),
-      snapshot: external_exports.strictObject({ org: text2, version: external_exports.int().positive(), format: external_exports.literal([2, 3, 4]), sha256: digest3 }),
+      snapshot: external_exports.strictObject({ org: text2, version: external_exports.int().positive(), format: external_exports.literal([2, 3, 4, 5]), sha256: digest3 }),
       runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.int().positive() }),
       brief: artifact.extend({ path: external_exports.literal("BRIEF.md") }),
       inventory: artifact.extend({ path: external_exports.literal(inventoryPath) }),
@@ -26925,7 +27062,7 @@ var init_workflow_handoff_checks = __esm({
 });
 
 // packages/runtime/src/workflow-records-v2.ts
-var stepId, stepBriefPath, stepReferencesPath, stepSkillPath, stepTemplatePath, snapshotPath, manifestV2, identityV2, sessionId, outcomes, verdict, sessionV2, forStep, submissionV2, sessions, handoffV2;
+var stepId, stepBriefPath, stepReferencesPath, stepSkillPath, stepTemplatePath, snapshotPath, bundleGit, bundleGitOf, manifestV2, identityV2, sessionId, outcomes, verdict, sessionV2, forStep, submissionV2, sessions, handoffV2;
 var init_workflow_records_v2 = __esm({
   "packages/runtime/src/workflow-records-v2.ts"() {
     "use strict";
@@ -26939,10 +27076,12 @@ var init_workflow_records_v2 = __esm({
     stepSkillPath = (step, id2) => `steps/${step}/skills/${id2}/SKILL.md`;
     stepTemplatePath = (step, id2) => `steps/${step}/templates/${id2}.md`;
     snapshotPath = "snapshot.json";
+    bundleGit = external_exports.strictObject({ baseBranch: branchName, protectedBranches: external_exports.array(branchPattern).min(1).max(20) });
+    bundleGitOf = ({ git }) => git && { baseBranch: git.base_branch, protectedBranches: git.protected_branches };
     manifestV2 = manifest.extend({
       format: external_exports.literal(2),
       workflow: external_exports.strictObject({ key: text2, version: external_exports.int().positive(), digest: text2 }),
-      runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.literal([1, 2, 3, 4]) }),
+      runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.literal([1, 2, 3, 4, 5]) }),
       steps: external_exports.record(stepId, external_exports.strictObject({
         role: text2,
         brief: artifact,
@@ -26953,11 +27092,13 @@ var init_workflow_records_v2 = __esm({
       source: external_exports.discriminatedUnion("kind", [
         external_exports.strictObject({ kind: external_exports.literal("local") }),
         external_exports.strictObject({ kind: external_exports.literal("pull"), server: text2, catalog: digest3 })
-      ]).optional()
-    }).superRefine(({ runbook: runbook2, steps, source }, ctx) => {
+      ]).optional(),
+      git: bundleGit.optional()
+    }).superRefine(({ runbook: runbook2, steps, source, git }, ctx) => {
       const listed = runbook2.revision !== 1;
       if (steps !== void 0 !== listed) ctx.addIssue({ code: "custom", path: ["steps"], message: "steps are recorded from runbook revision 2" });
       if (source !== void 0 !== listed) ctx.addIssue({ code: "custom", path: ["source"], message: "source is recorded from runbook revision 2" });
+      if (git !== void 0 && runbook2.revision < 5) ctx.addIssue({ code: "custom", path: ["git"], message: "git is recorded from runbook revision 5" });
       const staged = runbook2.revision >= 4;
       for (const [step, { brief: brief2, references, skills, templates }] of Object.entries(steps ?? {})) {
         if (brief2.path !== stepBriefPath(step) || references.path !== stepReferencesPath(step)) {
@@ -27071,11 +27212,16 @@ async function pinnedBytes(bundle, manifest2) {
     return void 0;
   }
 }
+async function readPinnedSnapshot(bundle, manifest2) {
+  const bytes = await pinnedBytes(bundle, manifest2);
+  if (!bytes || sha256(bytes) !== manifest2.snapshot.sha256) return void 0;
+  return fromJson(bytes, snapshotSchema, snapshotPath);
+}
 async function readBundleStandards(bundle) {
   const { data: manifest2 } = await readBundle(bundle, manifestV2);
-  const bytes = await pinnedBytes(bundle, manifest2);
-  if (!bytes || sha256(bytes) !== manifest2.snapshot.sha256) throw new Error(unavailable);
-  return { manifest: manifest2, snapshot: fromJson(bytes, snapshotSchema, snapshotPath) };
+  const snapshot2 = await readPinnedSnapshot(bundle, manifest2);
+  if (!snapshot2) throw new Error(unavailable);
+  return { manifest: manifest2, snapshot: snapshot2 };
 }
 var unavailable;
 var init_bundle_standards = __esm({
@@ -27275,6 +27421,18 @@ var init_workflow_graph_run = __esm({
 });
 
 // packages/runtime/src/workflow-runbook-v2.ts
+function listItem(text3) {
+  const lines = [];
+  let line = "-";
+  for (const word of text3.split(" ")) {
+    if (line.length > 1 && line.length + 1 + word.length > 78) {
+      lines.push(line);
+      line = " ";
+    }
+    line += ` ${word}`;
+  }
+  return [...lines, line].join("\n");
+}
 function agentLines({ agent: agent2 }) {
   if (!agent2) return [];
   const provider = Object.hasOwn(workflowClients, agent2.provider) ? `${workflowClients[agent2.provider]} (${quote(agent2.provider)})` : quote(agent2.provider);
@@ -27286,7 +27444,7 @@ function agentLines({ agent: agent2 }) {
   if (agent2.instructions !== void 0) lines.push(`- Instructions: in workflow-config.json`);
   return lines;
 }
-function stepSection(config2, step, position, back, revision) {
+function stepSection(config2, step, position, back, revision, git) {
   const kind = producedKind(step);
   if (kind === "pull-request" && revision < 4) throw new Error(`Runbook revision ${revision} has no pull-request step; prepare a new bundle.`);
   const type = step.type === "agent" ? kind === "pull-request" ? "agent step that opens a pull request" : `agent step that produces ${kind === "notes" ? "notes" : `a ${kind}`}` : step.type === "gate" ? "gate (a person approves or requests changes)" : "check (the operator runs the plan's required checks)";
@@ -27309,8 +27467,10 @@ function stepSection(config2, step, position, back, revision) {
   if (step.independent_of !== void 0) lines.push(`- Independent of: ${quote(step.independent_of)}`);
   if (kind !== null) lines.push(`- Session capabilities: ${kindCapabilities[kind].join(", ")}`);
   if (kind === "pull-request") lines.push(remoteEffect);
+  const guarded = revision >= 5 && kind === "pull-request";
+  if (guarded) lines.push(git ? gitWorkflow(git) : startBranchBase, branchChecks(git));
   const open3 = revision >= 3 && kind === "patch" && !config2.assignment.paths.length;
-  lines.push(`- Submit: ${open3 ? openScopePatch : submissions[kind ?? step.type]}`);
+  lines.push(`- Submit: ${open3 ? openScopePatch : guarded && git ? protectedPullRequest : submissions[kind ?? step.type]}`);
   const out = config2.edges.filter((edge) => edge.from === step.id);
   const outcomes2 = outcomesOf(step);
   if (!out.length && outcomes2.length === 1) {
@@ -27374,11 +27534,11 @@ patch against the plan's list.`);
   }
   return paragraphs.join("\n\n");
 }
-function renderGraphRunbook(config2, revision = graphRunbookRevision) {
+function renderGraphRunbook(config2, revision = graphRunbookRevision, git) {
   const { workflow: workflow2 } = config2;
   const back = new Set(workflowEdges(config2).back);
   const steps = new Map(config2.steps.map((step) => [step.id, step]));
-  const sections = workflowOrder(config2).map((id2, index) => stepSection(config2, steps.get(id2), index + 1, back, revision));
+  const sections = workflowOrder(config2).map((id2, index) => stepSection(config2, steps.get(id2), index + 1, back, revision, git));
   return `# Muster workflow runbook \u2014 revision ${revision}
 
 Workflow ${quote(config2.name)}: ${quote(workflow2.key)} version ${workflow2.version},
@@ -27465,7 +27625,7 @@ between steps${revision === 1 ? "" : "; an Agent Profile only chooses its step's
 ${sections.join("\n\n")}
 `;
 }
-var graphRunbookRevision, assetSlot, remoteEffect, kindCapabilities, quote, list, heading, conditions2, outcomeLabels, outcomesOf, ends, stops, openScopePatch, submissions;
+var graphRunbookRevision, assetSlot, remoteEffect, startBranchBase, branchChecks, gitWorkflow, kindCapabilities, quote, list, heading, conditions2, outcomeLabels, outcomesOf, ends, stops, openScopePatch, submissions, protectedPullRequest;
 var init_workflow_runbook_v2 = __esm({
   "packages/runtime/src/workflow-runbook-v2.ts"() {
     "use strict";
@@ -27473,12 +27633,25 @@ var init_workflow_runbook_v2 = __esm({
     init_workflow();
     init_workflow_graph_run();
     init_workflow_records_v2();
-    graphRunbookRevision = 4;
+    graphRunbookRevision = 5;
     assetSlot = (asset2) => asset2 === "review" ? "reviewer" : asset2;
     remoteEffect = `- Changes the remote: it pushes one new branch and opens one pull request,
   never pushes to the base branch, never force-pushes, never merges. The
   client's own Git and forge credentials are used (for example gh); Muster's
   MCP Token is never involved.`;
+    startBranchBase = `- Git workflow: the Project declares none. Open the pull request against the
+  branch the run started from (baseBranch in handoff.json) with --base and
+  that branch; if baseBranch is null, ask the operator for the base.`;
+    branchChecks = (git) => listItem([
+      "Branch checks: they catch mistakes and drift; they do not replace branch protection on the Git host, which the team",
+      "should configure for the protected branches.",
+      ...git ? ["Start this run from a checkout the project enrolls (by remote or root), so a worktree must match the project's roots or remotes."] : []
+    ].join(" "));
+    gitWorkflow = ({ baseBranch, protectedBranches }) => listItem([
+      `Git workflow: the Project's base branch is ${quote(baseBranch)} and its protected branches are ${list(protectedBranches)}.`,
+      `Open the pull request against the base branch with --base ${quote(baseBranch)}.`,
+      "In a protected branch, * matches any characters except / and a ** segment matches any number of whole segments."
+    ].join(" "));
     kindCapabilities = {
       plan: ["read-repository", "write-plan"],
       patch: ["read-repository", "edit-in-scope"],
@@ -27541,6 +27714,21 @@ var init_workflow_runbook_v2 = __esm({
   bound to the patch input. List every required check of the plan once;
   result is "passed", "failed" or "not-run".`
     };
+    protectedPullRequest = `kind "pull-request", session, baseRevision: the plan's approved
+  base; patchSha256: the sha256 of the accepted patch input; branch: the new
+  branch pushed, a short branch name (not @, and not starting with refs/,
+  heads/, tags/ or remotes/) that is not main, not master, not the branch
+  the run started from (baseBranch in handoff.json) and not the Project's
+  base branch, and that matches none of the Project's protected branches,
+  compared without regard to case; headRevision: the pushed commit, a full
+  Git commit ID available locally, one commit whose only parent is
+  baseRevision and whose tree is the base tree with the accepted patch
+  applied; url: the https URL of the pull request opened, with no user name,
+  password, query or fragment; and description: a ref to the pull request
+  description, a non-empty Markdown file in the format of the step's
+  Templates. The runner checks the commit offline; that the pull request
+  exists is the session's attestation. Keep the pushed branch, or its
+  commit, in the local repository: later validation re-reads headRevision.`;
   }
 });
 
@@ -27636,9 +27824,10 @@ async function stageBundle(input) {
   if (graph) checkGraph(graph, snapshot2, pinned);
   const staged = config2 && { ...config2, assignment: { role, task, paths } };
   const pins = { path: inventoryPath, text: inventoryBytes.toString("utf8") };
+  const git = graph ? bundleGitOf(project2) : void 0;
   const composed = composeBriefWithReferences(snapshot2, assignment);
   const brief2 = { path: "BRIEF.md", text: composed.text };
-  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision) : runbook };
+  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision, git) : runbook };
   const supporting = renderReferences(composed);
   if (staged) supporting.push({ path: workflowConfigurationPath, text: toJson(staged) });
   const steps = {};
@@ -27685,7 +27874,7 @@ async function stageBundle(input) {
     inventory: record3(pins),
     artifacts: supporting.map(record3)
   };
-  const manifest2 = graph ? { format: 2, workflow: graph.workflow, ...records, steps, source } : { format: 1, ...records };
+  const manifest2 = graph ? { format: 2, workflow: graph.workflow, ...records, steps, source, ...git ? { git } : {} } : { format: 1, ...records };
   await writeExport(dest, [brief2, guide, pins, ...supporting, { path: "bundle.json", text: toJson(manifest2) }]);
 }
 var idsOf;
@@ -31182,8 +31371,8 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       const sub = schema[k];
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
-      for (const branch of branches) {
-        const fault$1 = visit(branch, [...path2, `<${k}>`], false);
+      for (const branch2 of branches) {
+        const fault$1 = visit(branch2, [...path2, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -45579,15 +45768,16 @@ async function checkSubmissionV2(ctx, graph, state, input) {
       }
       const { baseBranch } = ctx.handoff;
       if (baseBranch === void 0) throw new Error(`${label2}: the run recorded no base branch; start a new run with this std version.`);
-      const { patchSha256, branch, headRevision, url: url2 } = input;
+      const { patchSha256, branch: branch2, headRevision, url: url2 } = input;
       const description = await runArtifact(ctx.run, input.description);
       const bytes = await runArtifact(ctx.run, patch.entry.artifact);
       await checkPullRequest(
         ctx.run,
-        { patchSha256, branch, headRevision, url: url2, description },
+        { patchSha256, branch: branch2, headRevision, url: url2, description },
         { sha256: patch.entry.artifact.sha256, bytes },
         input.baseRevision,
         baseBranch,
+        ctx.git,
         label2
       );
       artifact2 = input.description;
@@ -45734,10 +45924,40 @@ async function bundleAt(root, expected) {
   if (errors.length) {
     throw new Error(`${workflowConfigurationPath}: workflow has errors (${errors.map(({ code }) => code).join(", ")}); prepare a new bundle.`);
   }
-  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config2, data.runbook.revision))) {
+  await checkGit(root, data, opensPullRequest(graph), expected === void 0);
+  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config2, data.runbook.revision, data.git))) {
     throw new Error("bundle.json: wrong runbook revision or digest; prepare a new bundle with this std version.");
   }
   return { data, digest: digest4, graph };
+}
+async function checkGit(root, data, pullRequest, starting) {
+  if (!starting) return;
+  const guarded = pullRequest && data.git !== void 0;
+  const snapshot2 = await readPinnedSnapshot(root, data);
+  if (!snapshot2) {
+    if (guarded) {
+      throw new Error("bundle.json: the snapshot this bundle pinned is not available to check the Project's Git workflow; pull or prepare the bundle again.");
+    }
+    return;
+  }
+  const { project: project2 } = data.assignment;
+  const enrolled = snapshot2.projects.find(({ id: id2 }) => id2 === project2);
+  if (!enrolled) throw new Error(`bundle.json: the pinned snapshot has no project ${JSON.stringify(project2)}; prepare a new bundle.`);
+  if (guarded) {
+    const repository = await findRepository(process.cwd(), { directory: true });
+    const checkout = repository && (await enrolledProject(snapshot2, repository))?.project.id;
+    if (checkout !== project2) {
+      throw new Error(`bundle.json: the run's checkout is not project ${JSON.stringify(project2)} in the pinned snapshot${checkout === void 0 ? "" : ` but ${JSON.stringify(checkout)}`}; run from the project's checkout or prepare a new bundle.`);
+    }
+  }
+  const pinned = bundleGitOf(enrolled);
+  if (data.runbook.revision < 5) {
+    if (pinned) {
+      throw new Error(`bundle.json: project ${JSON.stringify(project2)} has a Git workflow in the pinned snapshot, which needs runbook revision 5; prepare a new bundle.`);
+    }
+  } else if (!isDeepStrictEqual2(data.git, pinned)) {
+    throw new Error(`bundle.json: git differs from the Git workflow of project ${JSON.stringify(project2)} in the pinned snapshot; prepare a new bundle.`);
+  }
 }
 function report(graph, state, steps) {
   if (state.pause) throw new Error(`Paused at ${state.pause.at}: ${state.pause.reason}`);
@@ -45809,7 +46029,7 @@ async function validateV2(bundle, run, assets, registered, inputArg) {
     throw new Error(`${stateFile}: invalid baseBranch: it is recorded exactly when the workflow has a pull-request step.`);
   }
   const pins = (await inventoryAt(registered, data.inventory.sha256)).data.assets;
-  const ctx = (record5) => ({ run, assets, pins, handoff: state, record: record5 });
+  const ctx = (record5) => ({ run, assets, pins, handoff: state, record: record5, git: data.git });
   await recheck(run, ctx, graph, state);
   if (inputArg === void 0) return report(graph, state, data.steps);
   const path2 = inputPath(inputArg);
@@ -45873,7 +46093,10 @@ var init_workflow_handoff_v2 = __esm({
     "use strict";
     init_src();
     init_workflow();
+    init_brief_assignment();
+    init_bundle_standards();
     init_export_files();
+    init_repository();
     init_workflow_checks_v2();
     init_workflow_git();
     init_workflow_files();
@@ -46194,7 +46417,7 @@ var init_doctor = __esm({
 // plugin/.claude-plugin/plugin.json
 var plugin_default = {
   name: "std",
-  version: "0.0.3",
+  version: "0.0.4",
   userConfig: {
     node_path: {
       type: "file",

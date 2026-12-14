@@ -6,6 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findRepository } from "../src/repository.ts";
+import { gitFlow, gitFlowPinned } from "../test-support/workflow-v2-cli-fixture.mjs";
 import { manifestV2 } from "../src/workflow-records-v2.ts";
 import { renderGraphRunbook } from "../src/workflow-runbook-v2.ts";
 import { stageBundle } from "../src/workflow-stage.ts";
@@ -122,7 +123,7 @@ test("prepare writes a format 2 bundle", (t) => {
     workflow: value.workflow,
     assignment: { project: "acme-api", role: "coder", task, paths: ["app/api/orders.py"] },
     snapshot: { org: "local", version: 1, format: 2, sha256: sha256(readFileSync(join(space.home, "snapshots/1.json"))) },
-    runbook: { revision: 4, path: "RUNBOOK.md", sha256: sha256(runbook) },
+    runbook: { revision: 5, path: "RUNBOOK.md", sha256: sha256(runbook) },
     brief: { path: "BRIEF.md", sha256: sha256(brief) },
     inventory: { path: "asset-inventory.json", sha256: sha256(reviewed) },
     artifacts: [
@@ -141,7 +142,7 @@ test("prepare writes a format 2 bundle", (t) => {
   });
 
   const text = runbook.toString();
-  assert.match(text, /^# Muster workflow runbook — revision 4\n/u);
+  assert.match(text, /^# Muster workflow runbook — revision 5\n/u);
   assert.match(text, /At the start of\nevery agent step, read that step's Brief, steps\/<step-id>\/BRIEF\.md/u);
   assert.match(text, /Never run std workflow pull\nduring a run/u);
   assert.match(text, /### 3\. Implement \(implement\)\n\n- Type: agent step that produces a patch\n- Brief: steps\/implement\/BRIEF\.md and the REFERENCES\.md beside it, for Role "coder"\n/u);
@@ -157,7 +158,7 @@ test("prepare writes a format 2 bundle", (t) => {
   for (const command of ["start", "validate"]) assert.match(text, new RegExp(`std workflow ${command} --bundle "\\$bundle"`, "u"));
 });
 
-test("new bundles use runbook revision 4", (t) => {
+test("new bundles use runbook revision 5", (t) => {
   const space = workspace(t);
   const scoped = prepare(space, "scoped", config());
   const value = config();
@@ -165,9 +166,9 @@ test("new bundles use runbook revision 4", (t) => {
   const open = prepare(space, "open", value);
   for (const { result } of [scoped, open]) assert.equal(result.status, 0, result.stderr);
   for (const { dest } of [scoped, open]) {
-    assert.equal(JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8")).runbook.revision, 4);
+    assert.equal(JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8")).runbook.revision, 5);
     const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
-    assert.match(text, /^# Muster workflow runbook — revision 4\n/u);
+    assert.match(text, /^# Muster workflow runbook — revision 5\n/u);
     assert.match(text, /\n\nBefore a step's work, read its Skills; write the step's output in the format\nof its Templates\.\n\n/u);
     assert.doesNotMatch(text, /- (Skills|Templates):/u);
     assert.match(text, /\n {4}std pull --bundle "\$bundle" --role "\$role" --path "\$file"\n {4}std pull --bundle "\$bundle" --id "\$id"\n/u);
@@ -187,7 +188,15 @@ test("new bundles use runbook revision 4", (t) => {
   assert.doesNotMatch(openText, /only the assignment's target paths/u);
 });
 
-test("runbook revisions 1, 2 and 3 are frozen", () => {
+/** config() with a final step that opens a pull request with the Skill and the Template. */
+function withPullRequest() {
+  const value = config((steps) => [...steps, { id: "open-pr", label: "Open pull request", type: "agent", inputs: ["patch"],
+    agent: { provider: "claude-code", skills: ["create-pr"], templates: ["pr-description"], output: "pull-request", produces: "pull-request" } }]);
+  value.edges.push({ from: "review", to: "open-pr", when: "approved" });
+  return value;
+}
+
+test("runbook revisions 1 to 4 are frozen", () => {
   const value = config();
   const open = config();
   open.assignment.paths = [];
@@ -198,7 +207,14 @@ test("runbook revisions 1, 2 and 3 are frozen", () => {
   }
   assert.equal(sha256(renderGraphRunbook(value, 3)), "15a8f1634e5f003473e95aabc48c68b92e0c9aaf1d41a3c10cc3b70a44b9be94");
   assert.equal(sha256(renderGraphRunbook(open, 3)), "939e32a962884f14fa4133d278e80424d981bec63cedac368d9fddfd639ac04d");
-  assert.equal(renderGraphRunbook(value), renderGraphRunbook(value, 4));
+  // Revision 4 shipped publicly; these are the digests it rendered before revision 5.
+  assert.equal(sha256(renderGraphRunbook(value, 4)), "5c3d50eda5d20ca250cfd4c0066d5fcfef7e5fd17672411bdafc29c83991002d");
+  assert.equal(sha256(renderGraphRunbook(open, 4)), "3bd1f1b7c78f9c13098b66019cceeae44e983d6c1a3a30fc71724208b16cb8c0");
+  assert.equal(sha256(renderGraphRunbook(withPullRequest(), 4)), "690ea593cba9b7e8db3568d1f848d5cf1c3f5e1c268e83712299f69331713995");
+  // A Git workflow changes only a revision 5 runbook.
+  const git = { baseBranch: "develop", protectedBranches: ["develop", "main"] };
+  assert.equal(renderGraphRunbook(withPullRequest(), 4, git), renderGraphRunbook(withPullRequest(), 4));
+  assert.equal(renderGraphRunbook(value), renderGraphRunbook(value, 5));
 });
 
 /** Reads bundle.json and checks every step Brief it records is a bundle artifact with that digest. */
@@ -219,7 +235,7 @@ test("prepare writes a Brief for each agent step", (t) => {
   const { dest, result } = prepare(space, "steps", config());
   assert.equal(result.status, 0, result.stderr);
   const manifest = stepBriefs(dest);
-  assert.equal(manifest.runbook.revision, 4);
+  assert.equal(manifest.runbook.revision, 5);
   assert.deepEqual(manifest.source, { kind: "local" });
   assert.deepEqual(Object.keys(manifest.steps), ["plan", "implement", "review"]);
   assert.equal(manifest.steps.implement.role, "coder");
@@ -263,7 +279,15 @@ test("a manifest lists step Briefs and a source from runbook revision 2", (t) =>
     assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision } }).success, false);
   }
   assert.equal(manifestV2.safeParse({ ...manifest, steps: briefsOnly }).success, false);
-  assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision: 5 } }).success, false);
+  assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision: 6 } }).success, false);
+  // A Git workflow is recorded only from revision 5, as a base branch and protected branches the console allows.
+  const git = { baseBranch: "develop", protectedBranches: ["develop", "release/*"] };
+  assert.equal(manifestV2.safeParse({ ...manifest, git }).success, true);
+  assert.equal(manifestV2.safeParse({ ...manifest, git, runbook: { ...manifest.runbook, revision: 4 } }).success, false);
+  for (const invalid of [{ ...git, baseBranch: "release/*" }, { ...git, protectedBranches: [] }, { ...git, baseBranch: "refs/heads/develop" },
+    { ...git, protectedBranches: ["a//b"] }, { ...git, extra: true }, { baseBranch: "develop" }]) {
+    assert.equal(manifestV2.safeParse({ ...manifest, git: invalid }).success, false, JSON.stringify(invalid));
+  }
   const misplaced = { ...steps.plan, brief: steps.implement.brief };
   assert.equal(manifestV2.safeParse({ ...manifest, steps: { ...steps, plan: misplaced } }).success, false);
   const skill = { path: "steps/implement/skills/create-pr/SKILL.md", sha256: sha256("skill") };
@@ -325,12 +349,12 @@ test("prepare refuses a step naming a Skill or Template the standards lack", (t)
 
 test("a pull-request step's runbook section names its capabilities, its effect on the remote and its submission", (t) => {
   const space = workspace(t, workspaceItems);
-  const value = config((steps) => [...steps, { id: "open-pr", label: "Open pull request", type: "agent", inputs: ["patch"],
-    agent: { provider: "claude-code", skills: ["create-pr"], templates: ["pr-description"], output: "pull-request", produces: "pull-request" } }]);
-  value.edges.push({ from: "review", to: "open-pr", when: "approved" });
-  const { dest, result } = prepare(space, "pull-request", value);
+  const { dest, result } = prepare(space, "pull-request", withPullRequest());
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8")).runbook.revision, 4);
+  const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+  assert.equal(manifest.runbook.revision, 5);
+  // The Project declares no Git workflow, so the bundle pins none and the pull request targets the start branch.
+  assert.equal(Object.hasOwn(manifest, "git"), false);
   const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
   const section = text.slice(text.indexOf("### 6. Open pull request (open-pr)"));
   assert.match(section, /^### 6\. Open pull request \(open-pr\)\n\n- Type: agent step that opens a pull request\n/u);
@@ -350,7 +374,55 @@ test("a pull-request step's runbook section names its capabilities, its effect o
     "parent is baseRevision and whose tree is the base tree with the accepted patch applied;"), section);
   assert.ok(flat.includes("url: the https URL of the pull request opened, with no user name, password, query or fragment;"), section);
   assert.ok(flat.includes("Keep the pushed branch, or its commit, in the local repository: later validation re-reads headRevision."), section);
+  assert.match(section, /\n- Git workflow: the Project declares none\. Open the pull request against the\n  branch the run started from \(baseBranch in handoff\.json\) with --base and\n  that branch; if baseBranch is null, ask the operator for the base\.\n/u);
+  assert.ok(section.includes("\n- Branch checks: they catch mistakes and drift; they do not replace branch\n  protection on the Git host, which the team should configure for the\n  protected branches.\n- Submit: "), section);
+  assert.doesNotMatch(text, /Project's base branch|its protected/u);
   assert.doesNotMatch(text, /produces a pull-request/u);
+  const flags = ["--bundle", dest, "--run", join(space.cwd, "run"), "--inventory", join(dest, "asset-inventory.json")];
+  assert.equal(space.run(["workflow", "start", ...flags]).stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n");
+});
+
+test("prepare pins the Project's Git workflow from the snapshot and the runbook states it", async (t) => {
+  const space = workspace(t, { ...workspaceItems, ...gitFlow });
+  const snapshotBytes = readFileSync(join(space.home, "snapshots/1.json"));
+  assert.equal(JSON.parse(snapshotBytes).format, 5);
+  const pinned = gitFlowPinned;
+  const { dest, result } = prepare(space, "git-flow", withPullRequest());
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+  assert.deepEqual(manifestV2.parse(manifest), manifest);
+  // Copied from the snapshot's project, whose protected branches are stored sorted.
+  assert.deepEqual(manifest.git, pinned);
+  assert.equal(manifest.snapshot.format, 5);
+  assert.equal(manifest.runbook.revision, 5);
+
+  const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
+  assert.equal(sha256(text), manifest.runbook.sha256);
+  assert.equal(text, renderGraphRunbook(withPullRequest(), 5, pinned));
+  const section = text.slice(text.indexOf("### 6. Open pull request (open-pr)"));
+  assert.ok(section.includes("\n- Git workflow: the Project's base branch is \"develop\" and its protected\n" +
+    "  branches are \"develop\", \"hotfix/**\", \"main\", \"release/*\". Open the pull\n" +
+    "  request against the base branch with --base \"develop\". In a protected\n" +
+    "  branch, * matches any characters except / and a ** segment matches any\n  number of whole segments.\n"), section);
+  const flat = section.replace(/\s+/gu, " ");
+  assert.ok(flat.includes("branch: the new branch pushed, a short branch name (not @, and not starting with refs/, heads/, " +
+    "tags/ or remotes/) that is not main, not master, not the branch the run started from (baseBranch in handoff.json) " +
+    "and not the Project's base branch, and that matches none of the Project's protected branches, compared without regard to case;"), section);
+  assert.ok(flat.includes("headRevision: the pushed commit, a full Git commit ID available locally, one commit whose only " +
+    "parent is baseRevision and whose tree is the base tree with the accepted patch applied;"), section);
+  assert.ok(section.includes("\n- Branch checks: they catch mistakes and drift; they do not replace branch\n  protection on the Git host, which the team should configure for the\n  protected branches. Start this run from a checkout the project enrolls (by\n  remote or root), so a worktree must match the project's roots or remotes.\n- Submit: "), section);
+  assert.equal(text.match(/- Branch checks:/gu).length, 1);
+  assert.doesNotMatch(text, /the Project declares none/u);
+
+  // A workflow without a pull-request step pins the Git workflow too, and its runbook has no Git text.
+  const plain = prepare(space, "plain", config());
+  assert.equal(plain.result.status, 0, plain.result.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(plain.dest, "bundle.json"), "utf8")).git, pinned);
+  assert.doesNotMatch(readFileSync(join(plain.dest, "RUNBOOK.md"), "utf8"), /Git workflow/u);
+
+  // A pulled bundle pins it from the snapshot it carries.
+  const pulled = await stagePulled(space, "pulled-git", snapshotBytes);
+  assert.deepEqual(JSON.parse(readFileSync(join(pulled, "bundle.json"), "utf8")).git, pinned);
   const flags = ["--bundle", dest, "--run", join(space.cwd, "run"), "--inventory", join(dest, "asset-inventory.json")];
   assert.equal(space.run(["workflow", "start", ...flags]).stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n");
 });

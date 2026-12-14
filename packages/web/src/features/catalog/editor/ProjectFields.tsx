@@ -1,13 +1,17 @@
 import type { AuthoredItem } from "@std/core";
+import type { Diagnostic } from "../../../shared/standards/diagnostics.tsx";
 import { ListField, TextField } from "../../../shared/ui/fields.tsx";
 import { ChoiceSelect } from "../../../shared/ui/primitives.tsx";
+import { GitWorkflowFields } from "./GitWorkflowFields.tsx";
 
 type Project = Extract<AuthoredItem, { kind: "project" }>;
 
-export const ProjectFields = ({ project, setProject, locked }: {
+export const ProjectFields = ({ project, setProject, locked, diagnostics }: {
   project: Project;
   setProject: (project: Project) => void;
   locked: boolean;
+  /** The draft's diagnostics, so a field can show the errors about it. */
+  diagnostics?: readonly Diagnostic[];
 }) => {
   const config = project.config ?? {};
   return <>
@@ -40,5 +44,9 @@ export const ProjectFields = ({ project, setProject, locked }: {
       <ListField label="Ungated paths" hint="Files that receive no Rules, such as generated/**." values={project.ungated} onChange={(ungated) => setProject({ ...project, ungated })} />
     </div>
     <p className="muted">Commands are stored as text and are never run here. Use full JSON for folder descriptions, stack overrides, and other settings.</p>
+    <GitWorkflowFields git={project.git} problems={diagnostics} setGit={(git) => {
+      const { git: _previous, ...rest } = project;
+      setProject(git ? { ...rest, git } : rest);
+    }} />
   </>;
 };

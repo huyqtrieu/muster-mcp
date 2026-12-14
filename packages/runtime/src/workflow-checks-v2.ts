@@ -4,7 +4,7 @@ import { fromJson, type Artifact } from "./workflow-files.ts";
 import { checkPatch, checkPullRequest } from "./workflow-git.ts";
 import type { Accepted, Outcome, RunState, WorkflowGraph } from "./workflow-graph-run.ts";
 import { plan, verification, type Inventory } from "./workflow-records.ts";
-import { submissionV2, type HandoffV2, type SubmissionV2 } from "./workflow-records-v2.ts";
+import { submissionV2, type BundleGit, type HandoffV2, type SubmissionV2 } from "./workflow-records-v2.ts";
 import { assetSlot, kindCapabilities } from "./workflow-runbook-v2.ts";
 
 /** What a format 2 submission is checked against besides the graph and the run state. */
@@ -15,6 +15,8 @@ export type CheckContext = {
   assets: string;
   pins: Inventory["assets"];
   handoff: Pick<HandoffV2, "runId" | "bundleSha256" | "runbookRevision" | "assignment" | "pausedSessions" | "baseBranch">;
+  /** The Project's Git workflow the bundle pins, from runbook revision 5; a pull request may not push to its branches. */
+  git?: BundleGit | undefined;
   /** The submission file in the run directory; it becomes the accepted record. */
   record: Artifact;
 };
@@ -144,7 +146,7 @@ export async function checkSubmissionV2(ctx: CheckContext, graph: WorkflowGraph,
       const description = await runArtifact(ctx.run, input.description);
       const bytes = await runArtifact(ctx.run, patch.entry.artifact!);
       await checkPullRequest(ctx.run, { patchSha256, branch, headRevision, url, description },
-        { sha256: patch.entry.artifact!.sha256, bytes }, input.baseRevision, baseBranch, label);
+        { sha256: patch.entry.artifact!.sha256, bytes }, input.baseRevision, baseBranch, ctx.git, label);
       artifact = input.description;
       break;
     }
