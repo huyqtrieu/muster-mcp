@@ -282,7 +282,8 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   await page.getByRole("tab", { name: "History", exact: true }).click();
   await page.getByRole("region", { name: "Version history" }).waitFor();
   assert.equal(await summary.isVisible(), false);
-  assert.equal(await changeTitle.isVisible(), false);
+  // Submitting sits in the status rail beside the editor, so it stays put while History is open.
+  assert.equal(await changeTitle.isVisible(), true);
   assert.equal(await page.getByLabel("Approved source", { exact: true }).count(), 0);
   await page.getByRole("tab", { name: "Content", exact: true }).click();
   assert.equal(await summary.inputValue(), "Unsaved readable title");

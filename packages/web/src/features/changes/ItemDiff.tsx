@@ -1,13 +1,13 @@
 import { useId, type ReactNode } from "react";
 import { lintStandards } from "@std/core";
-import { ChevronDown, FileDiff } from "lucide-react";
+import { FileDiff } from "lucide-react";
 import { links } from "../../app/routes.ts";
 import type { ChangeItem } from "../../shared/api/authoring.ts";
 import { Diagnostics } from "../../shared/standards/diagnostics.tsx";
 import { asRecord, fieldLabel, fieldRank, ItemRecord, levelName, scopeSummary } from "../../shared/standards/item-record.tsx";
 import { jsonSource, visibleText } from "../../shared/text.ts";
 import { Badge } from "../../shared/ui/primitives.tsx";
-import { JsonSource } from "../../shared/ui/source.tsx";
+import { JsonSource, SourceDisclosure } from "../../shared/ui/source.tsx";
 import { alignSequence } from "./diff-alignment.ts";
 import { compareText } from "./diff-text.ts";
 
@@ -180,13 +180,12 @@ export const ItemDiff = ({ item, id }: { item: ChangeItem; id?: string }) => {
         {changed.map((field) => <FieldDiff key={JSON.stringify(field.path)} {...field} />)}
       </div>}
     </>}
-    <details className="fold">
-      <summary>Show full source<ChevronDown className="disclosure-arrow" aria-hidden="true" /></summary>
+    <SourceDisclosure label="Show full source">
       <div className={before === null ? undefined : "diff"}>
         {before !== null && <div className="flow"><h3>Before · full source</h3><JsonSource value={before} label="Full approved source" /></div>}
         <div className="flow"><h3>After · full source</h3><JsonSource value={after} label="Full proposed source" /></div>
       </div>
-    </details>
+    </SourceDisclosure>
     <Diagnostics entries={diagnostics} title="Proposed item diagnostics" />
   </section>;
 };

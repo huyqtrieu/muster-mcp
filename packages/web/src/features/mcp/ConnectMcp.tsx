@@ -54,7 +54,7 @@ const ClientSetup = () => {
       <li>For Claude Code, paste the configuration into <code>.mcp.json</code>.</li>
     </ol>
     {notice && <small role="status" className="muted">{notice}</small>}
-    <SourceDisclosure label="View JSON" variant="ghost">
+    <SourceDisclosure label="View JSON">
       <JsonSource value={config} label="Claude Code MCP configuration" />
     </SourceDisclosure>
   </section>;

@@ -13,7 +13,7 @@ export const JsonSource = ({ value, label }: { value: unknown; label: string }) 
   <SourceBlock label={label}>{jsonSource(value)}</SourceBlock>
 );
 
-export const SourceDisclosure = ({ children, label, variant = "outline" }: {
+export const SourceDisclosure = ({ children, label, variant = "ghost" }: {
   children: ReactNode; label: string; variant?: "outline" | "ghost";
 }) => (
   <Collapsible.Root className="source-disclosure">

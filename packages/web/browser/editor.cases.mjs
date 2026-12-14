@@ -328,10 +328,10 @@ test("an Agent Profile can set and clear Claude Code model and effort without lo
     instructions.boundingBox(), model.boundingBox(), effort.boundingBox(),
     page.getByRole("textbox", { name: "Claude Code description", exact: true }).boundingBox(),
   ]);
-  assert.ok(modelBox.width > effortBox.width, "the preset selector is narrower than the model ID field");
+  assert.ok(Math.abs(modelBox.width - effortBox.width) <= 1, "model and effort share the settings row evenly");
   assert.ok(Math.abs(modelBox.y - effortBox.y) <= 1, "the settings controls share a baseline");
-  assert.ok(modelBox.width < description.width && description.width < prose.width,
-    "the description has room for a sentence without spanning the whole editor");
+  assert.ok(Math.abs(description.x - prose.x) <= 1 && Math.abs(description.width - prose.width) <= 1,
+    "the description lines up with the fields above it");
   await page.setViewportSize({ width: 320, height: 800 });
   const narrowModel = await model.boundingBox();
   const narrowEffort = await effort.boundingBox();

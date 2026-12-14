@@ -1,5 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { ArrowLeft, ChevronDown, History, PencilLine } from "lucide-react";
+import { ArrowLeft, ChevronDown, History, PencilLine, Radio } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { canAuthor, isActor, itemPath, kindNames } from "../../shared/api/authoring.ts";
 import type { Draft, Identity, ItemDetail, ItemVersion, SavedDraft } from "../../shared/api/authoring.ts";
@@ -102,14 +102,18 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
         <span className={activeReview ? "inline-flex" : "sr-only"} role="status">
           {activeReview && <a className="detail-link" href={links.change(activeReview.changeId)}>In review</a>}
         </span>
-      </>} meta={<dl className="detail-facts">
+      </>} />
+    <div className="item-layout">
+    <section className="item-status" aria-labelledby="item-status-heading">
+      <h2 id="item-status-heading" className="section-heading"><Radio size={16} aria-hidden="true" />Status</h2>
+      <dl className="item-facts">
         <div><dt>Reaches agents</dt><dd>{approved
           ? mcpConnect ? `Approved v${approved.version}, through MCP for members with a token` : `Approved v${approved.version}; this server doesn’t serve MCP`
           : "Nothing yet. A review must approve a version first."}</dd></div>
-        {pending && <div><dt>Draft by</dt><dd>{visibleText(pending.author)}</dd></div>}
-      </dl>}>
+        {pending && <div><dt>Draft by</dt><dd>{visibleText(pending.author)}</dd></div>}      </dl>
       {pending && editable && !activeReview && !ownsDraft && <p className="muted">Only the author of the saved draft can submit it for review.</p>}
-    </DetailHeading>
+    </section>
+    <div className="item-main">
     {activeReview && pending && <div className="notice warning" role="note">
       Draft v{pending.version} is in review. <a href={links.change(activeReview.changeId)}>Open the Change</a>.
       {editable && <> Saving edits here creates v{pending.version + 1}, which isn’t part of that review.</>}
@@ -125,12 +129,6 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
           ? ownsDraft ? `You’re editing draft v${pending.version}. Saving creates v${pending.version + 1}.`
             : `Draft v${pending.version} is by ${visibleText(pending.author)}. If you save, you author v${pending.version + 1} and can submit it yourself.`
           : `You’re editing approved v${draft.version}. Saving creates draft v${draft.version + 1} for review.`}
-        afterEditor={canSubmit && <SubmitDraft itemKey={item.key} draft={pending}
-          onReviewFound={(found) => setReview((current) => current && current.version > found.version ? current : found)}
-          onApproved={(found) => {
-            setApproved((current) => current && current.version > found.version ? current : found);
-            onApproved(item.key, found.version);
-          }} />}
         onReload={reload} onSaved={(result) => {
           setSaved(result);
           setVersions((current) => [result.draft, ...current.filter((entry) => entry.version !== result.draft.version)]);
@@ -139,6 +137,14 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
       : <ReadOnlyWorkspace history={history}>
         {draft ? <JsonSource value={draft.item} label="Draft source" /> : <Empty>No saved draft is available to edit.</Empty>}
       </ReadOnlyWorkspace>}
+    </div>
+    {canSubmit && <div className="item-submit"><SubmitDraft itemKey={item.key} draft={pending}
+      onReviewFound={(found) => setReview((current) => current && current.version > found.version ? current : found)}
+      onApproved={(found) => {
+        setApproved((current) => current && current.version > found.version ? current : found);
+        onApproved(item.key, found.version);
+      }} /></div>}
+    </div>
   </>;
 };
 

@@ -350,8 +350,8 @@ button:disabled { background: var(--surface-muted); color: var(--muted); border-
 .draft-editor { container: editor / inline-size; gap: var(--space-3); --field-text: var(--text-reading); }
 .draft-editor fieldset.flow, .draft-editor section.flow { gap: var(--space-4); }
 .draft-editor .form-section-title p { max-inline-size: 65ch; }
-.profile-settings { --profile-settings-width: 42rem; }
-.profile-settings > :is(.agent-choice, .field) { max-inline-size: var(--profile-settings-width); }
+/* Model and effort share the row evenly, so the settings line up with the fields above them. */
+.profile-settings .agent-choice-row > .agent-choice-effort { flex: 1 1 min(100%, var(--field-column-min)); }
 .agent-choice { --agent-effort-width: 15rem; display: grid; gap: var(--space-3); min-width: 0; }
 .agent-choice-row { display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-3) var(--space-4); }
 .agent-choice-row > .field { flex: 1 1 min(100%, var(--field-column-min)); }
@@ -375,6 +375,8 @@ button:disabled { background: var(--surface-muted); color: var(--muted); border-
 }
 .source-disclosure { display: grid; gap: var(--space-2); min-width: 0; }
 .source-disclosure > button { justify-self: start; }
+/* Every source disclosure is the same quiet button, its icon aligned with the content edge. */
+.source-disclosure > button[data-slot="button"] { margin-inline-start: calc(-1 * var(--space-3)); }
 .source-disclosure .disclosure-arrow { transition: rotate var(--motion-fast) var(--motion-ease); }
 .source-disclosure [aria-expanded="true"] .disclosure-arrow { rotate: 180deg; }
 .revision-list {
@@ -462,6 +464,44 @@ button:disabled { background: var(--surface-muted); color: var(--muted); border-
 .detail-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; color: var(--muted); font-size: var(--text-meta); }
 .detail-facts dt { display: inline; font-weight: var(--weight-emphasis); }
 .detail-facts dd { display: inline; margin: 0 0 0 var(--space-1); color: var(--ink); }
+/* Item detail: the draft editor leads; a status rail beside it says what agents receive and holds the submit step.
+   Narrow details stack status, editor, then submit, in that reading order. */
+.catalog-detail { container: detail / inline-size; }
+.item-layout {
+  --item-rail: 20rem;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "main" "submit";
+  align-items: start; gap: var(--space-4); min-width: 0;
+}
+/* Stacked, the status is a quiet strip like the approved view; beside the editor it becomes a panel of its own. */
+.item-status {
+  grid-area: status; display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--sidebar);
+}
+.item-status h2 { font-size: var(--text-label); }
+.item-status > p { font-size: var(--text-meta); }
+.item-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3) var(--space-6); margin: 0;
+}
+.item-facts > div { display: grid; gap: 2px; min-width: 0; }
+.item-facts dt { color: var(--muted); font-size: var(--text-meta); font-weight: var(--weight-emphasis); }
+.item-facts dd { margin: 0; font-size: var(--text-label); overflow-wrap: anywhere; }
+.item-main { grid-area: main; display: grid; gap: var(--space-4); min-width: 0; }
+.item-submit { grid-area: submit; display: grid; min-width: 0; }
+@container detail (min-width: 60rem) {
+  .item-layout {
+    grid-template-columns: minmax(0, 1fr) var(--item-rail); grid-template-rows: auto 1fr;
+    grid-template-areas: "main status" "main submit";
+  }
+  .item-status {
+    gap: var(--space-3); padding: var(--panel-padding); border-radius: var(--radius);
+    background: var(--surface); box-shadow: var(--elevation-raised);
+  }
+  .item-status h2 { font-size: var(--text-section); }
+  .item-facts { grid-template-columns: minmax(0, 1fr); }
+  .item-submit .submit-draft-row { display: grid; }
+  .item-submit .submit-draft-row > .field { max-inline-size: none; }
+  .item-submit .submit-draft-row > button { margin-block-start: 0; justify-self: start; }
+}
 /* The approved version folds to one line above the editor; the draft stays the primary area. */
 .approved-view {
   min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
@@ -606,9 +646,23 @@ fieldset.flow { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .smooth-tab-panel:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 .section-intro { gap: var(--space-1); }
 .editor-section { border-top: 1px solid var(--border); padding-top: var(--space-4); }
+.draft-editor .editor-section { margin-block-start: var(--space-2); padding-block-start: var(--space-5); }
+/* Paired and tripled field rows keep one column edge; they fold to one column in a narrow editor. */
+.field-grid.field-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field-grid.field-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container editor (max-width: 36rem) {
+  .field-grid:is(.field-pair, .field-trio) { grid-template-columns: minmax(0, 1fr); }
+}
 .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .section-heading svg { flex: none; color: var(--muted); }
 .editor-actions { justify-content: space-between; padding-top: var(--space-3); border-top: 1px solid var(--border-quiet); }
+/* A long draft keeps Save in reach: the action bar sticks to the bottom of the viewport until the form ends. */
+.draft-editor > .editor-actions {
+  position: sticky; inset-block-end: 0; z-index: 2;
+  margin: 0 calc(-1 * var(--panel-padding)) calc(-1 * var(--panel-padding));
+  padding: var(--space-3) var(--panel-padding);
+  border-radius: 0 0 var(--radius) var(--radius); background: var(--surface);
+}
 .editor-actions .editor-save-status { margin-inline-start: auto; }
 .field { display: grid; align-content: start; gap: var(--space-1); min-width: 0; }
 .field > span, .field > label { font-size: var(--text-label); font-weight: var(--weight-emphasis); }
@@ -996,6 +1050,8 @@ textarea { resize: vertical; }
 }
 @media (max-width: 30rem) {
   .editor-actions > button { flex-basis: 100%; }
+  /* On a phone the bar would cover too much of the form, so it stays at the end of the form. */
+  .draft-editor > .editor-actions { position: static; }
   .configuration-tabs .smooth-tab svg { display: none; }
   .revision-row { padding-inline: var(--space-2); gap: var(--space-2); }
 }

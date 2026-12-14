@@ -216,14 +216,14 @@ export const DraftEditor = ({ ref, initial, existing, justSaved, history, afterE
       </SmoothTabs></div> : jsonEditor}
       {!showHistory && <>
         {initial.kind === "kit" && <div className="actions">
-          <button className="secondary" type="button" disabled={busy || hashing} onClick={() => void refreshKit()}>
+          <Button variant="outline" type="button" disabled={busy || hashing} onClick={() => void refreshKit()}>
             {hashing ? "Refreshing metadata…" : "Refresh Kit file metadata"}
-          </button>
+          </Button>
           <small className="muted">After changing a Kit file body, refresh its byte count and hash.</small>
         </div>}
         {kitMessage && <p className={kitMessage.ok ? "notice" : "notice error"}
           role={kitMessage.ok ? "status" : "alert"}>{visibleText(kitMessage.message)}</p>}
-        <SourceDisclosure variant="ghost" label="Preview source">
+        <SourceDisclosure label="Preview source">
           <SourceBlock label="Escaped draft source">{escaped}</SourceBlock>
         </SourceDisclosure>
         {/* An untouched starter has nothing wrong yet; it just isn't finished. */}
@@ -232,7 +232,7 @@ export const DraftEditor = ({ ref, initial, existing, justSaved, history, afterE
           {existing ? <>
             <p>This draft changed since you opened it. Your edits are still here.</p>
             <p>Copy anything you want to keep before replacing this editor with the latest saved draft.</p>
-            <div><button className="secondary" type="button" onClick={onReload}>Discard edits and load latest draft</button></div>
+            <div><Button variant="outline" type="button" onClick={onReload}>Discard edits and load latest draft</Button></div>
           </> : <p>An item with this kind and ID already exists. Choose a different ID or open the existing item from Standards.</p>}
         </div> : error !== undefined && <>
           <Failure error={error} />
