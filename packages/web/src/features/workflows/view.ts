@@ -2,32 +2,60 @@ import type { Edge, ReactFlowInstance } from "@xyflow/react";
 import type { StepNodeType } from "./StepNode.tsx";
 
 type Flow = ReactFlowInstance<StepNodeType, Edge>;
+type Area = { top: number; bottom: number; left: number; right: number };
+type Box = Area;
 
-/** The lowest zoom at which a step card's text stays readable. */
-export const READABLE_ZOOM = 0.75;
+/** The lowest zoom at which a step card's text, down to its small tags, stays readable. */
+export const READABLE_ZOOM = 0.85;
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 2;
-const padding = 40;
+const padding = 24;
 
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** How long a viewport move animates: not at all under prefers-reduced-motion. */
 export const motion = (ms = 200) => (reducedMotion() ? 0 : ms);
 
+/** What the connections add to the steps' bounds (labels, and loops under the cards), recorded by the label layout. */
+const extents = new WeakMap<HTMLElement, Box>();
+export const recordExtent = (canvas: HTMLElement, box: Box | null) => {
+  if (box) extents.set(canvas, box);
+  else extents.delete(canvas);
+};
+
 /**
- * Shows every step at a readable zoom, from 75% to 100%: centred when they fit, otherwise from the start (top left),
- * so the first step is in view and the rest is a pan away.
+ * The opening view, and Fit view: the whole workflow (steps, labels and loops) fitted into the part of the canvas the
+ * palette, the view controls and an open drawer leave clear, at 85% to 100%. A workflow too wide for that even at 85%
+ * opens at 85% from its first step, centred top to bottom, and the answer is false so the minimap can show the rest.
  */
-export const showReadable = (flow: Flow, canvas: HTMLElement | null, animate = false) => {
+export const fitWorkflow = (flow: Flow, canvas: HTMLElement | null, animate = false): boolean => {
   const nodes = flow.getNodes();
-  if (!canvas || !nodes.length) return;
-  const bounds = flow.getNodesBounds(nodes);
-  const { width, height } = canvas.getBoundingClientRect();
-  const fit = Math.min((width - padding * 2) / Math.max(bounds.width, 1), (height - padding * 2) / Math.max(bounds.height, 1));
-  const zoom = Math.min(1, Math.max(READABLE_ZOOM, fit));
-  const along = (space: number, start: number, size: number) =>
-    size * zoom + padding * 2 <= space ? (space - size * zoom) / 2 - start * zoom : padding - start * zoom;
-  void flow.setViewport({ x: along(width, bounds.x, bounds.width), y: along(height, bounds.y, bounds.height), zoom },
-    { duration: animate ? motion() : 0 });
+  if (!canvas || !nodes.length) return true;
+  const steps = flow.getNodesBounds(nodes);
+  const extra = extents.get(canvas);
+  const box = {
+    left: Math.min(steps.x, extra?.left ?? Infinity), top: Math.min(steps.y, extra?.top ?? Infinity),
+    right: Math.max(steps.x + steps.width, extra?.right ?? -Infinity), bottom: Math.max(steps.y + steps.height, extra?.bottom ?? -Infinity),
+  };
+  const area = viewArea(canvas, padding);
+  const frame = canvas.getBoundingClientRect();
+  const width = Math.max(area.right - area.left, 1);
+  const height = Math.max(area.bottom - area.top, 1);
+  const contentWidth = Math.max(box.right - box.left, 1);
+  const contentHeight = Math.max(box.bottom - box.top, 1);
+  const fit = Math.min(width / contentWidth, height / contentHeight);
+  const fits = fit >= READABLE_ZOOM;
+  const zoom = fits ? Math.min(1, fit) : READABLE_ZOOM;
+  const left = area.left - frame.left;
+  const top = area.top - frame.top;
+  const x = contentWidth * zoom <= width ? left + (width - contentWidth * zoom) / 2 - box.left * zoom : left - box.left * zoom;
+  let y = top + (height - contentHeight * zoom) / 2 - box.top * zoom;
+  if (contentHeight * zoom > height) {
+    // Too tall as well: the first step (the leftmost, then the highest) is centred instead.
+    const first = [...nodes].sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y)[0]!;
+    y = top + height / 2 - (first.position.y + (first.measured?.height ?? 0) / 2) * zoom;
+  }
+  void flow.setViewport({ x, y, zoom }, { duration: animate ? motion() : 0 });
+  return fits;
 };
 
 /** Every step in view, zooming out as far as it must. */
@@ -39,8 +67,6 @@ export const zoomTo = (flow: Flow, level: number) => void flow.zoomTo(level, { d
 /** Brings steps into view at a readable size; a pair far apart is shown from its middle rather than shrunk to fit. */
 export const centreOn = (flow: Flow, ids: string[]) =>
   flow.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, minZoom: READABLE_ZOOM, maxZoom: 1, duration: motion() });
-
-type Area = { top: number; bottom: number; left: number; right: number };
 
 /**
  * Where a step is on screen, worked out from the viewport rather than measured: focusing a step off to the side makes
@@ -87,4 +113,23 @@ export const openArea = (canvas: HTMLElement, margin = 20, room = 192): Area => 
   if (!drawer || !parent) return area;
   const edge = parent.getBoundingClientRect().left + drawer.offsetLeft - margin;
   return edge - area.left >= room ? { ...area, right: Math.min(area.right, edge) } : area;
+};
+
+/**
+ * The part of the canvas left clear for steps: `openArea`, less the step palette over its top and the view controls
+ * along its bottom.
+ */
+export const viewArea = (canvas: HTMLElement, margin = 20): Area => {
+  const area = openArea(canvas, margin);
+  const palette = canvas.parentElement?.querySelector<HTMLElement>(".workflow-palette");
+  if (palette?.getClientRects().length) {
+    const box = palette.getBoundingClientRect();
+    if (box.bottom > area.top && box.top < area.bottom) area.top = Math.max(area.top, box.bottom + margin / 2);
+  }
+  const controls = canvas.querySelector<HTMLElement>(".workflow-view-controls");
+  if (controls?.getClientRects().length) {
+    const box = controls.getBoundingClientRect();
+    if (box.top < area.bottom && box.bottom > area.top) area.bottom = Math.min(area.bottom, box.top - margin / 2);
+  }
+  return area;
 };

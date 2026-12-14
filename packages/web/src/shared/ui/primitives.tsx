@@ -120,9 +120,9 @@ const badgeVariants = cva(
     variant: {
       secondary: "bg-muted text-secondary-foreground",
       outline: "border-border bg-surface text-secondary-foreground",
-      approved: "border-success-border bg-success-surface text-success",
-      draft: "border-warning-border bg-warning-surface text-warning",
-      rejected: "border-destructive-border bg-destructive-surface text-destructive",
+      approved: "bg-success-surface text-success",
+      draft: "bg-warning-surface text-warning",
+      rejected: "bg-destructive-surface text-destructive",
     },
   }, defaultVariants: { variant: "secondary" } },
 );

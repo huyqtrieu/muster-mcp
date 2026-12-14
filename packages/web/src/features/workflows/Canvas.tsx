@@ -6,19 +6,20 @@ import {
   SelectionMode, type AriaLabelConfig, type Edge, type EdgeChange, type FinalConnectionState, type NodeChange,
 } from "@xyflow/react";
 import { ChevronDown, Map as MapIcon, Maximize, Minus, Plus, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { visibleText } from "../../shared/text.ts";
 import { Button, buttonVariants, cn } from "../../shared/ui/primitives.tsx";
 import {
   edgeId, GRID, NODE_SIZE, selectedSteps, snapPoint, type EditorAction, type GraphState, type Point, type Selection, type WorkflowEdge,
 } from "./graph.ts";
+import { edgeTypes, LabelLayout, type LabelSpec } from "./ConnectionLabels.tsx";
 import { EdgeFields } from "./Inspector.tsx";
 import { isStepType, stepDragType } from "./Palette.tsx";
 import {
   loopHandles, nodeTypes, StepActions, StepMenuItems, stepTypes, StepTypeItems,
   type StepCommands, type StepIssues, type StepNodeType, type StepType,
 } from "./StepNode.tsx";
-import { fitAll, MAX_ZOOM, MIN_ZOOM, openArea, panIntoView, showReadable, zoomIn, zoomOut, zoomTo } from "./view.ts";
+import { fitAll, MAX_ZOOM, MIN_ZOOM, panIntoView, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
 import "./editor.css";
 
 /** True while a dialog (Submit for review, Download, the departure prompt) is open; editor keys then leave the canvas alone. */
@@ -60,8 +61,17 @@ const sameSelection = (a: Selection, b: Selection) =>
   a.step === b.step && a.edge === b.edge && (a.steps ?? []).join("\n") === (b.steps ?? []).join("\n");
 const keepKeys = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
+/** Phones get a smaller minimap, so it fits above the view controls. */
+const narrowQuery = "(max-width: 40rem)";
+const subscribeNarrow = (onChange: () => void) => {
+  const query = window.matchMedia(narrowQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const isNarrow = () => window.matchMedia(narrowQuery).matches;
+
 /** Zoom out, the zoom level (a menu of levels), zoom in, fit and the minimap switch, along the canvas's bottom left. */
-const ViewControls = ({ minimap, onToggleMinimap }: { minimap: boolean; onToggleMinimap: () => void }) => {
+const ViewControls = ({ minimap, onToggleMinimap, onFit }: { minimap: boolean; onToggleMinimap: () => void; onFit: () => void }) => {
   const flow = useReactFlow<StepNodeType, Edge>();
   const zoom = useStore((store) => store.transform[2]);
   const percent = `${Math.round(zoom * 100)}%`;
@@ -77,9 +87,10 @@ const ViewControls = ({ minimap, onToggleMinimap }: { minimap: boolean; onToggle
       <Menu.Portal>
         <Menu.Positioner className="choice-positioner" positionMethod="fixed" align="start" side="top" sideOffset={6} collisionPadding={8}>
           <Menu.Popup className="choice-popup">
-            <Menu.Item className="choice-option workflow-menu-item" onClick={() => fitAll(flow)}>
-              Fit all steps<kbd className="workflow-menu-key" aria-hidden="true">{mod}0</kbd>
+            <Menu.Item className="choice-option workflow-menu-item" onClick={onFit}>
+              Fit view<kbd className="workflow-menu-key" aria-hidden="true">{mod}0</kbd>
             </Menu.Item>
+            <Menu.Item className="choice-option workflow-menu-item" onClick={() => fitAll(flow)}>Fit all steps</Menu.Item>
             {levels.map((level) => <Menu.Item key={level} className="choice-option workflow-menu-item" onClick={() => zoomTo(flow, level)}>
               Zoom to {level * 100}%{level === 1 && <kbd className="workflow-menu-key" aria-hidden="true">{mod}1</kbd>}
             </Menu.Item>)}
@@ -90,13 +101,13 @@ const ViewControls = ({ minimap, onToggleMinimap }: { minimap: boolean; onToggle
     <Button type="button" variant="ghost" size="icon" aria-label="Zoom in" title={`Zoom in (${mod}+)`}
       aria-keyshortcuts="Meta+Equal Control+Equal" disabled={zoom >= MAX_ZOOM - 0.001} onClick={() => zoomIn(flow)}><Plus aria-hidden="true" /></Button>
     <Button type="button" variant="ghost" size="icon" aria-label="Fit view" title={`Fit view (${mod}0)`}
-      aria-keyshortcuts="Meta+0 Control+0" onClick={() => fitAll(flow)}><Maximize aria-hidden="true" /></Button>
+      aria-keyshortcuts="Meta+0 Control+0" onClick={onFit}><Maximize aria-hidden="true" /></Button>
     <Button type="button" variant="ghost" size="icon" aria-label="Minimap" title="Minimap" aria-pressed={minimap}
       onClick={onToggleMinimap}><MapIcon aria-hidden="true" /></Button>
   </Panel>;
 };
 
-export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming, editing, minimap, onToggleMinimap, onEdit }: {
+export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming, editing, minimap, onToggleMinimap, onFit, onEdit }: {
   state: GraphState;
   dispatch: (action: EditorAction) => void;
   issues: ReadonlyMap<string, StepIssues>;
@@ -108,20 +119,26 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
   editing?: string;
   minimap: boolean;
   onToggleMinimap: () => void;
+  /** The opening view, and Fit view (see fitWorkflow); it shows the minimap when the workflow doesn't fit. */
+  onFit: (animate?: boolean) => void;
   /** Opens a step in the details drawer: Enter on a step, or Edit details in its menu. */
   onEdit: (id: string) => void;
 }) => {
   const { item, selected } = state;
   const flow = useReactFlow<StepNodeType, Edge>();
   const { screenToFlowPosition } = flow;
-  // The first view is set once React Flow has measured every step.
+  // The first view is set once React Flow has measured every step, and the connections and their labels are laid out.
   const initialized = useNodesInitialized();
   const shown = useRef(false);
+  const fit = useRef(onFit);
+  useLayoutEffect(() => { fit.current = onFit; }, [onFit]);
   useEffect(() => {
     if (!initialized || shown.current) return;
     shown.current = true;
-    showReadable(flow, canvasRef.current);
-  }, [initialized, flow, canvasRef]);
+    const frame = requestAnimationFrame(() => fit.current(false));
+    return () => cancelAnimationFrame(frame);
+  }, [initialized]);
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow);
   // React Flow measures nodes and reports their size as changes; a controlled flow has to hand the sizes back.
   const [measured, setMeasured] = useState<Measured>(() => new Map());
   // Selection changes arrive as several callbacks in a row (select one, then unselect the rest), so track the latest here.
@@ -176,26 +193,30 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
     return list;
   }, [item, chosen, measured, issues, renaming, editing, dragging]);
 
-  const edges = useMemo<Edge[]>(() => {
+  /** The connections, and for those that show a label, what LabelLayout needs to place it clear of the steps. */
+  const { edges, labelSpecs } = useMemo(() => {
     const order = new Map(workflowOrder(item).map((id, i) => [id, i]));
     const labels = new Map(item.steps.map((step) => [step.id, visibleText(step.label)]));
-    return item.edges.filter((edge) => labels.has(edge.from) && labels.has(edge.to)).map((edge) => {
+    const specs: LabelSpec[] = [];
+    const list = item.edges.filter((edge) => labels.has(edge.from) && labels.has(edge.to)).map((edge): Edge => {
       const id = edgeId(edge);
       // workflowOrder leaves back edges out, so an edge that points at an earlier step closes a loop.
       const back = (order.get(edge.from) ?? 0) >= (order.get(edge.to) ?? 0);
       const condition = edge.when && conditionNames[edge.when];
-      // A straight connection between two steps on one row: its label is lifted above the cards (editor.css).
-      const level = item.layout?.[edge.from]?.y === item.layout?.[edge.to]?.y;
-      return {
+      const label = back ? `${condition ?? "always"} · max ${edge.max_rounds ?? "?"}` : condition;
+      const base = {
         id, source: edge.from, target: edge.to, selected: selected.edge === id, interactionWidth: 24,
         ariaLabel: `Connection from ${labels.get(edge.from)} to ${labels.get(edge.to)}`,
-        ...(back ? {
-          className: "workflow-edge-back", sourceHandle: loopHandles.out, targetHandle: loopHandles.in, pathOptions: { offset: 40 },
-          label: `${condition ?? "always"} · max ${edge.max_rounds ?? "?"}`,
-        }
-          : condition ? { label: condition, ...(level ? { className: "workflow-edge-level" } : {}) } : {}),
+      };
+      if (!label) return base;
+      const loop = back ? { sourceHandle: loopHandles.out, targetHandle: loopHandles.in, offset: 40 } : {};
+      specs.push({ id, source: edge.from, target: edge.to, text: label, back, ...loop });
+      return {
+        ...base, type: "labelled", label,
+        ...(back ? { className: "workflow-edge-back", sourceHandle: loopHandles.out, targetHandle: loopHandles.in, pathOptions: { offset: 40 } } : {}),
       };
     });
+    return { edges: list, labelSpecs: specs };
   }, [item, selected.edge]);
 
   // Select changes from one gesture arrive across onNodesChange and onEdgesChange calls, so they settle together.
@@ -367,7 +388,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
     // A step that takes focus (Tab, or after it's added) is brought fully into view, so its card and menu can be reached.
     onFocus={(event) => {
       const id = (event.target as Element).closest<HTMLElement>(".react-flow__node")?.dataset.id;
-      if (id !== undefined && canvasRef.current && !dragRef.current) panIntoView(flow, id, openArea(canvasRef.current));
+      if (id !== undefined && canvasRef.current && !dragRef.current) panIntoView(flow, id, viewArea(canvasRef.current));
     }}
     onKeyDown={(event) => {
       const target = event.target as Element;
@@ -398,8 +419,8 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
       const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       commands.addStep(type, { x: point.x - NODE_SIZE.width / 2, y: point.y - NODE_SIZE.height / 2 });
     }}>
-    <StepActions value={commands}>
-      <ReactFlow<StepNodeType, Edge> nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+    <StepActions value={commands}><LabelLayout specs={labelSpecs} dragging={dragging !== null} editing={editing} canvasRef={canvasRef}>
+      <ReactFlow<StepNodeType, Edge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
         onConnect={({ source, target }) => commands.connect(source, target)}
         onConnectEnd={onConnectEnd}
@@ -421,9 +442,9 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
         defaultEdgeOptions={{ type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, color: "var(--field-border)" } }}
         ariaLabelConfig={ariaLabels} attributionPosition="bottom-right">
         <Background gap={GRID} />
-        <ViewControls minimap={minimap} onToggleMinimap={onToggleMinimap} />
+        <ViewControls minimap={minimap} onToggleMinimap={onToggleMinimap} onFit={() => onFit()} />
         {minimap && <MiniMap pannable zoomable position="bottom-right" className="workflow-minimap" ariaLabel="Minimap"
-          nodeBorderRadius={8} nodeStrokeWidth={2} />}
+          nodeBorderRadius={8} nodeStrokeWidth={2} style={narrow ? { width: 128, height: 96 } : undefined} />}
         {/* Where each dragged step will land: the step follows the pointer, and snaps to this outline on release. */}
         {dragging && <ViewportPortal>
           {[...dragging].map(([id, point]) => {
@@ -434,7 +455,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
           })}
         </ViewportPortal>}
       </ReactFlow>
-    </StepActions>
+    </LabelLayout></StepActions>
     {item.steps.length === 0 && <div className="workflow-canvas-empty">
       <div className="workflow-canvas-empty-card">
         <p><strong>No steps yet.</strong></p>
@@ -479,7 +500,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
               <Menu.Separator className="workflow-menu-separator" />
               <Menu.Item className="choice-option workflow-menu-item" disabled={item.steps.length === 0} onClick={commands.selectAll}>Select all steps</Menu.Item>
               <Menu.Item className="choice-option workflow-menu-item" disabled={item.steps.length === 0} onClick={commands.autoLayout}>Auto-layout</Menu.Item>
-              <Menu.Item className="choice-option workflow-menu-item" disabled={item.steps.length === 0} onClick={() => fitAll(flow)}>Fit view</Menu.Item>
+              <Menu.Item className="choice-option workflow-menu-item" disabled={item.steps.length === 0} onClick={() => onFit()}>Fit view</Menu.Item>
             </>}
           </Menu.Popup>
         </Menu.Positioner>

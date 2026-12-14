@@ -50,9 +50,9 @@ export const Changes = ({ queueStatus: status, identity }: { queueStatus: QueueS
             <tbody>{filtered.map((change) => {
               const author = visibleText(change.author);
               const time = <time dateTime={change.createdAt}>{displayDate(change.createdAt)}</time>;
-              return <tr key={change.id}>
+              return <tr key={change.id} className="row-link">
                 <th scope="row">
-                  <a href={links.change(change.id, status)}>{visibleText(change.title)}</a>
+                  <a className="row-target" href={links.change(change.id, status)}>{visibleText(change.title)}</a>
                   <small className="change-compact-meta muted">{author} · {time}</small>
                 </th>
                 <td><ChangeBadge status={change.status} /></td>

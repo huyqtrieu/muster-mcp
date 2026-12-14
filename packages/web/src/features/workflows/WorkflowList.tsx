@@ -280,9 +280,9 @@ const WorkflowRow = ({ row, detailed, canDuplicate }: { row: Row; detailed: bool
   const loading = detail === undefined && detailed;
   const [downloading, setDownloading] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  return <li className="workflow-row">
+  return <li className="workflow-row row-link">
     <span className="workflow-name">
-      <a href={links.workflow(summary.key)}>{row.name}</a>
+      <a className="row-target" href={links.workflow(summary.key)}>{row.name}</a>
       <code>{visibleText(summary.key)}</code>
     </span>
     <span className="workflow-steps">
@@ -293,10 +293,10 @@ const WorkflowRow = ({ row, detailed, canDuplicate }: { row: Row; detailed: bool
         </span>}
     </span>
     <span className="workflow-providers">
-      {row.providerIds.map((id) => <Badge key={id} variant="outline">{providerLabel(id)}</Badge>)}
+      {row.providerIds.map((id) => <Badge key={id}>{providerLabel(id)}</Badge>)}
     </span>
     <span className="workflow-status">
-      {row.status && <Badge variant={row.status.kind === "approved" ? "approved" : row.status.kind === "draft" ? "draft" : "outline"}>
+      {row.status && <Badge variant={row.status.kind === "approved" ? "approved" : row.status.kind === "draft" ? "draft" : "secondary"}>
         {row.status.label}
       </Badge>}
     </span>

@@ -3,8 +3,8 @@
   .workflow-selects { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .workflow-selects .choice-trigger { inline-size: auto; min-inline-size: 8.5rem; }
   .workflow-records {
-    background: var(--surface); border: 1px solid var(--border-quiet); border-radius: var(--radius);
-    overflow: clip; box-shadow: var(--elevation-control);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: clip; box-shadow: var(--elevation-raised);
   }
   .workflow-table-heading, .workflow-row {
     display: grid; align-items: center; gap: var(--space-3); padding: var(--space-3);
@@ -15,18 +15,20 @@
     font-size: var(--text-meta); font-weight: var(--weight-emphasis);
   }
   .workflow-list { list-style: none; margin: 0; padding: 0; }
-  .workflow-row { border-top: 1px solid var(--border-quiet); }
+  .workflow-row { min-block-size: 3.75rem; border-top: 1px solid var(--border-quiet); }
   .workflow-row > * { min-width: 0; }
+  /* The menu sits above the row's stretched link, so it opens its menu instead of the workflow. */
+  .workflow-row > button { position: relative; z-index: 1; }
   .workflow-name { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
-  .workflow-name a { font-size: var(--text-label); font-weight: var(--weight-emphasis); color: var(--ink); text-decoration: none; }
-  .workflow-name a:hover { color: var(--accent-hover); text-decoration: underline; }
+  .workflow-name a { font-size: var(--text-label); }
   .workflow-name code { color: var(--muted); font-size: var(--text-small); }
-  .workflow-steps, .workflow-updated { font-size: var(--text-label); }
+  .workflow-steps, .workflow-updated { font-size: var(--text-label); font-variant-numeric: tabular-nums; }
+  .workflow-updated { color: var(--muted); }
   .workflow-providers, .workflow-status { display: flex; flex-wrap: wrap; gap: var(--space-1); }
   .workflow-menu-item { padding-inline-start: var(--space-3); color: var(--ink); text-decoration: none; }
   .workflow-examples {
     list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border-quiet);
-    border-radius: var(--radius); overflow: clip; box-shadow: var(--elevation-control);
+    border-radius: var(--radius); overflow: clip; box-shadow: var(--elevation-raised);
   }
   .workflow-examples li + li { border-top: 1px solid var(--border-quiet); }
   .workflow-example {
@@ -35,7 +37,7 @@
     text-align: start; font: inherit; cursor: pointer; transition: background-color var(--motion-fast);
   }
   /* Match the global button:hover:not(:disabled) specificity so the card never takes the primary button fill. */
-  button.workflow-example:hover:not(:disabled) { background: var(--sidebar); color: var(--ink); }
+  button.workflow-example:hover:not(:disabled) { background: var(--row-hover); color: var(--ink); }
   button.workflow-example:active:not(:disabled) { background: var(--surface-pressed); color: var(--ink); box-shadow: none; }
   .workflow-example:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .workflow-example > svg { color: var(--muted); }

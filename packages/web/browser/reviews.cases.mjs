@@ -349,8 +349,15 @@ test("the Changes table filters by status and fits the narrow viewport", async (
   const approved = table.getByRole("link", { name: "Publish project and role guidance", exact: true });
   await approved.waitFor();
   await table.getByRole("link", { name: "Add examples for review guidance", exact: true }).waitFor();
-  assert.equal(await approved.evaluate(element => getComputedStyle(element).textDecorationLine), "underline",
-    "change links are identifiable without using color or hovering");
+  // A row is one click target: its title link stretches over the row, and the title stands out by weight, not color.
+  const opensFromStatus = await table.getByRole("row")
+    .filter({ has: page.getByRole("link", { name: "Publish project and role guidance", exact: true }) }).getByRole("cell").first().evaluate((cell) => {
+    const box = cell.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("a")?.textContent;
+  });
+  assert.equal(opensFromStatus, "Publish project and role guidance", "any point of a row opens its change");
+  assert.ok(Number(await approved.evaluate((element) => getComputedStyle(element).fontWeight)) >= 600,
+    "change titles are identifiable without using color or hovering");
   const filters = page.getByRole("radiogroup", { name: "Filter changes by status", exact: true });
   for (const name of ["All 5", "Open 2", "Approved 2", "Rejected 1"]) {
     assert.equal(await filters.getByRole("radio", { name, exact: true }).count(), 1, "filter names include the visible count");

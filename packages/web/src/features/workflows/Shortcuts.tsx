@@ -20,7 +20,7 @@ export const shortcutSections = (): { title: string; shortcuts: Shortcut[] }[] =
         { action: "Zoom at the pointer", keys: [[m, "scroll"], ["Pinch"]] },
         { action: "Zoom in", keys: [[m, "="]] },
         { action: "Zoom out", keys: [[m, "−"]] },
-        { action: "Fit all steps", keys: [[m, "0"]] },
+        { action: "Fit view", keys: [[m, "0"]] },
         { action: "Zoom to 100%", keys: [[m, "1"]] },
         { action: "Select several steps", keys: [["Shift", "drag"], ["Shift", "click"]] },
         { action: "Select all steps", keys: [[m, "A"]] },

@@ -19,16 +19,19 @@ export const newStep = (item: WorkflowItem, type: StepType): WorkflowStep => {
   return type === "agent" ? { id, label, type, agent: { provider: "claude-code" } } : { id, label, type };
 };
 
-/** The step palette: a vertical dock of step types to drag onto the canvas or add with Enter. */
+/**
+ * The step palette: a dock of step types over the canvas's top left, to drag onto the canvas or add with Enter. It lies
+ * over the canvas rather than beside it, so a wide workflow keeps the full width; the opening view keeps steps below it.
+ */
 export const Palette = ({ onAdd }: { onAdd: (type: StepType) => void }) => (
-  <section className="workflow-palette panel" aria-labelledby="workflow-palette-heading">
-    <h2 id="workflow-palette-heading">Step palette</h2>
-    <p id="workflow-palette-hint" className="muted">Drag a step onto the canvas, or press Enter to add it.</p>
-    <ToolDock orientation="vertical" aria-label="Step types" className="workflow-palette-dock">
+  <section className="workflow-palette" aria-labelledby="workflow-palette-heading">
+    <h2 id="workflow-palette-heading" className="sr-only">Step palette</h2>
+    <p id="workflow-palette-hint" className="sr-only">Drag a step onto the canvas, or press Enter to add it.</p>
+    <ToolDock aria-label="Step types" className="workflow-palette-dock">
       {order.map((type) => {
         const { name, icon: Icon } = stepTypes[type];
-        return <DockButton key={type} type="button" className="workflow-palette-item w-full justify-start" draggable
-          aria-describedby="workflow-palette-hint"
+        return <DockButton key={type} type="button" className="workflow-palette-item" draggable
+          aria-describedby="workflow-palette-hint" tip="Drag onto the canvas, or press Enter to add"
           onDragStart={(event) => {
             event.dataTransfer.setData(stepDragType, type);
             event.dataTransfer.effectAllowed = "copy";

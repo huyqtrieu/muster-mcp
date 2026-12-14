@@ -309,7 +309,7 @@ const zoomOf = (page) => page.evaluate(() =>
 test("steps open fitted at a readable zoom, every one in view", async (t) => {
   const { page, canvas } = await openEditor(t);
   const zoom = await zoomOf(page);
-  assert.ok(zoom >= 0.75 && zoom <= 1, `the first view is readable: ${zoom}`);
+  assert.ok(zoom >= 0.85 && zoom <= 1, `the first view is readable: ${zoom}`);
   await page.getByRole("button", { name: `Zoom ${Math.round(zoom * 100)}%` }).waitFor();
   const box = await canvas.boundingBox();
   for (const name of ["Build (Agent step)", "Ship (Agent step)", "Sign off (Human gate)"]) {
@@ -1549,9 +1549,11 @@ test("the zoom shortcuts and controls change the zoom", async (t) => {
   await page.keyboard.press("ControlOrMeta+Digit1");
   assert.equal(await settles("zoom === 1"), 1);
   await page.getByRole("button", { name: "Zoom 100%" }).waitFor();
-  await page.keyboard.press("ControlOrMeta+Digit0");
-  await settles("zoom < 1");
+  // Fit view returns to the opening view: this short workflow fits whole, so at 100% at most.
   await page.getByRole("button", { name: "Zoom in" }).click();
+  await settles("zoom > 1.05");
+  await page.keyboard.press("ControlOrMeta+Digit0");
+  await settles(`Math.abs(zoom - ${start}) < 0.001`);
   await page.getByRole("button", { name: "Minimap" }).click();
   await page.getByRole("img", { name: "Minimap" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Minimap" }).getAttribute("aria-pressed"), "true");
@@ -1667,4 +1669,159 @@ test("Shift-drag selects several steps, which delete and come back as one undo s
   await page.keyboard.press("ControlOrMeta+c");
   await page.keyboard.press("ControlOrMeta+v");
   await canvas.getByRole("group", { name: "Ship copy (Agent step)" }).waitFor();
+});
+
+
+// Connection labels and the opening view.
+
+/** Plan, approve it, build, accept the patch, then open the pull request: five steps on one row. */
+const featureDelivery = () => ({
+  kind: "workflow", id: "feature-delivery", name: "Feature delivery",
+  steps: [
+    { id: "plan", label: "Plan", type: "agent", agent: { provider: "claude-code", output: "plan", produces: "plan" } },
+    { id: "approve", label: "Approve", type: "gate", inputs: ["plan"] },
+    { id: "build", label: "Build", type: "agent", inputs: ["plan"], agent: { provider: "claude-code", output: "patch", produces: "patch" } },
+    { id: "accept", label: "Accept patch", type: "gate", inputs: ["patch"] },
+    { id: "open-pr", label: "Open pull request", type: "agent", inputs: ["patch"], agent: { provider: "claude-code", produces: "pull-request" } },
+  ],
+  edges: [{ from: "plan", to: "approve" }, { from: "approve", to: "build", when: "approved" }, { from: "build", to: "accept" },
+    { from: "accept", to: "open-pr", when: "approved" }],
+});
+
+/** The shapes whose labels used to land on cards, handles and each other. */
+const labelShapes = {
+  // A review that branches: approved goes on, changes requested goes to a fix step in the same column.
+  review: {
+    kind: "workflow", id: "review-branch", name: "Review branch",
+    steps: [step("build", "Build", "claude-code"), step("review", "Review", "codex"), step("ship", "Ship", "claude-code"), step("fix", "Fix", "claude-code")],
+    edges: [{ from: "build", to: "review" }, { from: "review", to: "ship", when: "approved" }, { from: "review", to: "fix", when: "changes_requested" }],
+  },
+  // Approval fans out to two builds, which fan back in to a compare step; the review can send it back twice.
+  parallel: {
+    kind: "workflow", id: "parallel", name: "Parallel",
+    steps: [step("plan", "Plan", "claude-code"), step("approve", "Approve plan"), step("build", "Build", "claude-code"),
+      step("alt", "Alternative", "codex"), step("compare", "Compare", "claude-code"), { id: "checks", label: "Run checks", type: "check" },
+      step("review", "Review", "codex")],
+    edges: [{ from: "plan", to: "approve" }, { from: "approve", to: "build", when: "approved" }, { from: "approve", to: "alt", when: "approved" },
+      { from: "build", to: "compare" }, { from: "alt", to: "compare" }, { from: "compare", to: "checks" },
+      { from: "checks", to: "review", when: "passed" }, { from: "review", to: "compare", when: "changes_requested", max_rounds: 2 }],
+    layout: { plan: { x: 0, y: 0 }, approve: { x: 240, y: 0 }, build: { x: 480, y: -80 }, alt: { x: 480, y: 80 }, compare: { x: 720, y: 0 },
+      checks: { x: 960, y: 0 }, review: { x: 1200, y: 0 } },
+  },
+  // A loop back with a limit, beside forward labels on neighbouring connections.
+  loop: {
+    ...featureDelivery(), id: "loop-back", name: "Loop back",
+    edges: [...featureDelivery().edges, { from: "accept", to: "build", when: "changes_requested", max_rounds: 3 }],
+  },
+};
+const asItems = (item) => ({ [`workflow:${item.id}`]: { summary: { draftVersion: 1, approvedVersion: 1 }, item, createdAt: "2026-12-12T09:00:00.000Z" } });
+const openItem = (t, item, viewport = wide) => openEditor(t, { key: `workflow:${item.id}`, items: asItems(item), viewport });
+
+/** Every label's box against every step's box, every visible handle and every other label, on screen. */
+const labelCollisions = (page) => page.evaluate(() => {
+  const boxes = (selector) => [...document.querySelectorAll(selector)].map((element) => ({ element, box: element.getBoundingClientRect() }));
+  const name = (element) => element.closest("[aria-label]")?.getAttribute("aria-label");
+  const labels = boxes(".react-flow__edge-textbg");
+  const steps = boxes(".react-flow__node");
+  const handles = boxes(".react-flow__handle").filter(({ element }) => getComputedStyle(element).opacity !== "0");
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const found = [];
+  labels.forEach((label, i) => {
+    for (const other of [...steps, ...handles, ...labels.slice(i + 1)]) {
+      if (hit(label.box, other.box)) found.push(`${name(label.element)} covers ${name(other.element) ?? other.element.className}`);
+    }
+  });
+  return { labels: labels.length, found };
+});
+
+for (const [shape, item] of Object.entries(labelShapes)) {
+  for (const [size, viewport] of [["1440", wide], ["390", { width: 390, height: 844 }]]) {
+    test(`connection labels stay clear of steps, handles and each other (${shape}, ${size})`, async (t) => {
+      const { page } = await openItem(t, item, viewport);
+      const labelled = item.edges.filter((edge) => edge.when).length;
+      await page.waitForFunction((count) => document.querySelectorAll(".react-flow__edge-textbg").length === count, labelled);
+      const { labels, found } = await labelCollisions(page);
+      assert.equal(labels, labelled);
+      assert.deepEqual(found, []);
+    });
+  }
+}
+
+test("a label stays put while a step is dragged and still opens its connection", async (t) => {
+  const { page, canvas } = await openItem(t, labelShapes.review);
+  const edge = canvas.getByRole("group", { name: "Connection from Review to Ship" });
+  const label = edge.locator(".react-flow__edge-textbg");
+  const at = async () => {
+    const [box, ship] = await Promise.all([label.boundingBox(), canvas.getByRole("group", { name: "Ship (Agent step)" }).boundingBox()]);
+    return { x: box.x - ship.x, y: box.y - ship.y };
+  };
+  const ship = canvas.getByRole("group", { name: "Ship (Agent step)" });
+  const box = await ship.boundingBox();
+  const start = { x: box.x + box.width / 3, y: box.y + box.height - 10 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  // Moving the target a little at a time, the label moves with the connection instead of hopping between spots.
+  const positions = [];
+  for (let i = 1; i <= 6; i++) {
+    await page.mouse.move(start.x + i * 4, start.y + i * 3);
+    await page.waitForTimeout(30);
+    positions.push(await at());
+  }
+  await page.mouse.up();
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(Math.abs(positions[i].x - positions[i - 1].x) <= 8 && Math.abs(positions[i].y - positions[i - 1].y) <= 8,
+      `the label moved smoothly: ${JSON.stringify(positions)}`);
+  }
+  await page.getByText("Unsaved changes").waitFor();
+  // The label itself opens the connection's popover.
+  await label.click();
+  await page.getByRole("dialog", { name: "Review → Ship" }).waitFor();
+  await page.keyboard.press("Escape");
+  // From the keyboard: the connection takes focus, and Enter opens the same popover.
+  await edge.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Review → Ship" }).waitFor();
+});
+
+test("a five-step workflow opens whole at 1440px, readable, and Fit view returns to it", async (t) => {
+  const { page, canvas } = await openItem(t, featureDelivery());
+  const zoom = await zoomOf(page);
+  assert.ok(zoom >= 0.85 && zoom <= 1, `the first view is readable: ${zoom}`);
+  const inView = async () => {
+    const [box, palette] = await Promise.all([canvas.boundingBox(), page.getByRole("region", { name: "Step palette" }).boundingBox()]);
+    for (const name of ["Plan (Agent step)", "Approve (Human gate)", "Build (Agent step)", "Accept patch (Human gate)", "Open pull request (Agent step)"]) {
+      const step = await canvas.getByRole("group", { name }).boundingBox();
+      assert.ok(step.x >= box.x && step.x + step.width <= box.x + box.width && step.y >= box.y && step.y + step.height <= box.y + box.height,
+        `${name} is in view`);
+      assert.ok(step.y >= palette.y + palette.height, `${name} is clear of the step palette`);
+    }
+  };
+  await inView();
+  assert.equal(await page.getByRole("img", { name: "Minimap" }).count(), 0, "the minimap stays hidden when everything fits");
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await page.waitForFunction((before) => Number(/scale\(([\d.]+)\)/u.exec(document.querySelector(".react-flow__viewport").style.transform)?.[1]) < before - 0.1, zoom);
+  await canvas.click({ position: { x: 600, y: 120 } });
+  await page.keyboard.press("ControlOrMeta+0");
+  await page.waitForFunction((target) => Math.abs(Number(/scale\(([\d.]+)\)/u.exec(document.querySelector(".react-flow__viewport").style.transform)?.[1]) - target) < 0.001, zoom);
+  await inView();
+});
+
+test("a workflow too wide to fit opens at 85% from its first step, with the minimap", async (t) => {
+  const ids = Array.from({ length: 12 }, (_, i) => `step-${i + 1}`);
+  const item = {
+    kind: "workflow", id: "long-chain", name: "Long chain",
+    steps: ids.map((id, i) => (i === 0 ? step(id, "Build", "claude-code") : step(id, `Step ${i + 1}`, "claude-code"))),
+    edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })),
+  };
+  const { page, canvas } = await openItem(t, item);
+  assert.equal(await zoomOf(page), 0.85);
+  const box = await canvas.boundingBox();
+  const first = await canvas.getByRole("group", { name: "Build (Agent step)" }).boundingBox();
+  assert.ok(first.x >= box.x && first.x + first.width <= box.x + box.width && first.y >= box.y && first.y + first.height <= box.y + box.height,
+    "the first step is in view");
+  const last = await canvas.getByRole("group", { name: "Step 12 (Agent step)" }).boundingBox();
+  assert.ok(last.x > box.x + box.width, "the last step is off to the right");
+  await page.getByRole("img", { name: "Minimap" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Minimap" }).getAttribute("aria-pressed"), "true");
 });

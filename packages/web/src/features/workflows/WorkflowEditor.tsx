@@ -35,7 +35,7 @@ import { AddStepMenu, newStep, Palette } from "./Palette.tsx";
 import { mod, ShortcutSheet } from "./Shortcuts.tsx";
 import { stepTypes, type StepNodeType, type StepType } from "./StepNode.tsx";
 import { stepIssues, ValidationPanel, workflowDiagnostics, type IssueTarget } from "./ValidationPanel.tsx";
-import { centreOn, fitAll, motion, openArea, panIntoView, showReadable, zoomIn, zoomOut, zoomTo } from "./view.ts";
+import { centreOn, fitAll, fitWorkflow, motion, panIntoView, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
 
 type EditorProps = { identity: Identity; registerDepartureGuard: RegisterDepartureGuard };
 
@@ -215,7 +215,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
     if (Math.min(box.bottom, window.innerHeight) - Math.max(box.top, topbar) < node.getBoundingClientRect().height + margin * 2) {
       window.scrollBy({ top: box.top - topbar - margin, behavior: "instant" });
     }
-    const area = openArea(canvas, margin);
+    const area = viewArea(canvas, margin);
     panIntoView(flow, id, { ...area, top: Math.max(area.top, topbar + margin), bottom: Math.min(area.bottom, window.innerHeight - margin) });
   };
 
@@ -341,6 +341,13 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
     centreOn(flow, [id]);
     setFocusStep(id);
   };
+  /**
+   * The opening view, Fit view and the view after auto-layout: the whole workflow at 85% to 100%. One too wide for that
+   * opens from its first step, and the minimap shows (for this visit, not as the saved preference) so the rest can be found.
+   */
+  const fitView = (animate = true) => {
+    if (!fitWorkflow(flow, canvasRef.current, animate)) setMinimap(true);
+  };
   const toggleMinimap = () => setMinimap((shown) => {
     store(minimapKey, shown ? null : "shown");
     return !shown;
@@ -452,7 +459,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
         if (key === "k") return run(() => setPaletteOpen(true));
         if (key === "=" || key === "+") return run(() => zoomIn(flow));
         if (key === "-" || key === "_") return run(() => zoomOut(flow));
-        if (key === "0") return run(() => fitAll(flow));
+        if (key === "0") return run(() => fitView());
         if (key === "1") return run(() => zoomTo(flow, 1));
         if (typing || inPopup) return;
         if (key === "z" || (key === "y" && event.ctrlKey)) return run(() => (key === "y" || event.shiftKey ? redo() : undo()));
@@ -522,9 +529,9 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
 
   useEffect(() => {
     if (!viewRequest) return;
-    // Fit view shows every step, zooming out if it must; after auto-layout the steps stay at a readable size.
+    // "all" shows every step, zooming out if it must; after auto-layout the workflow is fitted at a readable size.
     if (viewRequest.fit === "all") fitAll(flow);
-    else showReadable(flow, canvasRef.current, true);
+    else if (!fitWorkflow(flow, canvasRef.current, true)) setMinimap(true);
   }, [viewRequest, flow]);
 
   // Unsaved edits hold the page: leaving through a link, the navigation or sign-out asks first, and closing the tab warns.
@@ -583,7 +590,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
         icon: icon(typeIcons[step.type]), run: () => goTo(step.id),
       })),
       { id: "layout", group: "View", label: "Auto-layout", keywords: "arrange tidy", icon: icon(Network), run: layOut },
-      { id: "fit", group: "View", label: "Fit view", keywords: "zoom all", shortcut: `${m}0`, icon: icon(Maximize), run: () => fitAll(flow) },
+      { id: "fit", group: "View", label: "Fit view", keywords: "zoom all", shortcut: `${m}0`, icon: icon(Maximize), run: () => fitView() },
       { id: "zoom-100", group: "View", label: "Zoom to 100%", keywords: "actual size reset", shortcut: `${m}1`, run: () => zoomTo(flow, 1) },
       { id: "zoom-in", group: "View", label: "Zoom in", shortcut: `${m}=`, icon: icon(ZoomIn), run: () => zoomIn(flow) },
       { id: "zoom-out", group: "View", label: "Zoom out", shortcut: `${m}−`, icon: icon(ZoomOut), run: () => zoomOut(flow) },
@@ -681,7 +688,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       <Palette onAdd={(type) => addStep(type)} />
       <Canvas state={state} dispatch={dispatch} issues={issues} canvasRef={canvasRef} commands={commands} renaming={renaming}
         editing={drawerOpen && inspected && "step" in inspected ? inspected.step : undefined}
-        minimap={minimap} onToggleMinimap={toggleMinimap} onEdit={edit} />
+        minimap={minimap} onToggleMinimap={toggleMinimap} onFit={fitView} onEdit={edit} />
       <ValidationPanel diagnostics={diagnostics} hintId={blockedHint} onReveal={reveal} validating={validating}
         onRevalidate={() => setRecheck((n) => n + 1)} />
       <Inspector item={item} target={inspected} dispatch={dispatch} open={drawerOpen} onClose={closeDetails} width={width} onResize={resize}

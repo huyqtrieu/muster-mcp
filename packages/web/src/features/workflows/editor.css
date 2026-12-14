@@ -17,9 +17,14 @@
   .workflow-dirty:empty { display: none; }
 
   .workflow-workbench { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: start; }
-  .workflow-palette { display: none; }
-  .workflow-palette h2, .workflow-drawer h2 { font-size: var(--text-section); }
-  .workflow-palette p { font-size: var(--text-meta); }
+  /* The step palette lies over the canvas's top left on wide screens; narrower ones add steps from the Add step menu. */
+  .workflow-palette {
+    display: none; position: absolute; z-index: 1; inset-block-start: var(--space-3); inset-inline-start: var(--space-3);
+    padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface);
+    box-shadow: var(--elevation-control);
+  }
+  .workflow-palette-dock { display: flex; align-items: center; gap: var(--space-1); }
+  .workflow-drawer h2 { font-size: var(--text-section); }
   .workflow-palette-item { cursor: grab; }
   .workflow-palette-item:active { cursor: grabbing; }
 
@@ -60,14 +65,15 @@
   .workflow-canvas .react-flow__nodesselection-rect { border-radius: var(--radius-control); }
   .workflow-canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
   .workflow-canvas .react-flow__pane { touch-action: pan-y; }
-  .workflow-canvas .react-flow__edge-text { font-size: var(--text-meta); }
   /*
-   * The gap between two columns is narrower than a condition name, so on a straight connection the label would cover
-   * both handles and the arrow. It sits above the cards instead, centred over the gap.
+   * Connection labels are placed clear of the cards, their handles and each other (ConnectionLabels.tsx). A label that
+   * couldn't sit on its line is joined to it by a thin leader.
    */
-  .workflow-canvas .workflow-edge-level .react-flow__edge-textwrapper {
-    translate: 0 calc(-1 * (var(--space-2) + var(--control-height) / 2 + var(--space-3)));
-  }
+  .workflow-canvas .react-flow__edge-text { font-size: var(--text-meta); }
+  .workflow-canvas .react-flow__edge-textbg { stroke: var(--border); stroke-width: 1; }
+  .workflow-canvas .workflow-edge-leader { fill: none; stroke: var(--field-border); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+  .workflow-canvas .react-flow__edge:is(.selected, :focus-visible) .react-flow__edge-textbg { stroke: var(--accent); }
+  .workflow-canvas .react-flow__edge:is(.selected, :focus-visible) .react-flow__edge-text { fill: var(--accent); }
   .workflow-canvas .workflow-edge-back .react-flow__edge-path { stroke-dasharray: var(--space-2) var(--space-1); }
   .workflow-canvas .react-flow__edge:focus-visible .react-flow__edge-path { stroke: var(--accent); }
   .workflow-canvas .react-flow__attribution { padding: 0; }
@@ -85,6 +91,8 @@
   .workflow-zoom-level { min-inline-size: 4.75rem; padding-inline: var(--space-2); gap: var(--space-1); font-variant-numeric: tabular-nums; }
   .workflow-zoom-level svg { color: var(--muted); }
   .workflow-minimap { margin-block-end: var(--space-8); border: 1px solid var(--border); border-radius: var(--radius-control); overflow: hidden; box-shadow: var(--elevation-control); }
+  /* On a phone the view controls take most of the bottom edge, so the (smaller) minimap sits above them. */
+  @media (max-width: 40rem) { .workflow-minimap { margin-block-end: calc(var(--control-height) + var(--space-8)); } }
 
   /* The outline a dragged step snaps to when it's dropped. */
   .workflow-snap-ghost {
@@ -350,10 +358,8 @@
   .workflow-submit-close { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }
 
   @container workspace (min-width: 75rem) {
-    .workflow-workbench { grid-template-columns: 12rem minmax(0, 1fr); }
-    .workflow-palette { display: grid; gap: var(--space-3); }
+    .workflow-palette { display: block; }
     .workflow-add-step { display: none; }
-    .workflow-validation { grid-column: 2; }
   }
   /* On phones the layout and view commands keep their names for assistive technology but show only icons. */
   @container workspace (max-width: 36rem) {
