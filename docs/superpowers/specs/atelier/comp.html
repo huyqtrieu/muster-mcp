@@ -1,0 +1,369 @@
+<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muster · Atelier · warm studio</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Fragment+Mono&display=swap" rel="stylesheet"><style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:400 var(--fs)/1.5 var(--font-ui);-webkit-font-smoothing:antialiased;font-feature-settings:var(--ff,normal)}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+code,.mono{font-family:var(--font-mono);font-size:var(--fs-mono);font-feature-settings:normal}
+h1,h2{margin:0}
+.ic{flex:none;display:block}
+.screen[hidden]{display:none}
+.app{height:100vh;display:flex;overflow:hidden}
+.side-shell .side{width:var(--side-w);flex:none;display:flex;flex-direction:column;background:var(--side-bg);padding:var(--side-pad)}
+.brand{display:flex;align-items:center;gap:10px;height:var(--top-h);font-weight:650;font-size:15px}
+.brand .ws{display:none}
+.nav{display:flex;flex-direction:column;gap:18px;margin-top:8px;flex:1}
+.nav-group{display:flex;flex-direction:column;gap:2px}
+.nav-label{font-size:var(--fs-xs);color:var(--muted);padding:6px var(--nav-x) 4px;font-weight:500}
+.nav-link{display:flex;align-items:center;gap:10px;height:var(--nav-h);padding:0 var(--nav-x);border-radius:var(--r-nav);color:var(--nav-ink,var(--muted));font-weight:500;transition:background var(--dur) var(--ease),color var(--dur) var(--ease)}
+.nav-link:hover{background:var(--surface-3);color:var(--ink)}
+.nav-link.current{background:var(--nav-cur-bg);color:var(--nav-cur-ink);box-shadow:var(--nav-cur-shadow,none)}
+.nav-link .count,.tab-link .count{margin-left:auto;font-size:var(--fs-xs);font-weight:600;min-width:20px;height:20px;padding:0 6px;border-radius:99px;display:inline-grid;place-items:center;background:var(--accent);color:var(--on-accent);font-variant-numeric:tabular-nums}
+.side-foot{display:flex;gap:10px;align-items:center;padding:10px var(--nav-x);font-size:var(--fs-sm)}
+.side-foot .who{font-weight:500;color:var(--ink)}.side-foot .role{color:var(--muted);font-size:var(--fs-xs)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--main-bg,var(--bg))}
+.top{height:var(--top-h);flex:none;display:flex;align-items:center;gap:10px;padding:0 var(--gutter)}
+.crumbs{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:var(--fs-sm)}
+.crumbs [aria-current]{color:var(--ink);font-weight:500}.crumbs .sep{opacity:.6}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.search-btn{display:flex;align-items:center;gap:8px;height:var(--ctl-h);padding:0 8px 0 12px;width:300px;border-radius:var(--r-ctl);background:var(--search-bg,var(--surface-2));border:1px solid var(--search-line,transparent);color:var(--muted);font-size:var(--fs-sm)}
+.search-btn span{flex:1;text-align:left}
+kbd{font-family:var(--font-mono);font-size:11px;padding:2px 6px;border-radius:calc(var(--r-ctl) - 3px);border:1px solid var(--line);color:var(--muted);background:var(--surface)}
+.demo-tag{font-size:var(--fs-xs);font-weight:500;color:var(--warn);background:var(--warn-bg);padding:3px 9px;border-radius:var(--r-badge)}
+.avatar{width:30px;height:30px;border-radius:var(--r-avatar,99px);display:grid;place-items:center;font-size:11px;font-weight:650;background:var(--avatar-bg,var(--accent-tint));color:var(--avatar-ink,var(--accent-ink));flex:none}
+.avatar.sm{width:28px;height:28px}
+:root[data-theme=light] .i-sun{display:none}:root[data-theme=dark] .i-moon{display:none}
+.page{flex:1;min-height:0;overflow:auto;padding:var(--page-pad)}
+.full .page{padding:0;display:flex;flex-direction:column;overflow:hidden}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:var(--head-gap)}
+h1{font:var(--h1-weight) var(--fs-h1)/1.15 var(--font-title);letter-spacing:var(--h1-track)}
+.lede{margin:6px 0 0;color:var(--muted);font-size:var(--fs)}
+h2{font:var(--h2-weight,600) var(--fs-h2)/1.25 var(--font-h2,var(--font-ui));letter-spacing:var(--h2-track,0);display:flex;align-items:center;gap:8px}
+.head-actions{display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:var(--ctl-h);padding:0 var(--btn-x);border-radius:var(--r-ctl);font-size:var(--fs-sm);font-weight:var(--btn-weight,550);white-space:nowrap;transition:background var(--dur) var(--ease),box-shadow var(--dur) var(--ease),transform var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.btn.sm{height:calc(var(--ctl-h) - 4px);padding:0 10px}
+.btn.icon{width:var(--ctl-h);padding:0}.btn.icon.sm{width:28px;height:28px}
+.btn.primary{background:var(--primary-bg);color:var(--primary-fg);box-shadow:var(--shadow-primary,none)}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.outline{background:var(--outline-bg,var(--surface));border:1px solid var(--field-line,var(--line));color:var(--ink);box-shadow:var(--shadow-ctl,none)}
+.btn.outline:hover{background:var(--surface-2)}
+.btn.ghost{color:var(--muted)}.btn.ghost:hover{background:var(--surface-3);color:var(--ink)}
+.btn.danger{color:var(--bad)}
+.btn:focus-visible,.nav-link:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.link{color:var(--accent-ink);font-size:var(--fs-sm);font-weight:500}
+.link:hover{text-decoration:underline;text-underline-offset:3px}
+.meta{color:var(--muted);font-size:var(--fs-xs)}
+.badge{display:inline-flex;align-items:center;gap:6px;height:var(--badge-h,22px);padding:0 9px;border-radius:var(--r-badge);font-size:var(--fs-xs);font-weight:600;white-space:nowrap;border:1px solid var(--badge-line,transparent)}
+.badge .dot{width:6px;height:6px;border-radius:99px;background:currentColor;display:var(--badge-dot,inline-block)}
+.badge.ok{color:var(--ok);background:var(--ok-bg);--badge-line:var(--ok-line,transparent)}
+.badge.draft{color:var(--warn);background:var(--warn-bg);--badge-line:var(--warn-line,transparent)}
+.badge.bad{color:var(--bad);background:var(--bad-bg);--badge-line:var(--bad-line,transparent)}
+.panel{background:var(--surface);border-radius:var(--r-panel);border:1px solid var(--panel-line,var(--line));box-shadow:var(--shadow-panel,none);padding:var(--panel-pad)}
+.panel.flush{padding:0;overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--panel-head-gap,12px)}
+.count-pill{font:600 var(--fs-xs)/1 var(--font-ui);padding:4px 7px;border-radius:99px;background:var(--accent-tint);color:var(--accent-ink)}
+.dash-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.queue{grid-row:span 2}
+ul{list-style:none;margin:0;padding:0}
+.q-list{display:flex;flex-direction:column}
+.q-row{display:flex;gap:14px;align-items:flex-start;padding:var(--row-pad) 0;border-top:1px solid var(--row-line,var(--line))}
+.q-row:first-child{border-top:0;padding-top:4px}
+.q-ic{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:var(--r-ctl);background:var(--surface-2);color:var(--muted)}
+.q-main{flex:1;min-width:0}.q-title{font-weight:600;display:block}.q-title:hover{color:var(--accent-ink)}
+.q-meta{display:flex;flex-direction:column;gap:2px;margin-top:3px;color:var(--muted);font-size:var(--fs-sm)}
+.q-meta code{color:var(--ink-2,var(--muted))}
+.q-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.r-list{display:flex;flex-direction:column}
+.r-row{display:flex;gap:12px;padding:10px 0;position:relative}
+.r-mark{width:8px;height:8px;border-radius:99px;margin-top:7px;flex:none;background:var(--ok)}.r-mark.bad{background:var(--bad)}
+.r-title{font-weight:500}.r-meta{display:flex;align-items:center;gap:8px;margin-top:4px}
+.r-note{margin:6px 0 0;font-size:var(--fs-sm);color:var(--muted)}
+.cat-list{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px}
+.cat-list li{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--row-line,var(--line));font-size:var(--fs-sm)}
+.cat-list .num{font-variant-numeric:tabular-nums;font-weight:600}
+.hint{display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;font-size:var(--fs-xs);color:var(--muted)}.hint .ic{margin-top:2px}
+.mini{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}.mini li{display:flex;flex-direction:column;gap:2px}
+.kind-tabs{display:flex;gap:4px;margin-bottom:14px;flex-wrap:wrap}
+.ktab{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:var(--r-ctl);color:var(--muted);font-weight:500;font-size:var(--fs-sm)}
+.ktab .n{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.ktab.current{background:var(--ktab-bg,var(--surface));color:var(--ink);box-shadow:var(--ktab-shadow,none)}
+.toolbar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.spacer{flex:1}
+.field.search{display:flex;align-items:center;gap:8px;height:var(--ctl-h);width:340px;padding:0 12px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--field-line,var(--line));color:var(--muted)}
+.field input{border:0;background:none;outline:0;font:inherit;font-size:var(--fs-sm);color:var(--ink);flex:1}
+.field input::placeholder{color:var(--muted)}
+.tbl{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.tbl th{text-align:left;font-weight:var(--th-weight,500);color:var(--muted);font-size:var(--fs-xs);padding:10px 14px;background:var(--th-bg,var(--surface-2));border-bottom:1px solid var(--line);white-space:nowrap;font-family:var(--th-font,inherit)}
+.tbl td{padding:var(--td-pad) 14px;border-bottom:1px solid var(--row-line,var(--line));vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr{transition:background var(--dur) var(--ease)}
+.tbl tbody tr:hover{background:var(--surface-2)}
+.tbl tr.sel{background:var(--accent-tint)}
+.c-check{width:40px}.cb{display:block;width:16px;height:16px;border:1.5px solid var(--field-line,var(--line-strong));border-radius:calc(var(--r-ctl)/2)}
+.c-main .t{display:block;font-weight:550;color:var(--ink)}.c-main code{color:var(--muted)}
+.c-status{white-space:nowrap}.c-status .badge+.badge{margin-left:6px}
+.level{font-size:var(--fs-xs);font-weight:600;padding:2px 8px;border-radius:var(--r-badge);border:1px solid var(--line);color:var(--ink)}
+.level.must{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.tagchip{font-size:var(--fs-xs);color:var(--muted);padding:2px 8px;border-radius:var(--r-badge);background:var(--surface-2)}
+.ed-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px var(--gutter);border-bottom:1px solid var(--line);background:var(--ed-head-bg,transparent)}
+.ed-title{display:flex;align-items:center;gap:12px}.ed-title h1{font-size:var(--fs-h1-ed,var(--fs-h1))}.ed-title code{color:var(--muted)}
+.saved{display:inline-flex;gap:6px;align-items:center;margin-right:6px}
+.ed-body{flex:1;min-height:0;display:flex}
+.canvas{flex:1;position:relative;overflow:hidden;background:var(--canvas-bg);display:grid;place-items:center}
+.canvas::before{content:"";position:absolute;inset:0;background-image:var(--canvas-pattern);background-size:var(--canvas-size,20px 20px);pointer-events:none}
+.canvas-tools{position:absolute;left:16px;bottom:16px;display:flex;align-items:center;gap:2px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-float,var(--r-ctl));box-shadow:var(--shadow-float,none);z-index:2}
+.zoom{padding:0 6px;color:var(--muted)}.vsep{width:1px;height:18px;background:var(--line);margin:0 4px}
+.palette{position:absolute;left:16px;top:16px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-float,var(--r-ctl));box-shadow:var(--shadow-float,none);z-index:2;width:160px}
+.pal-title{font-size:var(--fs-xs);color:var(--muted);padding:4px 8px;font-weight:500}
+.pal-item{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:calc(var(--r-ctl) - 2px);font-size:var(--fs-sm);font-weight:500;color:var(--ink)}
+.pal-item .ic{color:var(--muted)}.pal-item:hover{background:var(--surface-2)}
+.graph{position:relative}
+.edges{position:absolute;inset:0;overflow:visible}
+.edge{fill:none;stroke:var(--edge);stroke-width:var(--edge-w,1.5)}
+.edge.loop{stroke-dasharray:var(--loop-dash,5 5)}
+.ah{stroke:var(--edge);stroke-width:1.5}
+.edge-label{display:inline-block;font-size:11px;font-weight:500;color:var(--muted);background:var(--edge-label-bg,var(--canvas-bg));padding:1px 7px;border-radius:var(--r-badge);border:1px solid var(--edge-label-line,var(--line));line-height:18px;font-family:var(--edge-font,inherit);white-space:nowrap}
+.loop-l{white-space:normal;line-height:15px;padding:3px 8px}
+.node{position:absolute;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--node-bg,var(--surface));border:1px solid var(--node-line,var(--line));border-radius:var(--r-node);box-shadow:var(--shadow-node,none);transition:box-shadow var(--dur) var(--ease),border-color var(--dur) var(--ease),transform var(--dur) var(--ease)}
+.node.sel{border-color:var(--accent);box-shadow:var(--shadow-sel)}
+.node-ic{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--r-node-ic,var(--r-ctl));background:var(--agent-bg);color:var(--agent-ink)}
+.node.gate .node-ic{background:var(--gate-bg);color:var(--gate-ink)}
+.node-body{flex:1;min-width:0}.node-title{font-weight:600;font-size:var(--fs)}.node-sub{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node-out{font-size:11px;padding:2px 7px;border-radius:var(--r-badge);background:var(--surface-2);color:var(--ink-2,var(--muted))}
+.node-kind{font-size:11px;color:var(--muted);font-weight:500}
+.port{position:absolute;left:50%;width:9px;height:9px;margin-left:-4.5px;border-radius:99px;background:var(--surface);border:1.5px solid var(--port,var(--line-strong))}
+.port.in{top:-5px}.port.out{bottom:-5px}
+.node.sel .port{border-color:var(--accent)}
+.validation{position:absolute;right:16px;bottom:16px;display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--ok);background:var(--surface);border:1px solid var(--line);padding:7px 12px;border-radius:var(--r-float,var(--r-ctl));box-shadow:var(--shadow-float,none);z-index:2}
+.validation span{color:var(--ink)}
+.drawer{width:var(--drawer-w,400px);flex:none;display:flex;flex-direction:column;background:var(--drawer-bg,var(--surface));border-left:1px solid var(--line);box-shadow:var(--shadow-drawer,none);z-index:3}
+.dr-head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px 12px}
+.dr-kicker{font-size:var(--fs-xs);color:var(--muted);font-weight:500;margin-bottom:4px}
+.dr-head h2{font-size:var(--fs-h2-dr,18px)}.dr-head h2 .ic{color:var(--agent-ink)}
+.dr-tabs{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line)}
+.dtab{height:36px;padding:0 10px;font-size:var(--fs-sm);font-weight:500;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.dtab.current{color:var(--ink);border-bottom-color:var(--accent)}
+.dr-body{flex:1;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:16px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.lab{font-size:var(--fs-sm);font-weight:550;color:var(--ink)}
+.input{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:var(--ctl-h);padding:0 12px;border-radius:var(--r-ctl);background:var(--input-bg,var(--surface));border:1px solid var(--field-line,var(--line));font-size:var(--fs-sm);box-shadow:var(--shadow-input,none)}
+.input.ro{background:var(--surface-2);color:var(--muted)}
+.input .ic{color:var(--muted)}
+.hint{font-size:var(--fs-xs);color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.seg{display:flex;padding:3px;gap:3px;border-radius:var(--r-ctl);background:var(--surface-2);border:1px solid var(--seg-line,transparent)}
+.seg button{flex:1;height:calc(var(--ctl-h) - 8px);border-radius:calc(var(--r-ctl) - 3px);font-size:var(--fs-sm);font-weight:500;color:var(--muted)}
+.seg .on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-seg,0 1px 2px rgb(0 0 0/.08))}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:var(--r-badge);background:var(--surface-2);border:1px solid var(--line);font-size:var(--fs-sm)}
+.chip.strong{background:var(--accent-tint);border-color:transparent;color:var(--accent-ink)}
+.empty-inline{font-size:var(--fs-sm);color:var(--muted);padding:10px 12px;border:1px dashed var(--line-strong);border-radius:var(--r-ctl)}
+.boundary{display:flex;gap:10px;margin:0;padding:12px;border-radius:var(--r-ctl);background:var(--accent-tint);font-size:var(--fs-sm);color:var(--ink)}
+.boundary .ic{color:var(--accent-ink);margin-top:2px}
+.dr-foot{display:flex;gap:8px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.search-btn{width:220px;white-space:nowrap}
+.demo-tag,.crumbs,.ed-title,.ed-title *,.saved,.q-meta code,.tab-link{white-space:nowrap}
+.dash-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.dash-grid .col{display:flex;flex-direction:column;gap:var(--gap);min-width:0}
+.queue{grid-row:auto}
+.note{display:flex;gap:8px;align-items:flex-start;margin:14px 0 0;font-size:var(--fs-xs);color:var(--muted)}.note .ic{margin-top:2px}
+.mini{display:flex;flex-direction:column;gap:0;margin:0}.mini li{display:flex;flex-direction:column;gap:1px;padding:10px 0;border-top:1px solid var(--row-line,var(--line))}.mini li:first-child{border-top:0;padding-top:0}
+.mini-t{font-weight:550}.mini code{color:var(--muted)}
+.node{padding:0 14px 0 12px}
+.node-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.node-sub{margin-top:2px}
+.input.select code{color:var(--ink)}
+
+.node-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node-out,.node-kind{flex:none;white-space:nowrap}
+.fld .hint{margin:0;display:block}
+.dr-body{gap:14px}
+.dr-body{gap:12px}.fld{gap:5px}.dr-head{padding:16px 20px 10px}
+
+:root{--font-ui:"Figtree",system-ui,sans-serif;--font-title:"Bricolage Grotesque",system-ui,sans-serif;--font-h2:"Figtree",system-ui,sans-serif;--font-mono:"Fragment Mono",ui-monospace,Menlo,monospace;
+--fs:14px;--fs-sm:13.5px;--fs-xs:12.5px;--fs-mono:12px;--fs-h1:30px;--h1-weight:650;--h1-track:-0.025em;--fs-h2:16px;--h2-weight:650;
+--ctl-h:38px;--btn-x:16px;--r-panel:22px;--r-ctl:12px;--r-badge:99px;--r-nav:12px;--r-node:18px;--r-float:16px;--r-node-ic:12px;--btn-weight:600;
+--side-w:252px;--side-pad:14px;--nav-h:40px;--nav-x:12px;--top-h:60px;--gutter:28px;--page-pad:8px 32px 40px;--head-gap:24px;--gap:18px;--panel-pad:22px;--row-pad:14px;--td-pad:12px;
+--ease:cubic-bezier(.34,1.36,.64,1);--dur:260ms;--drawer-w:396px;
+--bg:#e8ece6;--side-bg:#f6f8f4;--main-bg:transparent;--surface:#fcfdfb;--surface-2:#f0f3ee;--surface-3:#e3e9e0;--ink:#1c261f;--ink-2:#38443b;--muted:#536058;
+--line:#dce3d9;--row-line:#e8ede6;--line-strong:#b3bfb1;--field-line:#c8d1c5;--accent:#7b2e66;--accent-ink:#72295e;--accent-tint:#f5e7f0;--on-accent:#fff;
+--primary-bg:#7b2e66;--primary-fg:#ffffff;--primary-hover:#682556;--focus:#7b2e66;--mark-bg:#7b2e66;--mark-fg:#fff;
+--ok:#2b683c;--ok-bg:#e1f0e3;--warn:#784907;--warn-bg:#f7ead0;--bad:#9f2b28;--bad-bg:#f8e4e1;
+--nav-ink:#46524a;--nav-cur-bg:#7b2e66;--nav-cur-ink:#ffffff;--nav-cur-shadow:0 6px 14px -6px rgb(123 46 102/.55);
+--shadow-panel:0 1px 2px rgb(30 52 36/.05),0 14px 30px -18px rgb(30 52 36/.22);--shadow-primary:0 1px 2px rgb(123 46 102/.3),0 6px 14px -6px rgb(123 46 102/.5);--shadow-ctl:0 1px 2px rgb(30 52 36/.06);
+--panel-line:rgb(255 255 255/.7);--canvas-bg:#eef1ec;--canvas-pattern:radial-gradient(circle,#c3ccc0 1.1px,transparent 1.5px);--canvas-size:24px 24px;--edge:#8f9c90;--edge-w:2;--loop-dash:2 6;
+--agent-bg:#f5e7f0;--agent-ink:#72295e;--gate-bg:#e1ebdc;--gate-ink:#2f4a35;--node-line:rgb(255 255 255/.8);
+--shadow-node:0 1px 2px rgb(30 52 36/.06),0 12px 24px -14px rgb(30 52 36/.3);--shadow-sel:0 0 0 4px rgb(123 46 102/.16),0 16px 30px -14px rgb(123 46 102/.35);
+--shadow-float:0 1px 2px rgb(30 52 36/.06),0 12px 28px -14px rgb(30 52 36/.3);--shadow-drawer:0 1px 2px rgb(30 52 36/.06),0 24px 50px -20px rgb(30 52 36/.35);
+--search-bg:#f6f8f4;--search-line:#dce3d9;--ktab-bg:#fcfdfb;--ktab-shadow:0 1px 2px rgb(30 52 36/.08),0 4px 10px -4px rgb(30 52 36/.12);--th-bg:transparent;--avatar-bg:#e1ebdc;--avatar-ink:#2f4a35}
+:root[data-theme=dark]{--bg:#111512;--side-bg:#181d19;--surface:#1b211d;--surface-2:#222924;--surface-3:#2b332d;--ink:#eaf0e9;--ink-2:#c8d1c8;--muted:#a1ada3;
+--line:#2c352e;--row-line:#252d27;--line-strong:#4b574d;--field-line:#3f4a41;--accent:#e4a3d0;--accent-ink:#ebb5db;--accent-tint:#3a2334;--on-accent:#2a0f22;
+--primary-bg:#e4a3d0;--primary-fg:#2a0f22;--primary-hover:#edb8dd;--focus:#ebb5db;--mark-bg:#e4a3d0;--mark-fg:#2a0f22;
+--ok:#86d19b;--ok-bg:#1a2e20;--warn:#ecbe6a;--warn-bg:#33291a;--bad:#f39f96;--bad-bg:#3b2220;
+--nav-ink:#b0bbb2;--nav-cur-bg:#e4a3d0;--nav-cur-ink:#2a0f22;--nav-cur-shadow:none;
+--shadow-panel:inset 0 1px 0 rgb(255 255 255/.03),0 14px 30px -18px rgb(0 0 0/.6);--shadow-primary:none;--shadow-ctl:none;--panel-line:#28302a;
+--canvas-bg:#141915;--canvas-pattern:radial-gradient(circle,#2f382f 1.1px,transparent 1.5px);--edge:#5f6d61;--agent-bg:#3a2334;--agent-ink:#ebb5db;--gate-bg:#24342a;--gate-ink:#b9d7bf;--node-line:#2c352e;
+--shadow-node:0 12px 24px -14px rgb(0 0 0/.7);--shadow-sel:0 0 0 4px rgb(228 163 208/.2);--shadow-float:0 12px 28px -14px rgb(0 0 0/.7);--shadow-drawer:0 24px 50px -20px rgb(0 0 0/.8);
+--search-bg:#181d19;--search-line:#2c352e;--ktab-bg:#222924;--ktab-shadow:none;--avatar-bg:#24342a;--avatar-ink:#b9d7bf}
+.side-shell .side{margin:12px 0 12px 12px;border-radius:22px;box-shadow:var(--shadow-panel);border:1px solid var(--panel-line)}
+.brand{padding:0 6px;height:48px}.brand-name{font-family:var(--font-title);font-size:19px;font-weight:700;letter-spacing:-.02em}
+.nav-link .count{background:var(--accent-tint);color:var(--accent-ink)}.nav-link.current .count{background:rgb(255 255 255/.22);color:inherit}
+.side-foot{background:var(--surface-2);border-radius:16px;padding:10px}
+.main{padding:0}
+.top{padding:0 32px 0 22px}
+.search-btn{border-radius:99px;padding-left:14px}
+.btn{border-radius:12px}.btn.primary:hover{transform:translateY(-1px)}
+.panel-head h2{font-size:16px}
+.queue{background:var(--surface)}
+.q-ic{border-radius:12px;background:var(--agent-bg);color:var(--agent-ink);width:36px;height:36px}
+.q-row:nth-child(1) .q-ic{background:var(--gate-bg);color:var(--gate-ink)}
+.recent{background:var(--surface)}
+.cat{background:var(--gate-bg);border-color:transparent;box-shadow:none}.cat .hint{color:var(--ink-2)}.cat-list li{border-color:rgb(47 74 53/.14)}
+:root[data-theme=dark] .cat-list li{border-color:rgb(185 215 191/.12)}
+.yours{background:var(--accent-tint);border-color:transparent;box-shadow:none}
+.yours .btn.outline{background:var(--surface);border-color:transparent}
+.badge{padding:0 10px}
+.kind-tabs{padding:5px;background:var(--surface-3);border-radius:16px;width:max-content;gap:2px}
+:root[data-theme=dark] .kind-tabs{background:var(--surface)}
+.ktab{border-radius:11px;height:32px}
+.field.search{border-radius:99px;background:var(--surface)}
+.toolbar .btn.outline{border-radius:99px}
+.table-wrap{border-radius:22px}
+.tbl th{padding-top:14px}.tbl tr.sel{background:var(--accent-tint)}
+.level{border-radius:99px}.level.must{background:var(--accent-tint);color:var(--accent-ink);border-color:transparent}
+.cb{border-radius:6px}
+.ed-head{border-bottom:0;padding:6px 32px 16px 22px}
+.ed-body{padding:0 12px 12px 0;gap:12px}
+.canvas{border-radius:22px;box-shadow:inset 0 0 0 1px var(--line)}
+.drawer{border-radius:22px;border:1px solid var(--panel-line)}
+.dr-head h2{font-family:var(--font-title);font-size:22px;letter-spacing:-.02em}
+.dtab{border-radius:10px 10px 0 0}
+.seg{border-radius:14px;padding:4px}.seg button{border-radius:10px}
+.seg .on{background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-primary)}
+.chip{border-color:transparent}
+.boundary{border-radius:16px}
+.node:hover{transform:translateY(-2px)}
+.full .page{padding:0}
+.ed-title h1{font-size:24px}.yours .panel-head .btn{height:32px}.mini li{border-color:rgb(114 41 94/.12)}:root[data-theme=dark] .mini li{border-color:rgb(235 181 219/.12)}
+.input-line-patch{} :root{--input-line:#859284} :root[data-theme=dark]{--input-line:#67736a} .input,.field.search,.cb{border-color:var(--input-line)} .input.ro{border-color:var(--field-line)}
+.proto-switch{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;align-items:center;padding:5px;border-radius:12px;background:#111;color:#fff;font:500 12px/1 system-ui;z-index:99;box-shadow:0 8px 30px rgb(0 0 0/.3)}
+.proto-switch b{padding:0 8px}.proto-switch button{color:#ddd;padding:7px 10px;border-radius:8px}.proto-switch button[aria-pressed=true]{background:#fff;color:#111}
+.shot .proto-switch{display:none}</style></head><body>
+<section class="screen" data-screen="dashboard"><div class="app side-shell "><aside class="side"><div class="brand"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" class="mark"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--mark-bg)"/><path d="M9 21.5V11l7 7 7-7v10.5" fill="none" stroke="var(--mark-fg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-name">Muster</span></div><nav class="nav"><div class="nav-group"><a class="nav-link current" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>Dashboard</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Standards</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg><span>Changes</span><span class="count">4</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>Workflows</span></a></div>
+  <div class="nav-group"><div class="nav-label">Administration</div><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Members</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>Classification</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span>Connect MCP</span></a></div></nav>
+  <div class="side-foot"><span class="avatar sm">MA</span><div><div class="who">maintainer@example.test</div><div class="role">Maintainer</div></div></div></aside>
+  <div class="main"><header class="top"><button class="btn icon ghost" aria-label="Collapse sidebar"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button><div class="crumbs"><span aria-current="page">Dashboard</span></div><div class="top-actions"><button class="search-btn"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span><kbd>⌘K</kbd></button>
+  <span class="demo-tag">Local demo</span>
+  <button class="btn icon ghost theme-toggle" aria-label="Switch theme" onclick="toggleTheme()"><svg class="ic i-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic i-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+  <span class="avatar" title="maintainer@example.test">MA</span></div></header>
+  <main class="page"><div class="page-head"><div><h1>Dashboard</h1><p class="lede">4 Changes are waiting for a reviewer. You can't approve your own.</p></div>
+   <div class="head-actions"><button class="btn outline"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg>View open changes</button><button class="btn primary"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New draft</button></div></div><div class="dash-grid"><div class="col"><section class="panel queue"><div class="panel-head"><h2>Review queue <span class="count-pill">4</span></h2><a class="link" href="#">View open changes</a></div><ul class="q-list"><li class="q-row"><span class="q-ic"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg></span>
+   <div class="q-main"><a class="q-title" href="#">Set the demo-console Git workflow</a><div class="q-meta"><code class="mono">project:demo-console</code><span>Base branch develop · protects main, develop, release/*, hotfix/*</span></div></div>
+   <div class="q-side"><span class="badge draft"><i class="dot"></i>In review</span><span class="meta">member · 2 hours ago</span></div></li><li class="q-row"><span class="q-ic"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></span>
+   <div class="q-main"><a class="q-title" href="#">Clarify pagination edge cases</a><div class="q-meta"><code class="mono">rule:demo/api/cursor-pagination</code><span>Draft v2 · covers empty pages, clamped sizes and the final page</span></div></div>
+   <div class="q-side"><span class="badge draft"><i class="dot"></i>In review</span><span class="meta">member · 5 hours ago</span></div></li><li class="q-row"><span class="q-ic"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></span>
+   <div class="q-main"><a class="q-title" href="#">Document UI loading states</a><div class="q-meta"><code class="mono">rule:demo/ui/loading-states</code><span>Draft v1 · new Rule</span></div></div>
+   <div class="q-side"><span class="badge draft"><i class="dot"></i>In review</span><span class="meta">member · Yesterday</span></div></li><li class="q-row"><span class="q-ic"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg></span>
+   <div class="q-main"><a class="q-title" href="#">Add a research-first workflow</a><div class="q-meta"><code class="mono">workflow:demo/research-first</code><span>Draft v1 · 4 steps</span></div></div>
+   <div class="q-side"><span class="badge draft"><i class="dot"></i>In review</span><span class="meta">admin · 2 days ago</span></div></li></ul></section><section class="panel yours"><div class="panel-head"><h2>Your drafts</h2><button class="btn outline sm"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New draft</button></div>
+   <ul class="mini"><li><a href="#" class="mini-t">Feature delivery</a><code class="mono">workflow:demo/feature-delivery</code><span class="meta">Draft v3 · saved 2 min ago</span></li>
+   <li><a href="#" class="mini-t">Include empty and boundary values in tests.</a><code class="mono">rule:demo/testing/boundary-cases</code><span class="meta">Draft v2 · saved yesterday</span></li></ul></section></div><div class="col"><section class="panel recent"><div class="panel-head"><h2>Recent changes</h2><a class="link" href="#">View all changes</a></div><ul class="r-list"><li class="r-row"><span class="r-mark ok"></span><div class="r-main"><a href="#" class="r-title">Publish delivery workflows</a>
+   <div class="r-meta"><span class="badge ok"><i class="dot"></i>Approved</span><span class="meta">maintainer · Today</span></div></div></li><li class="r-row"><span class="r-mark ok"></span><div class="r-main"><a href="#" class="r-title">Add an issue triage workflow</a>
+   <div class="r-meta"><span class="badge ok"><i class="dot"></i>Approved</span><span class="meta">maintainer · Today</span></div></div></li><li class="r-row"><span class="r-mark bad"></span><div class="r-main"><a href="#" class="r-title">Add examples for review guidance</a>
+   <div class="r-meta"><span class="badge bad"><i class="dot"></i>Rejected</span><span class="meta">maintainer · Yesterday</span></div><p class="r-note">“Add concrete review examples before resubmitting.”</p></div></li><li class="r-row"><span class="r-mark ok"></span><div class="r-main"><a href="#" class="r-title">Publish the pull request skill and template</a>
+   <div class="r-meta"><span class="badge ok"><i class="dot"></i>Approved</span><span class="meta">admin · Dec 11</span></div></div></li><li class="r-row"><span class="r-mark ok"></span><div class="r-main"><a href="#" class="r-title">Publish project and role guidance</a>
+   <div class="r-meta"><span class="badge ok"><i class="dot"></i>Approved</span><span class="meta">admin · Dec 10</span></div></div></li></ul></section><section class="panel cat"><div class="panel-head"><h2>Approved catalog</h2><a class="link" href="#">Open standards</a></div>
+   <ul class="cat-list"><li><span>Rules</span><span class="num">12</span></li><li><span>Agent Profiles</span><span class="num">3</span></li><li><span>Projects</span><span class="num">2</span></li><li><span>Workflows</span><span class="num">5</span></li><li><span>Skills</span><span class="num">1</span></li><li><span>Templates</span><span class="num">1</span></li></ul>
+   <p class="note"><svg class="ic " width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>Agents read only approved versions over MCP. Drafts and open Changes stay here.</span></p></section></div></div></main></div></div></section>
+<section class="screen" data-screen="standards"><div class="app side-shell "><aside class="side"><div class="brand"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" class="mark"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--mark-bg)"/><path d="M9 21.5V11l7 7 7-7v10.5" fill="none" stroke="var(--mark-fg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-name">Muster</span></div><nav class="nav"><div class="nav-group"><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>Dashboard</span></a><a class="nav-link current" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Standards</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg><span>Changes</span><span class="count">4</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>Workflows</span></a></div>
+  <div class="nav-group"><div class="nav-label">Administration</div><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Members</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>Classification</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span>Connect MCP</span></a></div></nav>
+  <div class="side-foot"><span class="avatar sm">MA</span><div><div class="who">maintainer@example.test</div><div class="role">Maintainer</div></div></div></aside>
+  <div class="main"><header class="top"><button class="btn icon ghost" aria-label="Collapse sidebar"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button><div class="crumbs"><a href="#">Standards</a><svg class="ic sep" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span aria-current="page">Rules</span></div><div class="top-actions"><button class="search-btn"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span><kbd>⌘K</kbd></button>
+  <span class="demo-tag">Local demo</span>
+  <button class="btn icon ghost theme-toggle" aria-label="Switch theme" onclick="toggleTheme()"><svg class="ic i-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic i-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+  <span class="avatar" title="maintainer@example.test">MA</span></div></header>
+  <main class="page"><div class="page-head"><div><h1>Standards</h1><p class="lede">Approved versions are what agents receive. Drafts stay private to review.</p></div>
+   <div class="head-actions"><button class="btn outline"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>Export</button><button class="btn primary"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New draft</button></div></div>
+   <div class="kind-tabs" role="tablist"><button role="tab" class="ktab" aria-selected="false">All<span class="n">21</span></button><button role="tab" class="ktab current" aria-selected="true">Rules<span class="n">12</span></button><button role="tab" class="ktab" aria-selected="false">Agent Profiles<span class="n">3</span></button><button role="tab" class="ktab" aria-selected="false">Projects<span class="n">2</span></button><button role="tab" class="ktab" aria-selected="false">Workflows<span class="n">5</span></button><button role="tab" class="ktab" aria-selected="false">Skills<span class="n">1</span></button><button role="tab" class="ktab" aria-selected="false">Templates<span class="n">1</span></button><button role="tab" class="ktab" aria-selected="false">Settings<span class="n">1</span></button></div>
+   <div class="toolbar"><label class="field search"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input value="" placeholder="Filter by ID, summary or Discovery Tag"></label>
+    <button class="btn outline sm"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>Level</button><button class="btn outline sm"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>Status</button><button class="btn outline sm"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>Discovery Tag</button>
+    <span class="spacer"></span><span class="meta">12 Rules · 2 in review</span></div>
+   <div class="table-wrap panel flush"><table class="tbl"><thead><tr><th class="c-check"><span class="cb"></span></th><th>Rule</th><th>Level</th><th>Area</th><th>Status</th><th>Owner</th><th>Review by</th></tr></thead><tbody><tr class="sel"><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Use cursors for collection endpoints.</a><code class="mono">rule:demo/api/cursor-pagination</code></td>
+      <td><span class="level must">must</span></td><td><span class="tagchip">api</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span><span class="badge draft"><i class="dot"></i>Draft v2 in review</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Keep API error responses consistent.</a><code class="mono">rule:demo/api/problem-details</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">api</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Validate input at the request boundary.</a><code class="mono">rule:demo/api/input-validation</code></td>
+      <td><span class="level must">must</span></td><td><span class="tagchip">api</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Represent valid states explicitly.</a><code class="mono">rule:demo/code/strict-types</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">code</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Keep machine-specific paths out of shared settings.</a><code class="mono">rule:demo/code/portable-config</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">code</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Document defaults with examples.</a><code class="mono">rule:demo/docs/configuration-guide</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">docs</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Record important technical trade-offs.</a><code class="mono">rule:demo/docs/decision-records</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">docs</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Review behavior changes before style changes.</a><code class="mono">rule:demo/review/visible-diffs</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">review</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span><span class="badge bad"><i class="dot"></i>Change rejected</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Test the behavior callers rely on.</a><code class="mono">rule:demo/testing/public-contracts</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">testing</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Include empty and boundary values in tests.</a><code class="mono">rule:demo/testing/boundary-cases</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">testing</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Keep sample inputs readable.</a><code class="mono">rule:demo/testing/small-fixtures</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">testing</span></td>
+      <td class="c-status"><span class="badge ok"><i class="dot"></i>Approved v1</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr><tr><td class="c-check"><span class="cb"></span></td><td class="c-main"><a href="#" class="t">Make loading and empty views distinct.</a><code class="mono">rule:demo/ui/loading-states</code></td>
+      <td><span class="level should">should</span></td><td><span class="tagchip">ui</span></td>
+      <td class="c-status"><span class="badge draft"><i class="dot"></i>Draft v1 in review</span></td><td class="meta c-owner">member@example.test</td><td class="mono meta">2099-12-01</td></tr></tbody></table></div></main></div></div></section>
+<section class="screen" data-screen="editor"><div class="app side-shell full"><aside class="side"><div class="brand"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" class="mark"><rect x="2" y="2" width="28" height="28" rx="9" fill="var(--mark-bg)"/><path d="M9 21.5V11l7 7 7-7v10.5" fill="none" stroke="var(--mark-fg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-name">Muster</span></div><nav class="nav"><div class="nav-group"><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>Dashboard</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Standards</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg><span>Changes</span><span class="count">4</span></a><a class="nav-link current" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>Workflows</span></a></div>
+  <div class="nav-group"><div class="nav-label">Administration</div><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Members</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>Classification</span></a><a class="nav-link" href="#"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span>Connect MCP</span></a></div></nav>
+  <div class="side-foot"><span class="avatar sm">MA</span><div><div class="who">maintainer@example.test</div><div class="role">Maintainer</div></div></div></aside>
+  <div class="main"><header class="top"><button class="btn icon ghost" aria-label="Collapse sidebar"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button><div class="crumbs"><a href="#">Workflows</a><svg class="ic sep" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span aria-current="page">Feature delivery</span></div><div class="top-actions"><button class="search-btn"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span><kbd>⌘K</kbd></button>
+  <span class="demo-tag">Local demo</span>
+  <button class="btn icon ghost theme-toggle" aria-label="Switch theme" onclick="toggleTheme()"><svg class="ic i-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic i-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+  <span class="avatar" title="maintainer@example.test">MA</span></div></header>
+  <main class="page"><div class="ed-head"><div class="ed-title"><h1>Feature delivery</h1><code class="mono">workflow:demo/feature-delivery</code><span class="badge draft"><i class="dot"></i>Draft v3</span><span class="badge ok"><i class="dot"></i>Approved v2</span></div>
+   <div class="head-actions"><span class="meta saved"><svg class="ic " width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Saved 2 min ago · not published</span><button class="btn outline"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>Download</button><button class="btn primary">Submit for review</button></div></div><div class="ed-body"><div class="canvas"><div class="canvas-tools"><button class="btn icon ghost sm" aria-label="Zoom out"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="zoom mono">100%</span><button class="btn icon ghost sm" aria-label="Zoom in"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button><span class="vsep"></span><button class="btn icon ghost sm" aria-label="Fit view"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button><button class="btn icon ghost sm" aria-label="Undo"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></button></div>
+    <div class="palette"><div class="pal-title">Add step</div><button class="pal-item"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>Agent step</button><button class="pal-item"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Gate</button><button class="pal-item"><svg class="ic " width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Check</button></div>
+    <div class="graph" style="width:664px;height:608px"><svg class="edges" width="664" height="608"><defs><marker id="ah-warm-studio" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" class="ah"/></marker></defs><path class="edge" d="M332 105 L332 135" marker-end="url(#ah-warm-studio)"/><path class="edge" d="M332 227 L332 257" marker-end="url(#ah-warm-studio)"/><foreignObject x="344" y="232" width="100" height="22"><span class="edge-label">approved</span></foreignObject><path class="edge" d="M332 349 L332 379" marker-end="url(#ah-warm-studio)"/><path class="edge" d="M332 471 L332 501" marker-end="url(#ah-warm-studio)"/><foreignObject x="344" y="476" width="100" height="22"><span class="edge-label">accepted</span></foreignObject><path class="edge loop" d="M486 426 C 544 426, 544 304, 492 304" marker-end="url(#ah-warm-studio)"/>
+   <foreignObject x="530" y="345" width="140" height="44"><span class="edge-label loop-l">changes requested<br>up to 3 rounds</span></foreignObject></svg><div class="node agent" style="left:180px;top:20px;width:304px;height:80px">
+     <span class="port in"></span><span class="node-ic"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></span>
+     <div class="node-body"><div class="node-row"><span class="node-title">Plan</span><code class="node-out mono">plan</code></div><div class="node-sub">Copilot CLI · claude-opus-5.5</div></div>
+     <span class="port out"></span></div><div class="node gate" style="left:180px;top:142px;width:304px;height:80px">
+     <span class="port in"></span><span class="node-ic"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+     <div class="node-body"><div class="node-row"><span class="node-title">Approve plan</span><span class="node-kind">Gate</span></div><div class="node-sub">A person approves the plan</div></div>
+     <span class="port out"></span></div><div class="node agent sel" style="left:180px;top:264px;width:304px;height:80px">
+     <span class="port in"></span><span class="node-ic"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></span>
+     <div class="node-body"><div class="node-row"><span class="node-title">Build</span><code class="node-out mono">patch</code></div><div class="node-sub">Claude Code · sonnet</div></div>
+     <span class="port out"></span></div><div class="node gate" style="left:180px;top:386px;width:304px;height:80px">
+     <span class="port in"></span><span class="node-ic"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+     <div class="node-body"><div class="node-row"><span class="node-title">Accept patch</span><span class="node-kind">Gate</span></div><div class="node-sub">A person accepts the patch</div></div>
+     <span class="port out"></span></div><div class="node agent" style="left:180px;top:508px;width:304px;height:80px">
+     <span class="port in"></span><span class="node-ic"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></span>
+     <div class="node-body"><div class="node-row"><span class="node-title">Open pull request</span><code class="node-out mono">pull-request</code></div><div class="node-sub">Claude Code · create-pr</div></div>
+     <span class="port out"></span></div></div>
+    <div class="validation"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><span>No issues found. 5 steps, 1 return loop.</span></div></div><aside class="drawer" aria-label="Step details"><div class="dr-head"><div><div class="dr-kicker">Step details</div><h2><svg class="ic " width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg> Build</h2></div><button class="btn icon ghost" aria-label="Close step details"><svg class="ic " width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+   <div class="dr-tabs" role="tablist"><button class="dtab current">Agent</button><button class="dtab">Inputs and outputs</button><button class="dtab">Standards</button></div>
+   <div class="dr-body">
+    <div class="two"><label class="fld"><span class="lab">Label</span><span class="input">Build</span></label>
+    <label class="fld"><span class="lab">Step ID</span><span class="input mono ro">build</span></label></div>
+    <div class="two"><label class="fld"><span class="lab">Agent client</span><span class="input select">Claude Code<svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></label>
+    <label class="fld"><span class="lab">Model</span><span class="input select mono">sonnet<svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></label></div>
+    <div class="fld"><span class="lab">Effort</span><div class="seg"><button>Low</button><button class="on">Medium</button><button>High</button></div></div>
+    <label class="fld"><span class="lab">Agent Profile</span><span class="input select"><code class="mono">demo-coder</code><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="hint">Implement requested behavior with focused changes.</span></label>
+    <div class="two"><div class="fld"><span class="lab">Reads</span><div class="chips"><span class="chip"><code class="mono">plan</code><span class="meta">from Plan</span></span></div></div>
+    <div class="fld"><span class="lab">Produces</span><div class="chips"><span class="chip strong"><code class="mono">patch</code></span></div></div></div>
+    <div class="fld"><span class="lab">Skills and Templates</span><div class="empty-inline">None attached. <a class="link" href="#">Add an approved Skill</a></div></div>
+    <p class="boundary"><svg class="ic " width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>This configures the bundle for <code class="mono">std workflow prepare</code>. Muster doesn't launch agents or open pull requests itself.</span></p>
+   </div>
+   <div class="dr-foot"><button class="btn ghost danger">Remove step</button><span class="spacer"></span><button class="btn outline">Duplicate</button><button class="btn primary">Done</button></div></aside></div></main></div></div></section>
+<div class="proto-switch" role="toolbar" aria-label="Prototype controls"><b>Atelier · warm studio</b><button data-go="dashboard">Dashboard</button><button data-go="standards">Standards</button><button data-go="editor">Workflow editor</button><button onclick="toggleTheme()">Light / dark</button></div>
+<script>
+const P=new URLSearchParams(location.search);const root=document.documentElement;
+function show(s){document.querySelectorAll('.screen').forEach(e=>e.hidden=e.dataset.screen!==s);document.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===s));}
+function toggleTheme(){root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+root.dataset.theme=P.get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+if(P.get('shot'))root.classList.add('shot');show(P.get('screen')||'dashboard');
+</script></body></html>

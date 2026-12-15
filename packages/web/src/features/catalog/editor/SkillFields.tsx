@@ -5,12 +5,12 @@ type Skill = Extract<AuthoredItem, { kind: "skill" }>;
 
 const copy: NamedBodyCopy = {
   intro: "Teach agents how to do a kind of work. A workflow step that names this Skill hands it to its agent as guidance.",
-  namePlaceholder: "Create a pull request",
-  idPlaceholder: "create-pr",
+  namePlaceholder: "e.g. Create a pull request",
+  idPlaceholder: "e.g. create-pr",
   descriptionHint: "When agents should use this Skill, in a sentence or two.",
-  descriptionPlaceholder: "Use when a step opens the pull request.",
+  descriptionPlaceholder: "e.g. Use when a step opens the pull request.",
   bodyHint: "Markdown instructions, such as what to check first and which command to run.",
-  bodyPlaceholder: "Create the branch from the approved base, then open the pull request with gh pr create.",
+  bodyPlaceholder: "e.g. Create the branch from the approved base, then open the pull request with gh pr create.",
 };
 
 export const SkillFields = ({ skill, setSkill, locked }: { skill: Skill; setSkill: (skill: Skill) => void; locked: boolean }) =>

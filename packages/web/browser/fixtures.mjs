@@ -26,7 +26,7 @@ const changeId = "9a7a03a7-2014-4221-a70a-3dd39dd24184";
 const changeUrl = `/api/changes/${changeId}`;
 const openChange = {
   id: changeId, title: "Clarify page tests", status: "open", author: "member@example.test",
-  reviewer: null, note: null, createdAt, items: [{ key: ruleKey, version: 2, before: ruleItem,
+  reviewer: null, note: null, createdAt, items: [{ key: ruleKey, version: 2, beforeVersion: 1, before: ruleItem,
     after: { ...ruleItem, summary: "Check missing page bounds" } }],
 };
 const overlapProblem = { error: "draft_already_in_review", detail: "Reload the item to find its open Change." };

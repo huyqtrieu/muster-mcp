@@ -26,7 +26,7 @@ export const AgentFields = ({ agent, setAgent, locked }: { agent: Agent; setAgen
     <section className="flow" aria-label="Profile instructions">
       {!locked && <TextField label="ID" value={agent.id} onChange={(id) => setAgent({ ...agent, id })}
         hint="Use a single role name, such as reviewer." />}
-      <TextField label="Instructions" value={agent.instructions} rows={5} grow
+      <TextField label="Instructions" value={agent.instructions} rows={3} grow
         onChange={(instructions) => setAgent({ ...agent, instructions })} />
       <ListField label="Definition of done" values={agent.done} rows={3} onChange={(done) => setAgent({ ...agent, done })} />
     </section>

@@ -1,20 +1,23 @@
-import { Collapsible } from "@base-ui/react/collapsible";
-import { ArrowLeft, ChevronDown, History, PencilLine, Radio } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { canAuthor, isActor, itemPath, kindNames } from "../../shared/api/authoring.ts";
+import { ArrowLeft, ChevronLeft, ChevronRight, History } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { canAuthor, isActor, itemPath } from "../../shared/api/authoring.ts";
 import type { Draft, Identity, ItemDetail, ItemVersion, SavedDraft } from "../../shared/api/authoring.ts";
 import { Diagnostics } from "../../shared/standards/diagnostics.tsx";
 import { ItemRecord, itemTitle } from "../../shared/standards/item-record.tsx";
+import { changeTitleFor } from "../../shared/standards/change-title.ts";
 import { kindIcons } from "../../shared/standards/kind-icons.ts";
+import { HistorySwitch, StateStrip } from "../../shared/standards/version-state.tsx";
+import { versionCopy } from "../../shared/standards/version-copy.ts";
 import { DraftEditor } from "./editor/DraftEditor.tsx";
-import { Badge, Button } from "../../shared/ui/primitives.tsx";
-import { SmoothTab, SmoothTabList, SmoothTabPanel, SmoothTabPanels, SmoothTabs } from "../../shared/ui/smooth-tabs.tsx";
+import { Badge } from "../../shared/ui/primitives.tsx";
 import { links } from "../../app/routes.ts";
 import type { CatalogFilters } from "../../app/routes.ts";
+import { ProjectUsage } from "./ProjectUsage.tsx";
 import { SubmitDraft } from "./SubmitDraft.tsx";
 import { displayDate, visibleText } from "../../shared/text.ts";
 import { DetailHeading } from "../../shared/ui/page-heading.tsx";
-import { Empty, Failure, isNotFound, Loading, NotFound } from "../../shared/ui/feedback.tsx";
+import { Empty, Failure, isNotFound, NotFound } from "../../shared/ui/feedback.tsx";
+import { ItemSkeleton, VersionSkeleton } from "../../shared/ui/skeletons.tsx";
 import { JsonSource, SourceDisclosure } from "../../shared/ui/source.tsx";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { VersionHistory } from "./VersionHistory.tsx";
@@ -22,13 +25,23 @@ import { VersionHistory } from "./VersionHistory.tsx";
 type OnSaved = (result: SavedDraft, previous: Draft) => void;
 type OnApproved = (key: string, version: number) => void;
 
-export const Item = ({ itemKey, identity, mcpConnect, filters, onSaved, onApproved }: {
-  itemKey: string; identity: Identity; mcpConnect: boolean; filters: CatalogFilters; onSaved: OnSaved; onApproved: OnApproved;
+/** Where the list, as filtered, goes before and after this item. */
+export type Neighbors = { previous?: string; next?: string };
+
+export const Item = ({ itemKey, identity, mcpConnect, filters, neighbors, onSaved, onApproved }: {
+  itemKey: string; identity: Identity; mcpConnect: boolean; filters: CatalogFilters; neighbors: Neighbors;
+  onSaved: OnSaved; onApproved: OnApproved;
 }) => {
   const { state, reload } = useResource<ItemDetail>(itemPath(itemKey));
   return <>
-    <div><a className="detail-link" href={links.catalog(filters)}><ArrowLeft size={15} aria-hidden="true" />Back to standards</a></div>
-    {"loading" in state ? <Loading what="item" /> : "error" in state
+    <div className="detail-nav">
+      <a className="detail-link back-link" href={links.catalog(filters)}><ArrowLeft size={15} aria-hidden="true" />Back to standards</a>
+      {(neighbors.previous || neighbors.next) && <nav className="detail-pager" aria-label="Standards in this list">
+        {neighbors.previous && <a className="detail-link" href={neighbors.previous}><ChevronLeft size={15} aria-hidden="true" />Previous</a>}
+        {neighbors.next && <a className="detail-link" href={neighbors.next}>Next<ChevronRight size={15} aria-hidden="true" /></a>}
+      </nav>}
+    </div>
+    {"loading" in state ? <ItemSkeleton /> : "error" in state
       ? isNotFound(state.error)
         ? <NotFound what={<>No standard has the key <code>{visibleText(itemKey)}</code>.</>}>
           <p><a href={links.catalog(filters)}>Browse standards</a> or check the link you followed.</p>
@@ -39,39 +52,14 @@ export const Item = ({ itemKey, identity, mcpConnect, filters, onSaved, onApprov
   </>;
 };
 
-/** The draft source and version history for someone who can read but not edit this item. */
-const ReadOnlyWorkspace = ({ history, children }: { history: ReactNode; children: ReactNode }) => {
-  const [tab, setTab] = useState<"editor" | "history">("editor");
-  return <div className="panel flex min-w-0 flex-col">
-    <SmoothTabs value={tab} onValueChange={setTab}>
-      <SmoothTabList aria-label="Configuration workspace">
-        <SmoothTab value="editor"><PencilLine aria-hidden="true" />Editor</SmoothTab>
-        <SmoothTab value="history"><History aria-hidden="true" />History</SmoothTab>
-      </SmoothTabList>
-      <SmoothTabPanels>
-        <SmoothTabPanel value="editor" className="editor-tab">{children}</SmoothTabPanel>
-        <SmoothTabPanel value="history" className="editor-tab">{history}</SmoothTabPanel>
-      </SmoothTabPanels>
-    </SmoothTabs>
+/** The draft source for someone who can read but not edit this item, or the version history in its place. */
+const ReadOnlyWorkspace = ({ history, showHistory, historySwitch, children }: {
+  history: ReactNode; showHistory: boolean; historySwitch: ReactNode; children: ReactNode;
+}) =>
+  <div className="panel flex min-w-0 flex-col">
+    <div className="history-row">{historySwitch}</div>
+    {showHistory ? history : children}
   </div>;
-};
-
-/** What agents receive today, folded to one line above the editor so the draft stays the primary area. */
-const ApprovedView = ({ approved }: { approved: ItemVersion }) => {
-  const summary = itemTitle(approved.item);
-  return <section className="approved-view" aria-labelledby="approved-heading">
-    <Collapsible.Root className="approved-view-fold">
-      <div className="approved-view-head">
-        <h2 id="approved-heading">Approved v{approved.version}<span className="heading-aside">What agents receive today</span></h2>
-        {summary && <p className="approved-view-preview" title={visibleText(summary)}>{visibleText(summary)}</p>}
-        <Collapsible.Trigger render={<Button type="button" variant="ghost" />}>
-          View approved text<ChevronDown className="disclosure-arrow" aria-hidden="true" />
-        </Collapsible.Trigger>
-      </div>
-      <Collapsible.Panel className="approved-view-panel"><ItemRecord item={approved.item} /></Collapsible.Panel>
-    </Collapsible.Root>
-  </section>;
-};
 
 const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, onApproved }: {
   item: ItemDetail; identity: Identity; mcpConnect: boolean; filters: CatalogFilters; reload: () => void;
@@ -81,64 +69,73 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
   const [versions, setVersions] = useState(item.versions);
   const [review, setReview] = useState(item.review);
   const [approved, setApproved] = useState(item.approved);
+  const [showHistory, setShowHistory] = useState(false);
+  // What the draft, with unsaved edits, changes from the approved version; the editor reports it as you type.
+  const [changedFields, setChangedFields] = useState<string[]>();
+  const historyId = useId();
   const draft = saved?.draft ?? item.draft;
   const pending = draft !== null && draft.version !== approved?.version ? draft : null;
   const editable = canAuthor(identity);
   const activeReview = pending && review?.version === pending.version ? review : null;
   const ownsDraft = pending !== null && isActor(identity, pending.author);
   const canSubmit = editable && ownsDraft && !activeReview;
-  const history = <VersionHistory itemKey={item.key} filters={filters}
+  const historySwitch = <HistorySwitch count={versions.length} open={showHistory} controls={historyId}
+    onToggle={() => setShowHistory((open) => !open)} />;
+  const history = <div id={historyId}><VersionHistory itemKey={item.key} filters={filters}
     versions={[...versions].sort((a, b) => b.version - a.version)}
-    approved={approved?.version} pending={pending?.version} />;
+    approved={approved?.version} pending={pending?.version} /></div>;
   const savedContent = draft?.item ?? approved?.item;
   const summary = savedContent && itemTitle(savedContent);
+  // Skills, Templates, Fixtures and Workflows never affect rule selection, so there is nothing to preview for them.
+  const previewable = ["rule", "agent", "stack", "kit", "project", "settings"].includes(item.kind);
+  const editing = !!draft && editable;
+  // What saving does here, said once in the plum cell beside the draft it is about.
+  const note = !editing ? pending && <>Draft by {visibleText(pending.author)}.</>
+    : !pending ? `You’re editing approved v${draft.version}. Saving creates draft v${draft.version + 1} for review.`
+    : activeReview ? `Saving edits here creates v${pending.version + 1}, which isn’t part of that review.`
+    : ownsDraft ? `You’re editing draft v${pending.version}. Saving creates v${pending.version + 1}.`
+    : <>Draft v{pending.version} is by {visibleText(pending.author)}. If you save, you author v{pending.version + 1} and can submit
+      it yourself. Only the author of the saved draft can submit it for review.</>;
   return <>
-    <DetailHeading title={visibleText(summary || item.id)} label={kindNames[item.kind]} icon={kindIcons[item.kind]}
-      identity={summary && summary !== item.id ? visibleText(item.id) : undefined} badges={<>
-        {pending && <Badge variant="draft">Draft v{pending.version}</Badge>}
-        <span role="status"><Badge variant={approved ? "approved" : "secondary"}>
-          {approved ? `Approved v${approved.version}` : "Not approved"}
-        </Badge></span>
-        <span className={activeReview ? "inline-flex" : "sr-only"} role="status">
-          {activeReview && <a className="detail-link" href={links.change(activeReview.changeId)}>In review</a>}
-        </span>
-      </>} />
-    <div className="item-layout">
-    <section className="item-status" aria-labelledby="item-status-heading">
-      <h2 id="item-status-heading" className="section-heading"><Radio size={16} aria-hidden="true" />Status</h2>
-      <dl className="item-facts">
-        <div><dt>Reaches agents</dt><dd>{approved
-          ? mcpConnect ? `Approved v${approved.version}, through MCP for members with a token` : `Approved v${approved.version}; this server doesn’t serve MCP`
-          : "Nothing yet. A review must approve a version first."}</dd></div>
-        {pending && <div><dt>Draft by</dt><dd>{visibleText(pending.author)}</dd></div>}      </dl>
-      {pending && editable && !activeReview && !ownsDraft && <p className="muted">Only the author of the saved draft can submit it for review.</p>}
-    </section>
+    <DetailHeading title={visibleText(summary || item.id)} icon={kindIcons[item.kind]}
+      identity={summary && summary !== item.id ? visibleText(item.id) : undefined} />
+    <div className={["item-layout", item.kind === "project" && "has-usage", (item.kind === "project" || canSubmit) && "has-rail"].filter(Boolean).join(" ")}>
+    {/* The two states are live, so an approval or a review found after submitting is announced. */}
+    <div className="item-status">
+      <StateStrip live
+        approved={approved ? {
+          version: approved.version, href: links.version(item.key, approved.version, filters),
+          summary: mcpConnect ? "Through MCP, for members with a token." : "This server doesn’t serve MCP.",
+        } : undefined}
+        proposed={pending ? {
+          version: pending.version, inReview: !!activeReview,
+          changeHref: activeReview ? links.change(activeReview.changeId) : undefined,
+        } : undefined}
+        changedFields={approved ? changedFields : undefined} note={note}
+        actions={previewable && <a className="detail-link" href={links.preview({
+          with: item.key,
+          ...(item.kind === "agent" ? { role: item.id } : item.kind === "project" ? { project: item.id }
+            : savedContent?.kind === "rule" && savedContent.when.projects?.length === 1 ? { project: savedContent.when.projects[0] } : {}),
+        })}>Preview where this applies</a>} />
+    </div>
     <div className="item-main">
-    {activeReview && pending && <div className="notice warning" role="note">
-      Draft v{pending.version} is in review. <a href={links.change(activeReview.changeId)}>Open the Change</a>.
-      {editable && <> Saving edits here creates v{pending.version + 1}, which isn’t part of that review.</>}
-    </div>}
-    {pending && approved && <ApprovedView approved={approved} />}
-    {saved && <div className="notice" role="status">Draft v{saved.draft.version} saved.</div>}
-    {saved && <Diagnostics entries={saved.warnings} title="Save warnings" />}
-    {draft && editable
-      ? <DraftEditor key={draft.etag} initial={draft.item} existing={{ key: item.key, etag: draft.etag }}
+    {editing
+      ? <DraftEditor key={draft.etag} approved={approved ?? undefined} initial={draft.item} existing={{ key: item.key, etag: draft.etag }}
         justSaved={saved?.draft.etag === draft.etag}
-        history={history}
-        saveNote={pending
-          ? ownsDraft ? `You’re editing draft v${pending.version}. Saving creates v${pending.version + 1}.`
-            : `Draft v${pending.version} is by ${visibleText(pending.author)}. If you save, you author v${pending.version + 1} and can submit it yourself.`
-          : `You’re editing approved v${draft.version}. Saving creates draft v${draft.version + 1} for review.`}
+        history={history} historySwitch={historySwitch} showHistory={showHistory} onShowHistory={setShowHistory}
+        onChangedFields={setChangedFields} saveWarnings={saved && <Diagnostics entries={saved.warnings} title="Save warnings" />}
         onReload={reload} onSaved={(result) => {
           setSaved(result);
           setVersions((current) => [result.draft, ...current.filter((entry) => entry.version !== result.draft.version)]);
           onSaved(result, draft);
         }} />
-      : <ReadOnlyWorkspace history={history}>
+      : <ReadOnlyWorkspace history={history} showHistory={showHistory} historySwitch={historySwitch}>
         {draft ? <JsonSource value={draft.item} label="Draft source" /> : <Empty>No saved draft is available to edit.</Empty>}
       </ReadOnlyWorkspace>}
     </div>
-    {canSubmit && <div className="item-submit"><SubmitDraft itemKey={item.key} draft={pending}
+    {item.kind === "project" && <div className="item-usage"><ProjectUsage projectId={item.id} /></div>}
+    {canSubmit && <div className="item-submit"><SubmitDraft key={pending.etag} itemKey={item.key} draft={pending}
+      suggestedTitle={changeTitleFor(pending.item, approved !== null)}
       onReviewFound={(found) => setReview((current) => current && current.version > found.version ? current : found)}
       onApproved={(found) => {
         setApproved((current) => current && current.version > found.version ? current : found);
@@ -148,21 +145,39 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
   </>;
 };
 
+/** Which version this is: the approved one reaching agents, the draft proposed, or one either has replaced. */
+const VersionKicker = ({ version, approved, draft }: { version: number; approved?: number; draft?: number }) => {
+  const isDraft = draft === version && version !== approved;
+  return <p className="detail-kicker">
+    <span>{versionCopy.version(version)}</span>
+    {version === approved ? <><Badge variant="success">{versionCopy.approvedBadge(version)}</Badge><span>{versionCopy.approvedHeading}</span></>
+      : isDraft ? <><Badge variant="warning">{versionCopy.draftBadge(version)}</Badge><span>{versionCopy.proposedHeading}</span></>
+      : approved !== undefined || draft !== undefined ? <Badge variant="outline">{versionCopy.superseded}</Badge> : null}
+  </p>;
+};
+
 export const Version = ({ itemKey, version, filters }: { itemKey: string; version: number; filters: CatalogFilters }) => {
   const { state, reload } = useResource<ItemVersion>(`${itemPath(itemKey)}/versions/${version}`);
-  const saved = "data" in state ? state.data : undefined;
+  // The item says which version is approved and which is the draft; the page still works without it.
+  const { state: itemState } = useResource<ItemDetail>(itemPath(itemKey));
+  const detail = "data" in itemState ? itemState.data : undefined;
+  const id = itemKey.slice(itemKey.indexOf(":") + 1);
+  const title = "data" in state ? itemTitle(state.data.item) : null;
+  const approved = detail?.approved?.version;
   return <>
-    <div><a className="detail-link" href={links.item(itemKey, filters)}><ArrowLeft size={15} aria-hidden="true" />Back to {visibleText(itemKey.slice(itemKey.indexOf(":") + 1))}</a></div>
-    <DetailHeading title={`Version ${version}`} identity={visibleText(itemKey)} icon={History}
-      label={saved ? kindNames[saved.item.kind] : undefined} />
-    {"loading" in state ? <Loading what="version" /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
+    <div><a className="detail-link back-link" href={links.item(itemKey, filters)}><ArrowLeft size={15} aria-hidden="true" />Back to {visibleText(id)}</a></div>
+    <DetailHeading title={visibleText(title || id)} identity={visibleText(itemKey)} icon={History}
+      kicker={<VersionKicker version={version} approved={approved} draft={detail?.draft?.version} />}
+      meta={approved !== undefined && approved !== version &&
+        <a className="detail-link" href={links.version(itemKey, approved, filters)}>{versionCopy.viewApprovedVersion(approved)}</a>} />
+    {"loading" in state ? <VersionSkeleton /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
       <section className="panel version-card" aria-label="Saved version">
         <dl className="version-strip">
           <div><dt>Author</dt><dd>{visibleText(state.data.author)}</dd></div>
           <div><dt>Saved</dt><dd><time dateTime={state.data.createdAt}>{displayDate(state.data.createdAt)}</time></dd></div>
           <div><dt>Digest</dt><dd><code>{visibleText(state.data.digest)}</code></dd></div>
         </dl>
-        <ItemRecord item={state.data.item} heading="h2" />
+        <ItemRecord item={state.data.item} heading="h2" titled />
         <SourceDisclosure label="View JSON"><JsonSource value={state.data.item} label="Saved version source" /></SourceDisclosure>
       </section>}
   </>;

@@ -156,7 +156,56 @@ const holdButton = async (button, { keyboard = false, ms = 1500 } = {}) => {
   await page.mouse.up();
 };
 
+/**
+ * Holds every request to the API path `pathname` until `release()`, then lets `fixture` answer it, so a case can look at
+ * a screen while that one request is still loading. `arrived` settles when the first held request comes in. The hold
+ * ends with the case, so a request still held then doesn't keep the server open.
+ */
+const holdApi = (t, pathname, fixture) => {
+  const gate = Promise.withResolvers();
+  const arrived = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  return {
+    fixture: async (req, res, url) => {
+      if (url.pathname === pathname) {
+        arrived.resolve();
+        await gate.promise;
+      }
+      return fixture(req, res, url);
+    },
+    arrived: arrived.promise,
+    release: () => gate.resolve(),
+  };
+};
+
 /** The app's toast region, which announces every toast politely. */
 const toasts = (page) => page.getByRole("status", { name: "Notifications", exact: true });
 
-export { reply, body, openConsole, identityFixture, chooseOption, endDemoSession, openAccountMenu, holdButton, toasts };
+/**
+ * The `GET /api/changes` reply for `changes`: all of them without `limit`, as the dashboard asks, otherwise one page with
+ * its `total` and per-status `counts`, as the server returns it.
+ */
+const changePage = (changes, url, me = "member@example.test") => {
+  // `author=me` limits the list, and its counts, to the signed-in persona's own Changes, newest first when unpaged.
+  if (url.searchParams.get("author") === "me") {
+    const own = changes.filter((change) => change.author === me);
+    // The unpaged list is newest first, as the servers return it.
+    if (!url.searchParams.has("limit")) own.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    const rest = new URL(url);
+    rest.searchParams.delete("author");
+    return changePage(own, rest, me);
+  }
+  if (!url.searchParams.has("limit")) return { changes };
+  const status = url.searchParams.get("status");
+  const limit = Number(url.searchParams.get("limit"));
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  // Every status leads with the open Changes, like the servers do; the open list itself starts with the oldest.
+  const byAge = (list) => [...list].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const matching = status ? status === "open" ? byAge(changes.filter((change) => change.status === "open")) : changes.filter((change) => change.status === status)
+    : [...changes.filter((change) => change.status === "open"), ...changes.filter((change) => change.status !== "open")];
+  const count = (value) => changes.filter((change) => change.status === value).length;
+  return { changes: matching.slice(offset, offset + limit), total: matching.length,
+    counts: { all: changes.length, open: count("open"), approved: count("approved"), rejected: count("rejected") } };
+};
+
+export { changePage, reply, body, openConsole, identityFixture, holdApi, chooseOption, endDemoSession, openAccountMenu, holdButton, toasts };

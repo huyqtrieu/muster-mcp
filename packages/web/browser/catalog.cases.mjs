@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contrastAgainstSurface } from "./contrast.mjs";
-import { reply, body, openConsole, identityFixture, chooseOption } from "./harness.mjs";
+import { reply, body, openConsole, identityFixture, chooseOption, toasts } from "./harness.mjs";
 import { ruleKey, ruleUrl, ruleItem, version, ruleDetail } from "./fixtures.mjs";
 
-test("searching Standards by kind and text can load another page without losing the filters", async (t) => {
+test("searching Standards by kind and text reads every page without losing the filters", async (t) => {
   const rule = { key: "rule:paging/orders", kind: "rule", id: "paging/orders",
     draftVersion: 2, approvedVersion: 1, etag: '"orders-2"' };
   const nextRule = { key: "rule:paging/shipping", kind: "rule", id: "paging/shipping",
@@ -80,7 +80,6 @@ test("searching Standards by kind and text can load another page without losing 
   await page.getByRole("searchbox", { name: "Search standards" }).press("Enter");
   await page.getByRole("link", { name: "paging/orders" }).waitFor();
   await page.getByText("Approved v1", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Load more" }).click();
   await page.getByRole("link", { name: "paging/shipping" }).waitFor();
   await page.getByRole("link", { name: "paging/orders" }).waitFor();
 });
@@ -121,10 +120,9 @@ test("the Standards catalog shows matching evidence and lets authors recover fro
   }), { initialHash: `#/standards?${filters}`, viewport: { width: 320, height: 720 }, hasTouch: true });
   const catalog = page.getByRole("region", { name: "Standards catalog" });
   const status = catalog.getByRole("status");
-  await status.and(page.getByText("1 standard shown. No more results.", { exact: true })).waitFor();
+  await status.and(page.getByText("1 standard", { exact: true })).waitFor();
   const statusNode = await status.elementHandle();
   const search = catalog.getByRole("searchbox", { name: "Search standards", exact: true });
-  const label = catalog.getByText("Search standards", { exact: true });
   const matchingRule = catalog.getByRole("link", { name: /^Check retry windows db\/windows / });
   await matchingRule.waitFor();
   const techStack = matchingRule.locator(".catalog-stack");
@@ -136,9 +134,7 @@ test("the Standards catalog shows matching evidence and lets authors recover fro
   for (const [width, theme] of [[320, "light"], [360, "light"], [1280, "light"], [1280, "dark"], [360, "dark"], [320, "dark"]]) {
     await page.setViewportSize({ width, height: 720 });
     await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
-    const labelBounds = await label.boundingBox();
-    assert.ok(labelBounds && labelBounds.width > 1 && labelBounds.height > 1, "the search label stays visible");
-    assert.ok(await label.evaluate(contrastAgainstSurface, "color") >= 4.5, "search label contrast");
+    assert.equal(await search.getAttribute("placeholder"), "Search", "the heading names the list, so the search box only says Search");
     assert.ok(await status.evaluate(contrastAgainstSurface, "color") >= 4.5, "results status contrast");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px ${theme} reflow`);
     if (width === 1280) {
@@ -152,29 +148,25 @@ test("the Standards catalog shows matching evidence and lets authors recover fro
 
   // Typing searches after a short pause; until then the shown results stay put.
   await search.fill("retry");
-  assert.equal(await status.textContent(), "1 standard shown. No more results.");
-  const labelBounds = await label.boundingBox();
-  assert.ok(labelBounds && labelBounds.width > 1 && labelBounds.height > 1, "the search label stays visible after typing");
+  assert.equal(await status.textContent(), "1\xa0standard");
   await catalog.getByRole("alert").getByText("Couldn't load standards.", { exact: true }).waitFor();
   assert.equal(await page.getByText("Fixture backend details").count(), 0);
   const committed = new URL(page.url()).hash;
   assert.deepEqual(Object.fromEntries(new URLSearchParams(committed.split("?")[1])),
     { ...Object.fromEntries(new URLSearchParams(filters)), q: "retry" });
   await catalog.getByRole("button", { name: "Try again", exact: true }).press("Enter");
-  await status.and(page.getByText("1 standard shown. More results available.", { exact: true })).waitFor();
+  await status.and(page.getByText("2 standards", { exact: true })).waitFor();
   assert.equal(new URL(page.url()).hash, committed);
   assert.equal(await search.inputValue(), "retry");
-  await catalog.getByRole("button", { name: "Load more", exact: true }).press("Enter");
-  await status.and(page.getByText("2 standards shown. No more results.", { exact: true })).waitFor();
-  await catalog.getByRole("link", { name: /^db\/retry Rule .* Draft v2 Approved v1$/u }).waitFor();
+  await catalog.getByRole("link", { name: /^db\/retry Rule .* Approved v1 Draft v2$/u }).waitFor();
 
   await search.fill("missing guidance");
   await search.press("Enter");
-  await status.and(page.getByText("0 standards shown. No more results.", { exact: true })).waitFor();
+  await status.and(page.getByText("0 standards", { exact: true })).waitFor();
   assert.equal(await statusNode.evaluate((node) => node.isConnected), true, "the live region stays mounted across requests");
   await search.and(page.locator(":focus")).waitFor();
   await catalog.getByRole("button", { name: "Clear filters", exact: true }).filter({ hasText: "Clear filters" }).press("Enter");
-  await catalog.getByRole("link", { name: "nestjs Stack Draft v1", exact: true }).waitFor();
+  await catalog.getByRole("link", { name: "nestjs Stack Not approved Draft v1", exact: true }).waitFor();
   await catalog.getByRole("button", { name: "Add filter", exact: true }).and(page.locator(":focus")).waitFor();
   assert.equal(new URL(page.url()).hash, "#/standards");
   assert.equal(await search.inputValue(), "");
@@ -209,7 +201,6 @@ test("the filtered catalog keeps loaded results for unchanged titles and refresh
   }), { viewport: { width: 1440, height: 900 } });
   await page.goto(new URL(`#/standards?${new URLSearchParams({ kind: "rule", q: search })}`, page.url()).href);
   const catalog = page.getByRole("region", { name: "Standards catalog" });
-  await catalog.getByRole("button", { name: "Load more" }).click();
   const secondPage = catalog.getByRole("link", { name: /^Check shipping page bounds/ });
   await secondPage.waitFor();
   await catalog.getByRole("link", { name: /^Check page bounds/ }).click();
@@ -223,7 +214,7 @@ test("the filtered catalog keeps loaded results for unchanged titles and refresh
 
   await summary.fill("Check empty results");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await catalog.getByRole("status").getByText("1 standard shown. No more results.", { exact: true }).waitFor();
+  await catalog.getByRole("status").getByText("1 standard", { exact: true }).waitFor();
   assert.equal(await catalog.getByRole("link", { name: /paging\/orders/ }).count(), 0);
   assert.equal(await secondPage.isVisible(), true);
   assert.equal(await catalog.getByRole("searchbox", { name: "Search standards" }).inputValue(), search);
@@ -259,7 +250,7 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   await page.getByRole("searchbox", { name: "Search standards" }).fill("paging");
   await page.waitForURL(/#\/standards\?kind=rule&q=paging$/);
   const catalog = page.getByRole("region", { name: "Standards catalog" });
-  const orderRule = catalog.getByRole("link", { name: "paging/orders Rule Draft v2 Approved v1", exact: true });
+  const orderRule = catalog.getByRole("link", { name: "paging/orders Rule Approved v1 Draft v2", exact: true });
   await orderRule.waitFor();
   await orderRule.click();
   await page.getByLabel("Body", { exact: true }).waitFor();
@@ -279,13 +270,13 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   await summary.fill("Unsaved readable title");
   await changeTitle.fill("Unsaved proposal title");
   assert.equal(await page.locator(".catalog-detail").getByRole("tablist").count(), 1);
-  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Version history (2)", exact: true }).click();
   await page.getByRole("region", { name: "Version history" }).waitFor();
   assert.equal(await summary.isVisible(), false);
-  // Submitting sits in the status rail beside the editor, so it stays put while History is open.
+  // Submitting sits in the status rail beside the editor, so it stays put while the history is open.
   assert.equal(await changeTitle.isVisible(), true);
   assert.equal(await page.getByLabel("Approved source", { exact: true }).count(), 0);
-  await page.getByRole("tab", { name: "Content", exact: true }).click();
+  await page.getByRole("tab", { name: "Content, has changes", exact: true }).click();
   assert.equal(await summary.inputValue(), "Unsaved readable title");
   assert.equal(await changeTitle.inputValue(), "Unsaved proposal title");
   assert.equal(page.url(), detailUrl);
@@ -302,7 +293,7 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   await page.setViewportSize({ width: 390, height: 844 });
   await catalog.waitFor({ state: "hidden" });
   await page.getByRole("link", { name: "Back to standards", exact: true }).click();
-  await catalog.getByRole("link", { name: "paging/shipping Rule Draft v1", exact: true }).waitFor();
+  await catalog.getByRole("link", { name: "paging/shipping Rule Not approved Draft v1", exact: true }).waitFor();
   assert.equal(await catalog.getByRole("searchbox").inputValue(), "paging");
   assert.equal(await catalog.getByRole("radio", { name: "Rules", exact: true }).isChecked(), true);
   assert.equal(new URL(page.url()).hash, "#/standards?kind=rule&q=paging");
@@ -335,7 +326,7 @@ test("Standards is one catalog page whose kind filter applies and clears in plac
     await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
     assert.equal(await standardsLink.getAttribute("aria-current"), "page");
     assert.equal(await page.title(), "Standards | Muster");
-    assert.equal((await page.getByRole("navigation", { name: "Breadcrumb" }).textContent()).trim(), "WorkspaceStandards");
+    assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), 0, "the top bar carries no crumb");
   };
 
   for (const name of ["Rules", "Projects", "Agent Profiles"]) assert.equal(await navigation.getByRole("link", { name }).count(), 0);
@@ -404,7 +395,7 @@ test("narrow catalog rows give long IDs room above their version badges", async 
     },
   }));
   await page.setViewportSize({ width: 320, height: 660 });
-  const row = page.getByRole("link", { name: `${id} Rule Draft v999 Approved v998`, exact: true });
+  const row = page.getByRole("link", { name: `${id} Rule Approved v998 Draft v999`, exact: true });
   await row.waitFor();
   const label = await row.getByText(id, { exact: true }).boundingBox();
   const draft = await row.getByText("Draft v999", { exact: true }).boundingBox();
@@ -471,7 +462,7 @@ test("admin labels can be selected in a draft and reused when filtering Standard
   };
   await chooseClassification(page.getByRole("region", { name: "Classification", exact: true }));
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   await navigation.getByRole("link", { name: "Standards", exact: true }).click();
   const addFilter = page.getByRole("button", { name: "Add filter", exact: true });
   const picker = page.getByRole("dialog", { name: "Add filter", exact: true });
@@ -520,16 +511,16 @@ test("Standards search runs as you type, clears in place and keeps the / shortcu
   await search.and(page.locator(":focus")).waitFor();
   await page.keyboard.type("orders", { delay: 20 });
   await page.waitForURL(/#\/standards\?q=orders$/);
-  await page.getByText("No items match these filters.", { exact: true }).waitFor();
+  await page.getByText("No standards match “orders”.", { exact: true }).waitFor();
   assert.deepEqual(queries.filter(Boolean), ["orders"], "typing searches once it pauses, not on every key");
-  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await page.locator(".empty-state").getByRole("button", { name: "Clear search", exact: true }).click();
   await page.waitForURL(/#\/standards$/);
   await search.and(page.locator(":focus")).waitFor();
-  assert.equal(await search.inputValue(), "");
+  await page.waitForFunction(() => document.querySelector('input[type="search"]')?.value === "");
   await search.fill("bounds");
   await search.press("Enter");
   await page.waitForURL(/#\/standards\?q=bounds$/);
-  await page.getByText("No items match these filters.", { exact: true }).waitFor();
+  await page.getByText("No standards match “bounds”.", { exact: true }).waitFor();
   assert.equal(queries.filter((query) => query === "bounds").length, 1, "Enter searches at once and the pause adds nothing");
 });
 
@@ -576,7 +567,7 @@ test("a member drafts a skill and submits it for review", async (t) => {
     },
   }), { viewport: { width: 1440, height: 900 } });
   await page.getByRole("link", { name: "New draft" }).click();
-  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Skill");
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Skill");
   const editor = page.getByRole("form", { name: "Skill editor", exact: true });
   await editor.waitFor();
   await page.getByText("Teaches agents how to do a kind of work.", { exact: true }).waitFor();
@@ -596,7 +587,7 @@ test("a member drafts a skill and submits it for review", async (t) => {
   assert.equal(await monospace(draftBody), true, "the body is edited in mono");
   await editor.getByText(`${skill.body.length} / 20,000 characters`, { exact: true }).waitFor();
   await editor.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Open draft", exact: true }).click();
   await page.getByRole("heading", { name: skill.name, exact: true }).waitFor();
   assert.equal(await page.getByRole("textbox", { name: "Body", exact: true }).inputValue(), skill.body);
@@ -650,7 +641,7 @@ test("the standards list filters templates", async (t) => {
 test("a body over 20,000 characters cannot be saved", async (t) => {
   const page = await openConsole(t, identityFixture());
   await page.getByRole("link", { name: "New draft" }).click();
-  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Template");
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Template");
   const editor = page.getByRole("form", { name: "Template editor", exact: true });
   await editor.waitFor();
   await editor.getByRole("textbox", { name: "Name", exact: true }).fill("Pull request description");
@@ -687,8 +678,9 @@ async function newProjectDraft(t, saves) {
     },
   }), { viewport: { width: 1440, height: 900 } });
   await page.getByRole("link", { name: "New draft" }).click();
-  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Project");
+  await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).check();
   const editor = page.getByRole("form", { name: "Project editor", exact: true });
+  await editor.getByRole("tab", { name: "Git workflow", exact: true }).click();
   const model = editor.getByRole("combobox", { name: "Git model", exact: true });
   await model.waitFor();
   return {
@@ -727,7 +719,7 @@ test("choosing Git flow fills the base and protected branches", async (t) => {
   assert.equal(await shown(model), "Git flow");
   assert.equal(await editor.getByRole("region", { name: "Editor diagnostics" }).count(), 0);
   await save.click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   assert.deepEqual(saves.at(-1).git, gitFlow);
 });
 
@@ -756,7 +748,7 @@ test("editing a preset field shows Custom", async (t) => {
   assert.equal(await base.inputValue(), "main");
   assert.equal(await branches.inputValue(), "main");
   await save.click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   assert.deepEqual(saves.at(-1).git, { base_branch: "main", protected_branches: ["main"] });
 });
 
@@ -775,6 +767,8 @@ test("None removes the Git workflow", async (t) => {
       if (url.pathname === `${path}/draft` && req.method === "PUT") {
         saved = await body(req);
         reply(res, 200, { key, draft: { ...version(3, saved), etag: '"checkout-3"' }, warnings: [] });
+      } else if (url.pathname === `${path}/versions/1`) {
+        reply(res, 200, version(1, project));
       } else if (url.pathname === path) {
         const { item: _item, ...info } = version(2, project);
         reply(res, 200, { key, kind: "project", id: "checkout", review: null,
@@ -785,23 +779,27 @@ test("None removes the Git workflow", async (t) => {
     },
   }), { viewport: { width: 1440, height: 900 }, initialHash: "#/standards/items/project%3Acheckout" });
   const editor = page.getByRole("form", { name: "Project editor", exact: true });
+  const gitTab = editor.getByRole("tab", { name: "Git workflow", exact: true });
   const model = editor.getByRole("combobox", { name: "Git model", exact: true });
-  await model.waitFor();
-  assert.equal(await shown(model), "Git flow");
 
-  await page.getByRole("button", { name: "View approved text" }).click();
-  const approved = page.getByRole("region", { name: /Approved v1/ });
+  // The approved text is a page of its own, linked from the state strip.
+  await page.getByRole("link", { name: "View approved text" }).click();
+  const approved = page.getByRole("region", { name: "Saved version" });
   const baseShown = approved.locator("dt", { hasText: "Git workflow · Base branch" }).locator("+ dd");
   assert.equal(await baseShown.textContent(), "develop");
   assert.equal(await monospace(baseShown.locator("code")), true, "branch names are shown literally in mono");
   assert.equal(await approved.locator("dt", { hasText: "Git workflow · Protected branches" }).locator("+ dd").textContent(),
     "develop, hotfix/*, main, release/*");
+  await page.goBack();
+  await gitTab.click();
+  await model.waitFor();
+  assert.equal(await shown(model), "Git flow");
 
   await chooseOption(model, "None");
   await editor.getByRole("textbox", { name: "Base branch", exact: true }).waitFor({ state: "detached" });
   assert.equal(await editor.getByText(/^Agents can.t push to:/).count(), 0);
   await editor.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v3 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v3 saved", { exact: true }).waitFor();
   assert.equal("git" in saved, false, "the saved draft has no Git workflow");
   assert.equal(saved.id, "checkout");
 });
@@ -841,6 +839,384 @@ test("an invalid branch pattern blocks saving with a message", async (t) => {
   assert.equal(await branches.getAttribute("aria-invalid"), null);
   assert.equal(await save.isDisabled(), false);
   await save.click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   assert.deepEqual(saves.at(-1).git, { base_branch: "main", protected_branches: ["main", "release/*"] });
+});
+
+test("the Tech stack column appears only when a listed item has a Tech stack label", async (t) => {
+  const row = (id, classification) => ({ key: `rule:${id}`, kind: "rule", id, summary: `Rule ${id}`, draftVersion: 1,
+    approvedVersion: 1, etag: `"${id}"`, draftAuthor: null, inReview: false, classification });
+  const rows = { current: [row("a", { roles: ["coder"] }), row("b", { tags: ["retry"] })] };
+  const page = await openConsole(t, identityFixture({
+    classificationEnabled: true,
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      reply(res, 200, { items: rows.current, next: null });
+      return true;
+    },
+  }), { initialHash: "#/standards" });
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  await catalog.getByRole("link", { name: /^Rule a / }).waitFor();
+  assert.equal(await catalog.getByText("Tech stack", { exact: true }).count(), 0);
+  rows.current = [row("c", { stacks: ["nestjs"] }), row("d", {})];
+  await page.reload();
+  await catalog.getByRole("link", { name: /^Rule c / }).waitFor();
+  await catalog.locator(".catalog-table-heading").getByText("Tech stack", { exact: true }).waitFor();
+});
+
+const bulkRules = (count) => Array.from({ length: count }, (_, index) => {
+  const number = String(index + 1).padStart(4, "0");
+  return { key: `rule:bulk/r${number}`, kind: "rule", id: `bulk/r${number}`, summary: `Bulk rule ${number}`,
+    draftVersion: 1, approvedVersion: null, etag: `"bulk-${number}"` };
+});
+/** Serves rows through the cursor API, `size` at a time; the cursor is the offset of the next row. */
+const bulkRoute = (rows, size = 50) => (_req, res, url) => {
+  if (url.pathname !== "/api/items") return false;
+  const start = Number(url.searchParams.get("after") ?? 0);
+  reply(res, 200, { items: rows.slice(start, start + size), next: start + size < rows.length ? String(start + size) : null });
+  return true;
+};
+const paginationOf = (page) => page.getByRole("navigation", { name: "Pagination", exact: true });
+const listedRows = (page) => page.getByRole("list", { name: "Standards items", exact: true }).getByRole("listitem");
+
+// Task 10 (U1, U2): a review-state filter in the address, and Previous / Next on item pages.
+const statusRows = [
+  { key: "rule:s/approved", kind: "rule", id: "s/approved", summary: "Approved rule", approvedVersion: 1, draftVersion: 1, etag: '"a"', inReview: false },
+  { key: "rule:s/draft", kind: "rule", id: "s/draft", summary: "Draft rule", approvedVersion: null, draftVersion: 1, etag: '"d"', inReview: false },
+  { key: "rule:s/review", kind: "rule", id: "s/review", summary: "Review rule", approvedVersion: 1, draftVersion: 2, etag: '"r"', inReview: true },
+];
+const statusRoute = (_req, res, url) => {
+  if (url.pathname === "/api/items") return reply(res, 200, { items: statusRows, next: null }), true;
+  const row = statusRows.find((entry) => url.pathname === `/api/items/${encodeURIComponent(entry.key)}`);
+  if (!row) return false;
+  const detail = ruleDetail(row.draftVersion, { ...ruleItem, id: row.id, summary: row.summary }, row.approvedVersion);
+  reply(res, 200, { ...detail, key: row.key, id: row.id });
+  return true;
+};
+
+test("Standards filters by review state, keeps it in the address and clears it", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: statusRoute }), { initialHash: "#/standards", reducedMotion: "reduce" });
+  const list = page.getByRole("list", { name: "Standards items", exact: true });
+  await list.getByRole("listitem").nth(2).waitFor();
+  const status = page.getByRole("radiogroup", { name: "Status", exact: true });
+  assert.equal(await status.getByRole("radio", { name: "All", exact: true }).isChecked(), true);
+  await status.getByRole("radio", { name: "In review", exact: true }).click();
+  await page.waitForURL(/#\/standards\?status=review$/);
+  await list.getByText("Draft rule").waitFor({ state: "detached" });
+  await list.getByText("Review rule").waitFor();
+  assert.equal(await list.getByRole("listitem").count(), 1);
+  await status.getByRole("radio", { name: "Draft", exact: true }).click();
+  await page.waitForURL(/status=draft$/);
+  await list.getByText("Review rule").waitFor({ state: "detached" });
+  await list.getByText("Draft rule").waitFor();
+  assert.equal(await list.getByRole("listitem").count(), 1);
+  await status.getByRole("radio", { name: "Approved", exact: true }).click();
+  await page.waitForURL(/status=approved$/);
+  await list.getByText("Draft rule").waitFor({ state: "detached" });
+  await list.getByText("Approved rule").waitFor();
+  assert.equal(await list.getByRole("listitem").count(), 1);
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.waitForURL(/#\/standards$/);
+  await list.getByRole("listitem").nth(2).waitFor();
+  assert.equal(await status.getByRole("radio", { name: "All", exact: true }).isChecked(), true);
+  // A deep link starts filtered.
+  await page.goto(new URL("#/standards?status=draft", page.url()).href);
+  await page.reload();
+  await list.getByText("Draft rule").waitFor();
+  await list.getByText("Review rule").waitFor({ state: "detached" });
+  assert.equal(await list.getByRole("listitem").count(), 1);
+});
+
+test("an item steps to the previous and next standard in the filtered list", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: statusRoute }),
+    { initialHash: "#/standards/items/rule%3As%2Fdraft", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const detail = page.getByRole("region", { name: "Item detail", exact: true });
+  await detail.getByRole("link", { name: "Next", exact: true }).waitFor();
+  await detail.getByRole("link", { name: "Previous", exact: true }).waitFor();
+  await detail.getByRole("link", { name: "Next", exact: true }).click();
+  await page.waitForURL(/items\/rule%3As%2Freview$/);
+  await detail.getByRole("link", { name: "Next", exact: true }).waitFor({ state: "detached" });
+  await detail.getByRole("link", { name: "Previous", exact: true }).waitFor();
+  // With a filter, neighbours come from the filtered list and the hash keeps it.
+  await page.goto(new URL("#/standards/items/rule%3As%2Fdraft?status=approved", page.url()).href);
+  await page.reload();
+  await detail.getByRole("heading", { level: 1 }).waitFor();
+  assert.equal(await detail.getByRole("link", { name: "Previous", exact: true }).count(), 0, "a filtered-out item has no neighbours");
+  await page.goto(new URL("#/standards/items/rule%3As%2Fapproved?status=approved", page.url()).href);
+  await page.reload();
+  await page.getByRole("link", { name: /^Approved rule/ }).waitFor();
+  assert.equal(await detail.getByRole("link", { name: /^(Previous|Next)$/ }).count(), 0, "one match has no neighbours");
+});
+
+test("Standards pages 25 at a time with numbered pages and a range", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }), { viewport: { width: 1280, height: 900 } });
+  const pagination = paginationOf(page);
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  assert.equal(await listedRows(page).count(), 25);
+  assert.equal(await pagination.getByRole("link", { name: "Page 1", exact: true }).getAttribute("aria-current"), "page");
+  assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), null);
+
+  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/standards?page=2");
+  assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), "page");
+  await page.getByRole("link", { name: /^Bulk rule 0026/ }).waitFor();
+
+  await pagination.getByRole("link", { name: "Page 3", exact: true }).click();
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+  assert.equal(await listedRows(page).count(), 10);
+  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).getAttribute("aria-current"), "page");
+
+  await pagination.getByRole("link", { name: "Previous", exact: true }).click();
+  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  await page.goBack();
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+});
+
+test("a filter change returns to page 1", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
+    { initialHash: "#/standards?page=2", viewport: { width: 1280, height: 900 } });
+  const pagination = paginationOf(page);
+  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  await page.getByRole("radiogroup", { name: "Kind", exact: true }).getByRole("radio", { name: "Rules", exact: true }).check();
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule");
+
+  await page.goto(new URL("#/standards?page=3", page.url()).href);
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+  await page.getByRole("searchbox", { name: "Search standards" }).fill("bulk");
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/standards?q=bulk");
+});
+
+test("a deep link past the last page shows the last page", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
+    { initialHash: "#/standards?page=9", viewport: { width: 1280, height: 900 } });
+  const pagination = paginationOf(page);
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).getAttribute("aria-current"), "page");
+  assert.equal(await listedRows(page).count(), 10);
+});
+
+test("opening an item keeps the list on its page", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
+    { initialHash: "#/standards?page=2", viewport: { width: 1440, height: 900 } });
+  await page.getByRole("link", { name: /^Bulk rule 0030/ }).click();
+  const pagination = paginationOf(page);
+  await pagination.getByText("Page 2 of 3", { exact: true }).waitFor();
+  assert.match(new URL(page.url()).hash, /^#\/standards\/items\/rule%3Abulk%2Fr0030\?page=2$/);
+  assert.equal(await page.getByRole("link", { name: /^Bulk rule 0030/ }).getAttribute("aria-current"), "page");
+  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).count(), 0, "the narrow list shows no number row");
+  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await pagination.getByText("Page 3 of 3", { exact: true }).waitFor();
+  assert.match(new URL(page.url()).hash, /^#\/standards\/items\/rule%3Abulk%2Fr0030\?page=3$/);
+  assert.equal(await page.getByRole("list", { name: "Standards items" }).getByRole("listitem").count(), 10);
+});
+
+test("the pagination fits 320px", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(300)) }),
+    { initialHash: "#/standards?page=6", viewport: { width: 320, height: 720 }, hasTouch: true });
+  const pagination = paginationOf(page);
+  await pagination.getByText("126–150 of 300", { exact: true }).waitFor();
+  assert.equal(await pagination.getByRole("link", { name: "Page 12", exact: true }).count(), 1);
+  assert.equal(await pagination.getByRole("link", { name: "Page 9", exact: true }).count(), 0, "gaps collapse to an ellipsis");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme} reflow`);
+    const range = pagination.getByText("126–150 of 300", { exact: true });
+    assert.ok(await range.evaluate(contrastAgainstSurface, "color") >= 4.5, `${theme} range contrast`);
+  }
+});
+
+test("more than 2,000 rows says to refine the search", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(2100)) }), { viewport: { width: 1280, height: 900 } });
+  await paginationOf(page).getByText("1–25 of 2000", { exact: true }).waitFor();
+  await page.getByText("Showing the first 2,000. Refine the search to see the rest.", { exact: true }).waitFor();
+  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 80", exact: true }).count(), 1);
+  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 81", exact: true }).count(), 0);
+});
+
+test("Standards empty search offers one Clear search", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      reply(res, 200, { items: [], next: null });
+      return true;
+    },
+  }), { initialHash: "#/standards?q=zzzzqq" });
+  await page.getByText("No standards match “zzzzqq”.", { exact: true }).waitFor();
+  const empty = page.locator(".empty-state");
+  assert.equal(await empty.getByRole("button", { name: "Clear search", exact: true }).count(), 1);
+  assert.equal(await empty.getByRole("button").count(), 1, "one action in the empty state");
+  assert.equal(await page.getByRole("button", { name: "Clear search", exact: true }).count(), 1,
+    "the search field's own clear button steps aside for the empty state's");
+  assert.equal(await page.getByRole("search").getByRole("button", { name: "Clear filters", exact: true }).count(), 0,
+    "the toolbar Clear is hidden while the empty state offers its own");
+  assert.equal(await empty.evaluate((node) => getComputedStyle(node).borderStyle !== "dashed" && node.querySelector("svg, img") === null),
+    true, "no dashed frame and no illustration");
+  await empty.getByRole("button", { name: "Clear search", exact: true }).click();
+  await page.waitForURL(/#\/standards$/);
+});
+
+test("Standards emptied by the status filter alone offers one Clear filters", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/items") return false;
+      // The server returns rows; only the console's status filter empties the list.
+      reply(res, 200, { items: [{ key: "rule:a/approved", kind: "rule", id: "a/approved", summary: null, draftVersion: 1,
+        approvedVersion: 1, etag: '"a"', draftAuthor: null, inReview: false }], next: null });
+      return true;
+    },
+  }), { initialHash: "#/standards?status=draft" });
+  await page.getByText("No standards match these filters.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Clear filters", exact: true }).count(), 1, "one control named Clear filters");
+  await page.locator(".empty-state").getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.waitForURL(/#\/standards$/);
+  await page.getByRole("region", { name: "Standards catalog" }).getByRole("link", { name: /^a\/approved / }).waitFor();
+});
+
+
+// Task 7 (L1, L2, I1-I8): one state strip and one pair of version columns tell draft and approved apart.
+test("the Standards list shows Approved and Draft columns, a quiet search and a right-aligned count", async (t) => {
+  const row = (id, approvedVersion, draftVersion, inReview = false) => ({ key: `rule:${id}`, kind: "rule", id, summary: null,
+    draftVersion, approvedVersion, etag: `"${id}"`, draftAuthor: null, inReview });
+  const page = await openConsole(t, identityFixture({
+    classificationEnabled: true,
+    route(_req, res, url) {
+      if (url.pathname === "/api/classification/labels") return reply(res, 200, { labels: [] }), true;
+      if (url.pathname !== "/api/items") return false;
+      reply(res, 200, { items: [row("a/both", 1, 2, true), row("b/draft-only", null, 1), row("c/approved", 3, 3)], next: null });
+      return true;
+    },
+  }), { viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const both = catalog.getByRole("link", { name: "a/both Rule Approved v1 Draft v2 · in review", exact: true });
+  const draftOnly = catalog.getByRole("link", { name: "b/draft-only Rule Not approved Draft v1", exact: true });
+  const approvedOnly = catalog.getByRole("link", { name: "c/approved Rule Approved v3", exact: true });
+  await both.waitFor();
+  const heading = catalog.locator(".catalog-table-heading");
+  await heading.getByText("Approved", { exact: true }).waitFor();
+  await heading.getByText(/^Sorted by/).waitFor();
+  const x = async (locator) => (await locator.boundingBox()).x;
+  const approvedColumn = await x(heading.getByText("Approved", { exact: true }));
+  const draftColumn = await x(heading.getByText("Draft", { exact: true }));
+  for (const [link, approved] of [[both, "Approved v1"], [draftOnly, "Not approved"], [approvedOnly, "Approved v3"]]) {
+    assert.ok(Math.abs(await x(link.getByText(approved, { exact: true })) - approvedColumn) <= 1, `${approved} sits under Approved`);
+  }
+  for (const [link, draft] of [[both, "Draft v2 · in review"], [draftOnly, "Draft v1"]]) {
+    assert.ok(Math.abs(await x(link.getByText(draft, { exact: true })) - draftColumn) <= 1, `${draft} sits under Draft`);
+  }
+
+  const search = catalog.getByRole("searchbox", { name: "Search standards", exact: true });
+  assert.equal(await search.getAttribute("placeholder"), "Search");
+  const label = await catalog.getByText("Search standards", { exact: true }).boundingBox();
+  assert.ok(label.width <= 1 && label.height <= 1, "the label is for assistive tech only");
+  const status = catalog.locator(".catalog-result-status");
+  assert.equal((await status.textContent()).replace(/\s/gu, " "), "3 standards");
+  assert.equal(await status.evaluate((element) => getComputedStyle(element).textAlign), "end");
+
+  // Narrow: Add filter shares the search row as an icon, and an empty label list says so without an Apply button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const addFilter = catalog.getByRole("button", { name: "Add filter", exact: true });
+  const [searchBox, filterBox] = await Promise.all([search.boundingBox(), addFilter.boundingBox()]);
+  assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - (filterBox.y + filterBox.height / 2)) <= 2, "Add filter is on the search row");
+  assert.ok(filterBox.width <= 48, "Add filter is icon-only at 390");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await addFilter.click();
+  const picker = page.getByRole("dialog", { name: "Add filter", exact: true });
+  await picker.getByText("No labels yet. An admin can add them in Classification.", { exact: true }).waitFor();
+  assert.equal(await picker.getByRole("button", { name: "Apply filters" }).count(), 0);
+});
+
+test("an item page tells draft and approved apart in one strip under the title", async (t) => {
+  const draft = { ...ruleItem, body: "Test missing, empty and final pages." };
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== ruleUrl) return false;
+      reply(res, 200, { ...ruleDetail(2, draft), review: { changeId: "c-1", version: 2 } });
+      return true;
+    },
+  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}` });
+  const detail = page.getByRole("region", { name: "Item detail" });
+  const title = detail.getByRole("heading", { level: 1, name: ruleItem.summary });
+  await title.waitFor();
+  const approved = detail.locator(".state-cell[data-side=approved]");
+  const proposed = detail.locator(".state-cell[data-side=proposed]");
+  await approved.getByRole("heading", { name: "Reaching agents today" }).waitFor();
+  assert.ok((await approved.boundingBox()).y > (await title.boundingBox()).y, "the strip sits under the title");
+  await approved.getByText("Approved v1", { exact: true }).waitFor();
+  assert.equal(await approved.getByRole("link", { name: "View approved text" }).getAttribute("href"),
+    `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1`);
+  await proposed.getByText("Draft v2 · in review", { exact: true }).waitFor();
+  assert.equal(await proposed.getByRole("link", { name: "Open the Change" }).getAttribute("href"), "#/changes/c-1");
+  await proposed.getByText("Changes: Body", { exact: true }).waitFor();
+  await proposed.getByRole("link", { name: "Preview where this applies" }).waitFor();
+  await detail.getByRole("status").getByText("Approved v1", { exact: true }).waitFor();
+  assert.equal(await detail.locator(".notice.warning").count(), 0, "no amber notice");
+  assert.equal(await detail.getByRole("link", { name: "In review", exact: true }).count(), 0);
+  assert.equal(await detail.locator(".detail-badges").count(), 0, "no header chips");
+  assert.equal(await detail.getByText(/Changed from approved/).count(), 0);
+
+  const tabs = detail.getByRole("tablist", { name: "Editor mode" });
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Content", "Details", "Scope", "JSON"]);
+  assert.equal(await tabs.locator("svg").count(), 0, "tabs carry no icons");
+  assert.equal(await detail.getByRole("heading", { name: "Rule content" }).count(), 0, "no heading repeats the tab");
+  await detail.getByText("Saving doesn’t publish.", { exact: true }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const tab of await tabs.getByRole("tab").all()) {
+    assert.equal(await tab.evaluate((element) => getComputedStyle(element).fontSize), "14px");
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  const history = detail.getByRole("button", { name: "Version history (2)" });
+  await history.click();
+  await detail.getByRole("region", { name: "Version history" }).waitFor();
+  assert.equal(await history.getAttribute("aria-expanded"), "true");
+  assert.equal(await detail.getByLabel("Body", { exact: true }).count(), 0);
+  await tabs.getByRole("tab", { name: "Content, has changes", exact: true }).click();
+  await detail.getByLabel("Body", { exact: true }).waitFor();
+});
+
+test("a Project draft groups its fields as Identity, Commands and Git workflow", async (t) => {
+  const page = await openConsole(t, identityFixture(), { viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).check();
+  const editor = page.getByRole("form", { name: "Project editor", exact: true });
+  const tabs = editor.getByRole("tablist", { name: "Editor mode" });
+  await tabs.waitFor();
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Identity", "Commands", "Git workflow", "JSON"]);
+  await editor.getByRole("textbox", { name: "Root globs" }).waitFor();
+  assert.equal(await editor.getByRole("textbox", { name: "Test command" }).count(), 0);
+  await tabs.getByRole("tab", { name: "Commands", exact: true }).click();
+  await editor.getByRole("textbox", { name: "Test command" }).waitFor();
+  await tabs.getByRole("tab", { name: "Git workflow", exact: true }).click();
+  await editor.getByRole("combobox", { name: "Git model" }).waitFor();
+});
+
+test("a version page is titled by the item and says which version it is", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname === ruleUrl) reply(res, 200, ruleDetail(2, { ...ruleItem, summary: "Current draft summary" }));
+      else if (url.pathname === `${ruleUrl}/versions/1`) reply(res, 200, { ...version(1), digest: "aa11bb22cc33" });
+      else if (url.pathname === `${ruleUrl}/versions/2`) reply(res, 200, { ...version(2, { ...ruleItem, summary: "Current draft summary" }) });
+      else return false;
+      return true;
+    },
+  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1` });
+  const detail = page.getByRole("region", { name: "Item detail" });
+  await detail.getByRole("heading", { level: 1, name: ruleItem.summary, exact: true }).waitFor();
+  const kicker = detail.locator(".detail-kicker");
+  await kicker.getByText("Version 1", { exact: true }).waitFor();
+  await kicker.getByText("Approved v1", { exact: true }).waitFor();
+  await kicker.getByText("Reaching agents today", { exact: true }).waitFor();
+  assert.equal(await detail.getByRole("link", { name: /^View approved v/ }).count(), 0);
+  assert.equal(await detail.getByText("2099-12-01", { exact: true }).count(), 0, "Review by is a readable date");
+
+  await page.goto(new URL(`#/standards/items/${encodeURIComponent(ruleKey)}/versions/2`, page.url()).href);
+  await detail.getByRole("heading", { level: 1, name: "Current draft summary", exact: true }).waitFor();
+  await kicker.getByText("Draft v2", { exact: true }).waitFor();
+  await kicker.getByText("Proposed", { exact: true }).waitFor();
+  assert.equal(await detail.getByRole("link", { name: "View approved v1", exact: true }).getAttribute("href"),
+    `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1`);
 });

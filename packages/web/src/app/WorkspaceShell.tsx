@@ -1,8 +1,8 @@
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LayoutGroup, m } from "motion/react";
 import {
-  Boxes, ChevronRight, GitPullRequest, LayoutDashboard, PanelLeft, PanelLeftClose, PanelLeftOpen, Plug, Search, Tags, Users,
+  Boxes, ChevronRight, GitPullRequest, LayoutDashboard, PanelLeft, PanelLeftClose, PanelLeftOpen, Plug, ScanSearch, Search, Tags, Users,
   Workflow, X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -12,7 +12,7 @@ import {
   applyTheme, followSystemTheme, readThemePreference, resolveTheme, writeThemePreference, type Theme, type ThemePreference,
 } from "./theme.ts";
 import {
-  Badge, Button, Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger, Tip, TipProvider,
+  Badge, Button, Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger, Skeleton, Tip, TipProvider,
 } from "../shared/ui/primitives.tsx";
 import { AccountMenu } from "../shared/ui/kokonut/profile-dropdown.tsx";
 import { CommandButton } from "../shared/ui/kokonut/command-button.tsx";
@@ -24,7 +24,6 @@ import type { Route } from "./routes.ts";
 import { ClassificationEnabled } from "../features/classification/classification.ts";
 import { startViewTransition } from "./view-transition.ts";
 import { slide } from "../shared/ui/motion.tsx";
-import musterLink from "../assets/muster-link.svg?no-inline";
 
 type NavigationProps = {
   route: Route; identity: Identity; demo: boolean; mcpConnect: boolean; ending: boolean; onSignOut: () => void;
@@ -32,8 +31,12 @@ type NavigationProps = {
 
 const Brand = () => {
   return <div className="workspace-brand">
-    <img className="workspace-logo" src={musterLink} width={64} height={64} alt="" />
-    <div className="workspace-brand-text"><strong>Muster</strong><small>Standards workspace</small></div>
+    <svg className="workspace-logo" viewBox="0 0 64 64" width={64} height={64} aria-hidden="true" focusable="false">
+      <rect width="64" height="64" rx="15" fill="var(--accent)" />
+      <path d="M17 44V20L32 35L47 20V44" fill="none" stroke="var(--on-accent)" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="32" cy="35" r="4.25" fill="var(--on-accent)" />
+    </svg>
+    <div className="workspace-brand-text"><strong>Muster</strong></div>
   </div>;
 };
 
@@ -69,7 +72,7 @@ const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail
   Pick<NavigationProps, "route" | "identity" | "mcpConnect"> & { reviewCount: number; onNavigate?: () => void; rail?: boolean }) => {
   // Every catalog route is the one Standards page; its kind is an on-page filter, not a destination.
   const catalog = "filters" in route || route.view === "new-draft";
-  const changes = route.view === "changes" || route.view === "change";
+  const changes = route.view === "changes" || route.view === "change" || route.view === "submit-drafts";
   const workflows = route.view === "workflows" || route.view === "workflow" || route.view === "new-workflow";
   const classificationEnabled = useContext(ClassificationEnabled);
   const admin = identity.role === "admin";
@@ -81,10 +84,11 @@ const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail
     <div className="workspace-link-group">
       <NavigationLink icon={LayoutDashboard} href={links.dashboard} current={route.view === "dashboard"} {...link}>Dashboard</NavigationLink>
       <NavigationLink icon={Boxes} href={links.standards} current={catalog} {...link}>Standards</NavigationLink>
-      <NavigationLink icon={GitPullRequest} href={changes ? links.changeList(route.queueStatus) : links.changes}
+      <NavigationLink icon={GitPullRequest} href={changes && "queueStatus" in route ? links.changeList(route.queueStatus, route.page) : links.changes}
         current={changes} count={reviewCount} {...link}
         countLabel={`${reviewCount} open ${reviewCount === 1 ? "change" : "changes"} to review`}>Changes</NavigationLink>
       <NavigationLink icon={Workflow} href={links.workflows} current={workflows} {...link}>Workflows</NavigationLink>
+      <NavigationLink icon={ScanSearch} href={links.preview()} current={route.view === "preview"} {...link}>Preview</NavigationLink>
     </div>
     {/* Admins issue MCP tokens on the Connect MCP page, so it sits with the other administration pages for them. */}
     {!admin && connect && <NavigationGroup label="Setup">{connect}</NavigationGroup>}
@@ -100,7 +104,8 @@ const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail
 export const locationLabel = (route: Route) => {
   if (route.view === "dashboard") return "Dashboard";
   if (route.view === "workflows" || route.view === "workflow" || route.view === "new-workflow") return "Workflows";
-  if (route.view === "changes" || route.view === "change") return "Changes";
+  if (route.view === "changes" || route.view === "change" || route.view === "submit-drafts") return "Changes";
+  if (route.view === "preview") return "Preview";
   if (route.view === "members") return "Members";
   if (route.view === "classification") return "Classification";
   if (route.view === "connect-mcp") return "Connect MCP";
@@ -112,6 +117,7 @@ export const locationLabel = (route: Route) => {
 /** Open Changes this person may review; reviewers can't review their own submissions. */
 const useReviewCount = (identity: Identity, view: Route["view"]) => {
   const [count, setCount] = useState(0);
+  const [revision, setRevision] = useState(0);
   const reviewer = identity.role === "maintainer" || identity.role === "admin";
   useEffect(() => {
     if (!reviewer) return;
@@ -120,9 +126,15 @@ const useReviewCount = (identity: Identity, view: Route["view"]) => {
       .then(({ changes }) => setCount(changes.filter((change) => change.status === "open" && !isActor(identity, change.author)).length))
       .catch(() => { /* The count is a convenience; the Changes page reports real errors. */ });
     return () => controller.abort();
-  }, [reviewer, identity, view]);
-  return reviewer ? count : 0;
+  }, [reviewer, identity, view, revision]);
+  // One function for the shell's life, so the context doesn't re-render its consumers with every shell render.
+  const refresh = useCallback(() => setRevision((current) => current + 1), []);
+  return { count: reviewer ? count : 0, refresh };
 };
+
+const RefreshReviewCount = createContext<() => void>(() => undefined);
+/** Asks the shell to count the open Changes again, such as once a decision is recorded; the nav count follows the server's answer. */
+export const useRefreshReviewCount = () => useContext(RefreshReviewCount);
 
 /** The chosen theme preference and the theme it resolves to, following the system while "system" is chosen. */
 const useTheme = () => {
@@ -148,15 +160,16 @@ const useTheme = () => {
 };
 
 const sidebarKey = "muster.sidebar";
+const readCollapsed = () => {
+  try {
+    return window.localStorage.getItem(sidebarKey) === "collapsed";
+  } catch {
+    return false;
+  }
+};
 /** The desktop sidebar can fold to an icon rail; the choice is remembered in this browser. */
 const useCollapsedSidebar = () => {
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return window.localStorage.getItem(sidebarKey) === "collapsed";
-    } catch {
-      return false;
-    }
-  });
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = () => setCollapsed((current) => {
     try {
       if (current) window.localStorage.removeItem(sidebarKey);
@@ -175,7 +188,7 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
   const [searching, setSearching] = useState(false);
   const { preference, theme, choose } = useTheme();
   const { collapsed, toggle } = useCollapsedSidebar();
-  const reviewCount = useReviewCount(navigation.identity, navigation.route.view);
+  const { count: reviewCount, refresh: refreshReviewCount } = useReviewCount(navigation.identity, navigation.route.view);
   const classificationEnabled = useContext(ClassificationEnabled);
   const shared = { route: navigation.route, identity: navigation.identity, mcpConnect: navigation.mcpConnect, reviewCount };
   useEffect(() => {
@@ -213,10 +226,6 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
               {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
             </Button>
           </Tip>
-          <nav className="workspace-crumb" aria-label="Breadcrumb">
-            <span>Workspace</span><ChevronRight size={14} aria-hidden="true" />
-            <strong>{locationLabel(navigation.route)}</strong>
-          </nav>
           <div className="workspace-tools">
             <CommandButton className="workspace-search" aria-label="Search workspace" active={!editorOpen} onClick={() => setSearching(true)}
               claims={() => searching || !otherDialogOpen()} onShortcut={() => setSearching((current) => !current)}>
@@ -231,12 +240,43 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
               preference={preference} onPreference={choose} />
           </div>
         </header>
-        <main id="content" className="main" tabIndex={-1}>{children}</main>
+        <main id="content" className="main" tabIndex={-1}>
+          <RefreshReviewCount value={refreshReviewCount}>{children}</RefreshReviewCount>
+        </main>
       </div>
     </div>
     <WorkspaceSearch open={searching} onOpenChange={setSearching} identity={navigation.identity} mcpConnect={navigation.mcpConnect}
       classificationEnabled={classificationEnabled} />
   </ToastProvider></TipProvider>;
+};
+
+/**
+ * The shell's frame while the session loads: the sidebar card with the brand and the shape of its links, and the top bar
+ * with the search pill's shape; the content area stays empty. It appears after 200ms, so a quick session check draws
+ * nothing, and it folds to the rail as the shell will, so the sidebar doesn't move when the session arrives.
+ */
+export const ShellSkeleton = () => {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(true), 200);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <div className="workspace-frame" data-sidebar={readCollapsed() ? "collapsed" : undefined}>
+    {shown && <aside className="workspace-sidebar" aria-hidden="true">
+      <Brand />
+      <div className="workspace-links"><div className="workspace-link-group">
+        {[0, 1, 2, 3, 4].map((link) => <div key={link} className="workspace-link">
+          <span className="skeleton-line"><Skeleton style={{ inlineSize: "7rem" }} /></span>
+        </div>)}
+      </div></div>
+    </aside>}
+    <div className="workspace-body">
+      {shown && <div className="workspace-topbar" aria-hidden="true">
+        <div className="workspace-tools"><Skeleton className="skeleton-search rounded-(--radius-pill)" /></div>
+      </div>}
+      <main id="content" className="main" tabIndex={-1}><p className="sr-only" role="status">Loading your session…</p></main>
+    </div>
+  </div>;
 };
 
 export { Brand };

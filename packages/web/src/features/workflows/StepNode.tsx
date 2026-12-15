@@ -40,7 +40,8 @@ export const loopHandles = { out: "loop-out", in: "loop-in" };
 
 export type StepIssues = { errors: number; warnings: number; messages: string[] };
 /** `renaming` swaps the label for a text field; `editing` marks the step the details drawer is open on. */
-export type StepNodeData = { step: WorkflowStep; issues?: StepIssues; renaming?: boolean; editing?: boolean };
+/** `last` marks a step nothing follows, which shows its add button at rest. */
+export type StepNodeData = { step: WorkflowStep; issues?: StepIssues; renaming?: boolean; editing?: boolean; last?: boolean };
 export type StepNodeType = Node<StepNodeData, "step">;
 
 /** Edits a step's menus and card can make; the editor provides them. Every function is stable across renders. */
@@ -131,7 +132,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 // The canvas reacts to keys that bubble out of a node (arrows move it, Enter selects it), so menu keys stop here.
 const keepKeys = (event: KeyboardEvent) => event.stopPropagation();
 
-function StepNodeCard({ data: { step, issues, renaming, editing } }: NodeProps<StepNodeType>) {
+function StepNodeCard({ data: { step, issues, renaming, editing, last } }: NodeProps<StepNodeType>) {
   const commands = use(StepActions);
   const { name, icon: Icon } = stepTypes[step.type];
   const label = visibleText(step.label);
@@ -142,7 +143,7 @@ function StepNodeCard({ data: { step, issues, renaming, editing } }: NodeProps<S
     step.agent?.templates?.length && count(step.agent.templates.length, "template")].filter(Boolean).join(" · ");
   const severity = issues && (issues.errors ? "error" : issues.warnings ? "warning" : undefined);
   const Marker = severity === "error" ? CircleAlert : TriangleAlert;
-  return <div className="workflow-node" data-type={step.type} data-editing={editing ? "" : undefined}>
+  return <div className="workflow-node" data-type={step.type} data-editing={editing ? "" : undefined} data-last={last ? "" : undefined}>
     {/* Which step the open details drawer belongs to; selection is shown separately, so the two never read alike. */}
     {editing && <span className="workflow-node-editing"><Pencil size={12} aria-hidden="true" />Editing</span>}
     <Handle type="target" position={Position.Left} />
@@ -156,13 +157,12 @@ function StepNodeCard({ data: { step, issues, renaming, editing } }: NodeProps<S
     {/* The details take the card's full width, so a provider and a model like "account-default" fit untruncated. */}
     <span className="workflow-node-body">
       {agent ? <>
-        <span>{visibleText(agent.provider)}</span>
-        {agent.model && <code title={visibleText(agent.model)}>{visibleText(agent.model)}</code>}
-        {agent.effort && <span className="workflow-node-effort">{visibleText(agent.effort)}</span>}
+        <span className="workflow-node-meta">{[agent.provider, agent.model, agent.effort].filter(Boolean).map((part) => visibleText(part!)).join(" · ")}</span>
         {kind && <span className="workflow-node-output">
-          {output && <code title={visibleText(output)}>{visibleText(output)}</code>}
           {/* A draft written elsewhere may name a kind this console doesn't know, so it shows as written. */}
-          <span className="workflow-node-kind" title={kindNotes[kind]}>{artifactKinds[kind] ?? visibleText(kind)}</span>
+          <span title={kindNotes[kind]}>{artifactKinds[kind] ?? visibleText(kind)}</span>
+          {/* The output's name only when it says more than its kind ("plan" for a Plan says nothing new). */}
+          {output && output !== kind && <code title={visibleText(output)}>{visibleText(output)}</code>}
         </span>}
         {uses && <span className="workflow-node-uses">{uses}</span>}
       </> : <span>{name}</span>}

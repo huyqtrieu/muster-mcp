@@ -1,42 +1,47 @@
 import { providers } from "@std/core/providers";
 import { Menu } from "@base-ui/react/menu";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { EllipsisVertical, Plus, RotateCcw, Workflow } from "lucide-react";
+import { EllipsisVertical, Plus, RotateCcw, X } from "lucide-react";
 import { canAuthor, itemPath, request } from "../../shared/api/authoring.ts";
 import type { Identity, ItemDetail, ItemPage, ItemSummary } from "../../shared/api/authoring.ts";
 import { links } from "../../app/routes.ts";
+import { maxListRows, useAllPages } from "../../shared/hooks/use-all-pages.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
-import { displayDate, visibleText } from "../../shared/text.ts";
+import { pageSize, paginate } from "../../shared/ui/paginate.ts";
+import { Pagination } from "../../shared/ui/pagination.tsx";
+import { visibleText } from "../../shared/text.ts";
+import { ListDate } from "../../shared/ui/list-date.tsx";
 import { Failure } from "../../shared/ui/feedback.tsx";
+import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button, buttonVariants, ChoiceSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { VersionState } from "../../shared/standards/version-state.tsx";
 import { SearchField } from "../../shared/ui/search-field.tsx";
+import { reviewStatus, type ReviewStatus, type StatusFilter } from "../../shared/standards/review-status.ts";
+import { StatusSegments } from "../../shared/standards/status-filter.tsx";
+import { FilterPopover } from "../catalog/ClassificationFilter.tsx";
 import { DownloadDialog } from "./DownloadConfiguration.tsx";
 import { browserDraftKey, importBrowserDraft } from "./examples.ts";
 import "./workflows.css";
 
-/** Details (steps, providers, review state) load for this many rows of each page; further rows list without them. */
-const detailLimit = 50;
 const detailConcurrency = 6;
 
-type Status = "draft" | "review" | "approved";
-type StatusFilter = Status | "all";
 type Sort = "updated" | "name";
 type Detail = ItemDetail | "failed";
 type Row = {
   summary: ItemSummary;
   detail: Detail | undefined;
   name: string;
-  status: { kind: Status; label: string } | null;
+  status: ReviewStatus | null;
+  approvedVersion: number | undefined;
+  /** The draft ahead of the approved version, if there is one. */
+  draftVersion: number | undefined;
+  inReview: boolean;
   stepCount: number | null;
   providerIds: string[];
   updated: string | null;
 };
 
-const statusOptions = [
-  { value: "all", label: "All statuses" }, { value: "draft", label: "Draft" },
-  { value: "review", label: "In review" }, { value: "approved", label: "Approved" },
-] as const satisfies readonly { value: StatusFilter; label: string }[];
 const sortOptions = [
   { value: "updated", label: "Updated, newest first" }, { value: "name", label: "Name" },
 ] as const satisfies readonly { value: Sort; label: string }[];
@@ -56,11 +61,13 @@ const toRow = (summary: ItemSummary, detail: Detail | undefined): Row => {
   const loaded = typeof detail === "object" ? detail : undefined;
   const latest = loaded?.draft ?? loaded?.approved;
   const item = latest?.item.kind === "workflow" ? latest.item : undefined;
-  const status = draft > approved
-    ? loaded?.review ? { kind: "review" as const, label: "In review" } : { kind: "draft" as const, label: `Draft v${draft}` }
-    : approved ? { kind: "approved" as const, label: `Approved v${approved}` } : null;
+  const inReview = draft > approved && Boolean(loaded?.review);
+  // The status filter reads the proposed state: a draft ahead of the approved version is what's being worked on.
+  const status = reviewStatus(approved, draft, inReview);
   return {
-    summary, detail, status,
+    summary, detail, status, inReview,
+    approvedVersion: approved || undefined,
+    draftVersion: draft > approved ? draft : undefined,
     name: item ? visibleText(item.name) : visibleText(summary.id),
     stepCount: item?.steps.length ?? null,
     providerIds: [...new Set(item?.steps.flatMap((step) => step.agent ? [step.agent.provider] : []))],
@@ -113,67 +120,60 @@ const useDetails = (keys: readonly string[]) => {
   return details;
 };
 
-export const WorkflowList = ({ identity }: { identity: Identity }) => {
+export const WorkflowList = ({ identity, page: requestedPage, status }: { identity: Identity; page: number; status: StatusFilter }) => {
   const [query, setQuery] = useState("");
-  const [applied, setApplied] = useState("");
-  const [selectedProviders, setSelectedProviders] = useState<readonly string[]>([]);
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [sort, setSort] = useState<Sort>("updated");
+  const [applied, setAppliedQuery] = useState("");
+  const [selectedProviders, setSelectedProvidersState] = useState<readonly string[]>([]);
+  const [sort, setSortOrder] = useState<Sort>("updated");
+  // Any change to the search or filters starts again from the first page.
+  const firstPageAgain = () => { if (requestedPage > 1) window.location.replace(links.workflowList(undefined, status)); };
+  const setApplied = (next: string) => { setAppliedQuery(next); firstPageAgain(); };
+  const setSelectedProviders = (next: readonly string[] | ((previous: readonly string[]) => readonly string[])) => {
+    setSelectedProvidersState(next); firstPageAgain();
+  };
+  // The status lives in the address, so a filtered list can be shared and Back returns to it.
+  const setStatus = (next: StatusFilter) => { window.location.hash = links.workflowList(undefined, next); };
+  const setSort = (next: Sort) => { setSortOrder(next); firstPageAgain(); };
   const path = listPath(applied);
   const { state, reload, stale } = useResource<ItemPage>(path);
   const firstPage = "data" in state ? state.data : undefined;
-  /** `starts` holds where each loaded page begins in `page.items`, so every page gets its own share of details. */
-  const [more, setMore] = useState<{ firstPage: ItemPage; page: ItemPage; starts: number[]; busy: boolean; error?: unknown }>();
-  const current = more?.firstPage === firstPage ? more : undefined;
-  const page = current?.page ?? firstPage;
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, [firstPage]);
-
-  const loadMore = async () => {
-    if (!firstPage || !page?.next || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    const starts = current?.starts ?? [0];
-    setMore({ firstPage, page, starts, busy: true });
-    try {
-      const next = await request<ItemPage>(listPath(applied, page.next), { signal: controller.signal });
-      if (!controller.signal.aborted) {
-        const items = [...new Map([...page.items, ...next.items].map((item) => [item.key, item])).values()];
-        setMore({ firstPage, page: { items, next: next.next }, starts: [...starts, page.items.length], busy: false });
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) setMore({ firstPage, page, starts, busy: false, error });
-    } finally {
-      if (pending.current === controller) pending.current = null;
-    }
-  };
+  // Every cursor page for the search is read, then the rows are paged locally.
+  const all = useAllPages(firstPage, (after) => listPath(applied, after));
 
   // A new search keeps the previous rows in place, dimmed, until its own arrive.
-  const listed = page ?? ("loading" in state ? stale : undefined);
-  const refreshing = !page && listed !== undefined;
+  const listed = firstPage ? { items: all.items ?? firstPage.items } : "loading" in state ? stale : undefined;
+  const refreshing = !firstPage && listed !== undefined;
   const items = listed?.items ?? [];
-  const starts = current?.starts ?? [0];
-  const detailKeys = starts.flatMap((start, i) =>
-    items.slice(start, Math.min(start + detailLimit, starts[i + 1] ?? items.length)).map((item) => item.key));
+  // The status, providers, steps and update date all come from each row's detail, and the filters and both sorts depend on
+  // them, so every listed row (at most 2,000, a few at a time) loads its detail rather than only the rows on screen.
+  const detailKeys = useMemo(() => items.map((item) => item.key), [items]);
   const details = useDetails(detailKeys);
-  const withDetails = useMemo(() => new Set(detailKeys), [detailKeys.join("\n")]);
+  const detailsPending = detailKeys.some((key) => !details.has(key));
   const rows = useMemo(() => items.map((item) => toRow(item, details.get(item.key))), [items, details]);
   const shown = useMemo(() => {
     const matching = rows.filter((row) =>
-      (status === "all" || row.status?.kind === status) &&
-      selectedProviders.every((id) => row.providerIds.includes(id)));
-    // Rows still waiting for details sort last, in the order the server returned them.
+      (status === "" || row.status === status) &&
+      (selectedProviders.length === 0 || selectedProviders.some((id) => row.providerIds.includes(id))));
+    // Rows whose details haven't arrived yet sort last, in the order the server returned them.
     return matching.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name)
       : (b.updated ?? "").localeCompare(a.updated ?? ""));
   }, [rows, status, selectedProviders, sort]);
 
-  const filtered = status !== "all" || selectedProviders.length > 0;
+  const filtered = status !== "" || selectedProviders.length > 0;
   const searching = applied !== "";
-  const busy = current?.busy ?? false;
+  // An emptied list offers its own single Clear filters, so the toolbar's steps aside.
+  const emptyResult = !!listed && shown.length === 0 && (rows.length > 0 || searching);
+  const busy = all.busy;
+  const paged = paginate(shown, requestedPage);
   const newWorkflow = canAuthor(identity) && <a className={buttonVariants()} href={links.newWorkflow}>
     <Plus aria-hidden="true" />New workflow
   </a>;
-  const clearFilters = () => { setStatus("all"); setSelectedProviders([]); };
+  // With no workflows at all, the empty state offers New workflow, so the heading's steps aside: one primary action.
+  const firstRun = !!listed && rows.length === 0 && !searching;
+  const clearFilters = () => { if (status) setStatus(""); setSelectedProviders([]); };
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const toggleProvider = (id: string, on: boolean) =>
+    setSelectedProviders((previous) => on ? [...previous.filter((entry) => entry !== id), id] : previous.filter((entry) => entry !== id));
 
   const [browserDraft, setBrowserDraft] = useState(() => canAuthor(identity) ? browserDraftName(identity.email) : undefined);
   const importHeading = useId();
@@ -186,8 +186,8 @@ export const WorkflowList = ({ identity }: { identity: Identity }) => {
   };
 
   return <>
-    <PageHeading title="Workflows" action={newWorkflow || undefined} />
-    <p className="muted">Team workflows chain agent steps and review gates. This screen doesn’t start agent sessions.</p>
+    <PageHeading title="Workflows" action={!firstRun && newWorkflow || undefined} />
+    <p className="page-note">Team workflows chain agent steps and review gates. This screen doesn’t start agent sessions.</p>
     {browserDraft !== undefined && <section className="notice workflow-import" aria-labelledby={importHeading}>
       <h2 id={importHeading}>Import your browser configuration as a workflow</h2>
       <p>This browser kept “{visibleText(browserDraft)}” from the earlier Workflows screen. Importing opens it as a Plan, implement,
@@ -201,54 +201,66 @@ export const WorkflowList = ({ identity }: { identity: Identity }) => {
       event.preventDefault();
       setApplied(query.trim());
     }}>
-      <SearchField label="Search workflows" value={query} placeholder="Name or ID" applied={applied}
+      <SearchField label="Search workflows" hideLabel value={query} placeholder="Name or ID" applied={applied}
         pending={"loading" in state} onValueChange={setQuery} onSearch={setApplied} />
       <div className="workflow-selects">
-        <ChoiceSelect<StatusFilter> label="Status" value={status} options={statusOptions} onValueChange={setStatus} />
         <ChoiceSelect<Sort> label="Sort" value={sort} options={sortOptions} onValueChange={setSort} />
+        {/* Providers is the less used filter, so it waits behind Add filter; each choice applies at once. */}
+        <FilterPopover triggerRef={filterTrigger}>
+          <div className="filter-options">
+            <fieldset className="filter-group">
+              <legend>Providers</legend>
+              <div className="filter-options-list">{providerIds.map((id) => <label key={id} className="checkbox">
+                <input type="checkbox" checked={selectedProviders.includes(id)} onChange={(event) => toggleProvider(id, event.target.checked)} />
+                <span>{providers[id].label}</span>
+              </label>)}</div>
+            </fieldset>
+          </div>
+        </FilterPopover>
       </div>
+      <p className="catalog-result-status" role="status" aria-atomic="true">
+        {firstPage ? busy ? "Loading workflows…" : detailsPending ? "Loading workflow details…"
+          : `${shown.length} ${shown.length === 1 ? "workflow" : "workflows"} found.`
+          : "loading" in state ? "Loading workflows…" : ""}
+      </p>
       <div className="catalog-filter-row">
-        <span className="catalog-filter-label" id="workflow-providers-label">Providers</span>
-        <div className="kind-segments" role="group" aria-labelledby="workflow-providers-label">
-          {providerIds.map((id) => <label key={id} className="kind-segment">
-            <input type="checkbox" checked={selectedProviders.includes(id)} onChange={(event) =>
-              setSelectedProviders((previous) => event.target.checked ? [...previous, id] : previous.filter((entry) => entry !== id))} />
-            {providers[id].label}
-          </label>)}
-        </div>
-        {filtered && <Button variant="ghost" type="button" className="catalog-clear" aria-label="Clear filters" onClick={clearFilters}>
+        <span className="catalog-status-group">
+          <span className="catalog-filter-label">Status</span>
+          <span className="kind-tray"><StatusSegments value={status} onChange={setStatus} /></span>
+        </span>
+        {/* A provider chosen behind Add filter stays in sight, so an active filter is never hidden. */}
+        {selectedProviders.length > 0 && <ul className="applied-filters" aria-label="Provider filters">
+          {selectedProviders.map((id) => <li key={id}>
+            <Button type="button" variant="outline" className="applied-filter" aria-label={`Remove ${providerLabel(id)} filter`}
+              onClick={() => {
+                toggleProvider(id, false);
+                filterTrigger.current?.focus({ preventScroll: true });
+              }}>
+              {providerLabel(id)}<X aria-hidden="true" />
+            </Button>
+          </li>)}
+        </ul>}
+        {filtered && !emptyResult && <Button variant="ghost" type="button" className="catalog-clear" aria-label="Clear filters" onClick={clearFilters}>
           <RotateCcw aria-hidden="true" />Clear
         </Button>}
       </div>
     </form>
-    <p className="catalog-result-status" role="status" aria-atomic="true">
-      {page ? `${shown.length} ${shown.length === 1 ? "workflow" : "workflows"} shown. ${page.next ? "More results available." : "No more results."}`
-        : "loading" in state ? "Loading workflows…" : ""}
-    </p>
     {"loading" in state && !listed && <WorkflowSkeleton />}
     {"error" in state && <Failure error={state.error} retry={reload} collection fallback="Couldn't load workflows." />}
-    {listed && (shown.length === 0 ? <div className="empty panel">
-      <span className="catalog-icon"><Workflow size={17} aria-hidden="true" /></span>
-      {rows.length === 0 && !searching ? <>
-        <p>No workflows yet. Start from an example.</p>
-        {newWorkflow}
-      </> : <>
-        <p>No workflows match these filters.</p>
-        <Button type="button" variant="outline" onClick={() => { clearFilters(); setQuery(""); setApplied(""); }}>Clear filters</Button>
-      </>}
-    </div> : <div className="workflow-records" aria-busy={busy || refreshing} data-refreshing={refreshing || undefined}>
+    {listed && (shown.length === 0 ? firstRun
+      ? <EmptyState title="No workflows yet." description="Start from an example, such as plan, implement and review." action={newWorkflow || undefined} />
+      : <EmptyState title="No workflows match these filters."
+        action={<Button type="button" variant="outline" onClick={() => { clearFilters(); setQuery(""); setApplied(""); }}>Clear filters</Button>} /> : <div className="workflow-records" aria-busy={busy || refreshing} data-refreshing={refreshing || undefined}>
       <div className="workflow-table-heading" aria-hidden="true">
-        <span>Name</span><span>Steps</span><span>Providers</span><span>Status</span><span>Updated</span><span />
+        <span>Name</span><span>Steps</span><span>Providers</span><span className="workflow-status"><span>Approved</span><span>Draft</span></span><span>Updated</span><span />
       </div>
       <ul className="workflow-list" aria-label="Workflows">
-        {shown.map((row) => <WorkflowRow key={row.summary.key} row={row} detailed={withDetails.has(row.summary.key)}
-          canDuplicate={canAuthor(identity)} />)}
+        {paged.rows.map((row) => <WorkflowRow key={row.summary.key} row={row} canDuplicate={canAuthor(identity)} />)}
       </ul>
     </div>)}
-    {current && "error" in current && <Failure error={current.error} retry={() => void loadMore()}
-      fallback="Couldn't load more workflows." />}
-    {page?.next && !(current && "error" in current) && <div><Button type="button" variant="outline" disabled={busy}
-      onClick={() => void loadMore()}>{busy ? "Loading more…" : "Load more"}</Button></div>}
+    {all.error !== undefined && <Failure error={all.error} retry={all.retry} fallback="Couldn't load more workflows." />}
+    {all.capped && <p className="muted">Showing the first {maxListRows.toLocaleString("en-US")}. Refine the search to see the rest.</p>}
+    {paged.pages > 1 && <Pagination {...paged} hrefFor={(next) => links.workflowList(next, status)} />}
   </>;
 };
 
@@ -256,7 +268,7 @@ export const WorkflowList = ({ identity }: { identity: Identity }) => {
 const WorkflowSkeleton = () => (
   <div className="workflow-records workflow-skeleton" aria-hidden="true">
     <div className="workflow-table-heading">
-      <span>Name</span><span>Steps</span><span>Providers</span><span>Status</span><span>Updated</span><span />
+      <span>Name</span><span>Steps</span><span>Providers</span><span className="workflow-status"><span>Approved</span><span>Draft</span></span><span>Updated</span><span />
     </div>
     <ul className="workflow-list">
       {["52%", "68%", "40%"].map((width) => <li key={width} className="workflow-row">
@@ -266,7 +278,7 @@ const WorkflowSkeleton = () => (
         </span>
         <span className="skeleton-line"><Skeleton style={{ inlineSize: "3rem" }} /></span>
         <span className="workflow-providers"><Skeleton className="skeleton-badge" /></span>
-        <span className="workflow-status"><Skeleton className="skeleton-badge" /></span>
+        <span className="workflow-status"><Skeleton className="skeleton-badge" /><span /></span>
         <span className="skeleton-line"><Skeleton style={{ inlineSize: "6rem" }} /></span>
         <span />
       </li>)}
@@ -274,10 +286,25 @@ const WorkflowSkeleton = () => (
   </div>
 );
 
-/** `detailed` rows load their details; the rest, past the first rows of a page, show that they weren't loaded. */
-const WorkflowRow = ({ row, detailed, canDuplicate }: { row: Row; detailed: boolean; canDuplicate: boolean }) => {
+/** Shown before the rest fold into a count, so every row keeps to one line at desktop widths. */
+const shownProviders = 2;
+
+/** The providers in step order: two chips, then a quiet count. The full list is in the title and read out in full. */
+const Providers = ({ ids }: { ids: readonly string[] }) => {
+  const labels = ids.map(providerLabel);
+  const rest = labels.slice(shownProviders);
+  return <span className="workflow-providers" title={rest.length ? labels.join(", ") : undefined}>
+    {labels.slice(0, shownProviders).map((label, index) => <Badge key={ids[index]}>{label}</Badge>)}
+    {rest.length > 0 && <>
+      <span className="workflow-providers-more" aria-hidden="true">+{rest.length}</span>
+      <span className="sr-only">and {rest.join(", ")}</span>
+    </>}
+  </span>;
+};
+
+const WorkflowRow = ({ row, canDuplicate }: { row: Row; canDuplicate: boolean }) => {
   const { summary, detail } = row;
-  const loading = detail === undefined && detailed;
+  const loading = detail === undefined;
   const [downloading, setDownloading] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return <li className="workflow-row row-link">
@@ -288,20 +315,14 @@ const WorkflowRow = ({ row, detailed, canDuplicate }: { row: Row; detailed: bool
     <span className="workflow-steps">
       {row.stepCount !== null ? `${row.stepCount} ${row.stepCount === 1 ? "step" : "steps"}`
         : loading ? <span className="muted"><span aria-hidden="true">…</span><span className="sr-only">Loading details</span></span>
-        : <span className="muted" title={detail === undefined ? `Details load for the first ${detailLimit} workflows of each page.` : undefined}>
-          {detail === undefined ? "Not loaded" : "Details unavailable"}
-        </span>}
+        : <span className="muted">Details unavailable</span>}
     </span>
-    <span className="workflow-providers">
-      {row.providerIds.map((id) => <Badge key={id}>{providerLabel(id)}</Badge>)}
-    </span>
+    <Providers ids={row.providerIds} />
     <span className="workflow-status">
-      {row.status && <Badge variant={row.status.kind === "approved" ? "approved" : row.status.kind === "draft" ? "draft" : "secondary"}>
-        {row.status.label}
-      </Badge>}
+      <VersionState approvedVersion={row.approvedVersion} draftVersion={row.draftVersion} inReview={row.inReview} />
     </span>
     <span className="workflow-updated">
-      {row.updated && <time dateTime={row.updated}>{displayDate(row.updated)}</time>}
+      {row.updated && <ListDate iso={row.updated} />}
     </span>
     <Menu.Root modal={false}>
       <Menu.Trigger ref={trigger} className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label={`Actions for ${row.name}`}>

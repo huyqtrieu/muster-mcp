@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { authenticate, demoAvailable, endSession, publicIdentity, startSession, type Actor } from "./auth.ts";
 import { getChange, listChanges, reviewChange, submitChange } from "./changes.ts";
+import { exportApproved } from "./approved.ts";
 import { ApiError, checkMutation } from "./http.ts";
 import { getItem, getItemVersion, listItems, saveDraft } from "./items.ts";
 import { listMembers, updateMember } from "./members.ts";
@@ -53,7 +54,10 @@ app.get("/api/items/:key/versions/:version", async (c) => c.json(
 app.put("/api/items/:key/draft", async (c) => c.json(
   await saveDraft(c.req.raw, c.env.DB, c.get("actor"), c.req.param("key").normalize("NFC")),
 ));
-app.get("/api/changes", async (c) => c.json(await listChanges(c.env.DB)));
+app.get("/api/standards/approved", async (c) => c.json(
+  await exportApproved(c.env.DB, c.req.query("after")?.normalize("NFC") || undefined),
+));
+app.get("/api/changes", async (c) => c.json(await listChanges(c.env.DB, c.get("actor"), new URL(c.req.url).searchParams)));
 app.get("/api/changes/:id", async (c) => c.json(await getChange(c.env.DB, c.req.param("id"))));
 app.post("/api/changes", async (c) => {
   const { change, created } = await submitChange(c.req.raw, c.env.DB, c.get("actor"));

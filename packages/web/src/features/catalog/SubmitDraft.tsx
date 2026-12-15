@@ -9,11 +9,11 @@ import { Failure } from "../../shared/ui/feedback.tsx";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { useToast } from "../../shared/ui/kokonut/promise-toast.tsx";
 
-export const SubmitDraft = ({ itemKey, draft, onReviewFound, onApproved }: {
-  itemKey: string; draft: Draft; onReviewFound: (review: NonNullable<ItemDetail["review"]>) => void;
+export const SubmitDraft = ({ itemKey, draft, suggestedTitle = "", onReviewFound, onApproved }: {
+  itemKey: string; draft: Draft; suggestedTitle?: string; onReviewFound: (review: NonNullable<ItemDetail["review"]>) => void;
   onApproved: (approved: ItemVersion) => void;
 }) => {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(suggestedTitle);
   const [titleError, setTitleError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -80,7 +80,7 @@ export const SubmitDraft = ({ itemKey, draft, onReviewFound, onApproved }: {
     </div>
     <div className="submit-draft-row">
       <TextField label="Change title" name="title" value={title} disabled={pending} readOnly={stale} required error={titleError || undefined}
-        placeholder="Clarify pagination edge cases" hint="Reviewers see this title in the Changes list."
+        placeholder="e.g. Clarify pagination edge cases" hint="Reviewers see this title in the Changes list."
         onChange={(next) => { setTitle(next); if (next.trim()) setTitleError(""); }} />
       <Button type="submit" disabled={pending || stale}><Send aria-hidden="true" />
         {busy && !checking ? "Submitting…" : "Submit for review"}

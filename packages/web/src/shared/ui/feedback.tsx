@@ -1,18 +1,29 @@
-import { FileText } from "lucide-react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/authoring.ts";
 import { visibleText } from "../text.ts";
-import { Button } from "./primitives.tsx";
+import { Button, Skeleton } from "./primitives.tsx";
+import { EmptyState } from "./kokonut/empty-state.tsx";
 import { Loader } from "./kokonut/loader.tsx";
 
-/** A page or section that is still loading: Kokonut UI's quiet loader in the panel the content will fill. */
-export const Loading = ({ what }: { what: string }) => (
+/**
+ * A page or section that is still loading: Kokonut UI's quiet loader in the panel the content will fill. Inside a panel that
+ * already frames it, `framed` is false: two skeleton records stand where the list will be, with the label for assistive tech.
+ */
+export const Loading = ({ what, framed = true }: { what: string; framed?: boolean }) => framed ? (
   <div className="panel loading-quiet"><Loader label={`Loading ${what}…`} /></div>
+) : (
+  <div className="loading-records" role="status">
+    <span className="sr-only">{`Loading ${what}…`}</span>
+    {[0, 1].map((row) => <div key={row} className="record" aria-hidden="true">
+      <div className="record-primary">
+        <span className="skeleton-line loading-record-name"><Skeleton /></span>
+        <span className="skeleton-line loading-record-meta"><Skeleton /></span>
+      </div>
+    </div>)}
+  </div>
 );
 
-export const Empty = ({ children }: { children: ReactNode }) => (
-  <div className="empty panel"><span className="catalog-icon"><FileText size={17} aria-hidden="true" /></span><p>{children}</p></div>
-);
+export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <EmptyState title={children} action={action} />;
 
 const errorMessage = (error: unknown, fallback?: string, collection = false): string => {
   if (!(error instanceof ApiError)) return fallback ?? "Could not reach the authoring API. Check the local server and try again.";

@@ -130,7 +130,7 @@ test("Rule drafts use a single encoded key and competing saves leave one immutab
   assert.deepEqual(await read(await api.request(`${itemPath(key)}/versions/1`, member)), original);
   await read(await api.request(`${itemPath(key)}/versions/3`, member), 404);
   assert.deepEqual(await read(await api.request("/api/items?kind=rule&q=CURSOR", member)), {
-    items: [{ key, kind: "rule", id: item.id, draftVersion: 2, approvedVersion: null, etag: latest.etag, summary: item.summary }],
+    items: [{ key, kind: "rule", id: item.id, draftVersion: 2, approvedVersion: null, etag: latest.etag, draftAuthor: member.identity.email, inReview: false, summary: item.summary }],
     next: null,
   });
   await assert.rejects(() => api.deleteVersion(key), /immutable/);
@@ -365,6 +365,69 @@ test("a workflow draft with an invalid graph is rejected", async (t) => {
   await read(await api.request(itemPath(keyFor(flow)), member), 404);
 });
 
+test("the approved standards endpoint returns approved versions only, in pages", async (t) => {
+  const api = await backend(t);
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const anonymousItems = (await api.request("/api/items")).status;
+  assert.equal(anonymousItems, 401);
+  assert.equal((await api.request("/api/standards/approved")).status, 401);
+
+  const approve = async (items) => {
+    const saved = [];
+    for (const item of items) saved.push(await read(await save(api, member, item)));
+    const change = await read(await submit(api, member, saved.map(({ key, draft }) => ({ key, etag: draft.etag }))), 201);
+    await read(await review(api, maintainer, change.id, "approve"));
+    return saved;
+  };
+  const first = rule("docs/first");
+  const [{ draft }] = await approve([first]);
+  await read(await save(api, member, { ...first, body: "An unapproved draft." }, draft.etag));
+  await read(await save(api, member, rule("docs/draft-only")));
+  const one = await read(await api.request("/api/standards/approved", member));
+  assert.deepEqual(one.items.map(({ key, version, item }) => [key, version, item]), [["rule:docs/first", 1, first]]);
+  assert.equal(one.next, null);
+  assert.match(one.catalog, /^[0-9a-f]{64}$/);
+
+  const rest = Array.from({ length: 50 }, (_, index) => rule(`docs/bulk-${String(index).padStart(2, "0")}`));
+  await approve(rest);
+  const seen = [];
+  let after = "";
+  let pages = 0;
+  let catalog;
+  do {
+    const page = await read(await api.request(`/api/standards/approved?after=${encodeURIComponent(after)}`, member));
+    seen.push(...page.items.map(({ key }) => key));
+    catalog = page.catalog;
+    after = page.next ?? null;
+    pages += 1;
+  } while (after !== null);
+  assert.ok(pages > 1);
+  assert.deepEqual(seen, ["rule:docs/first", ...rest.map(keyFor)].sort());
+  assert.notEqual(catalog, one.catalog);
+});
+
+test("catalog rows say who wrote the draft and whether it is in review", async (t) => {
+  const api = await backend(t);
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const row = async (key) => (await read(await api.request("/api/items", member))).items.find((entry) => entry.key === key);
+  const item = rule("docs/marker");
+  const { key, draft } = await read(await save(api, member, item));
+  assert.deepEqual([(await row(key)).draftAuthor, (await row(key)).inReview], [member.identity.email, false]);
+  const change = await read(await submit(api, member, [{ key, etag: draft.etag }]), 201);
+  assert.equal((await row(key)).inReview, true);
+  await read(await review(api, maintainer, change.id, "approve"));
+  assert.deepEqual([(await row(key)).draftAuthor, (await row(key)).inReview], [member.identity.email, false]);
+
+  const next = await read(await save(api, member, { ...item, body: "Revised." }, draft.etag));
+  assert.deepEqual([(await row(key)).draftAuthor, (await row(key)).inReview], [member.identity.email, false]);
+  const second = await read(await submit(api, member, [{ key, etag: next.draft.etag }]), 201);
+  assert.equal((await row(key)).inReview, true);
+  await read(await save(api, member, { ...item, body: "Revised again." }, next.draft.etag));
+  assert.equal((await row(key)).inReview, false, "a newer draft is not the one under review");
+  await read(await review(api, maintainer, second.id, "reject"));
+  assert.equal((await row(key)).inReview, false);
+});
+
 test("a Change freezes the author's selected draft versions", async (t) => {
   const api = await backend(t);
   const member = await api.signIn("member");
@@ -381,12 +444,130 @@ test("a Change freezes the author's selected draft versions", async (t) => {
   assert.equal(change.author, member.identity.email);
   assert.equal(change.reviewer, null);
   assert.equal(change.note, null);
-  assert.deepEqual(change.items, [{ key, version: 1, before: null, after: item }]);
+  assert.deepEqual(change.items, [{ key, version: 1, beforeVersion: null, before: null, after: item }]);
   await read(await save(api, member, { ...item, body: "A later draft." }, draft.etag));
   await read(await submit(api, member, selection), 412);
   assert.deepEqual(await read(await api.request(`/api/changes/${change.id}`, maintainer)), change);
   const { items: _items, ...summary } = change;
   assert.deepEqual(await read(await api.request("/api/changes", member)), { changes: [summary] });
+});
+
+test("changes page with limit, offset and status and report totals and counts", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const maintainer = await api.signIn("maintainer");
+  const ids = [];
+  for (let index = 0; index < 30; index += 1) {
+    const { key, draft } = await read(await save(api, member, rule(`paging/rule-${index}`)));
+    const change = await read(await submit(api, member, [{ key, etag: draft.etag }], `Change ${index}`), 201);
+    ids.push(change.id);
+    // The newest Changes are reviewed, so the open ones are the oldest and only lead the paged list because of its order.
+    if (index >= 21) await read(await review(api, maintainer, change.id, "approve"));
+    else if (index >= 15) await read(await review(api, maintainer, change.id, "reject", "Not yet."));
+  }
+  const all = (await read(await api.request("/api/changes", member))).changes;
+  assert.equal(all.length, 30);
+  assert.deepEqual(Object.keys(await read(await api.request("/api/changes", member))), ["changes"]);
+
+  const first = await read(await api.request("/api/changes?limit=25&offset=0", member));
+  // Every status leads with the open Changes, newest first inside each group; the unpaged list stays newest first.
+  const lead = [...all.filter(({ status }) => status === "open"), ...all.filter(({ status }) => status !== "open")];
+  assert.notDeepEqual(lead, all);
+  assert.deepEqual(first.changes, lead.slice(0, 25));
+  assert.deepEqual(first.changes.slice(0, 15).map(({ status }) => status), Array(15).fill("open"));
+  assert.equal(first.total, 30);
+  assert.deepEqual(first.counts, { all: 30, open: 15, approved: 9, rejected: 6 });
+  const second = await read(await api.request("/api/changes?limit=25&offset=25", member));
+  assert.deepEqual(second.changes, lead.slice(25));
+  assert.equal(second.total, 30);
+  assert.deepEqual((await read(await api.request("/api/changes?limit=25&offset=60", member))).changes, []);
+
+  const open = await read(await api.request("/api/changes?limit=10&offset=10&status=open", member));
+  // The open list is a review queue: oldest first, while every other list is newest first.
+  assert.deepEqual(open.changes, all.filter(({ status }) => status === "open").reverse().slice(10, 15));
+  assert.equal(open.total, 15);
+  assert.deepEqual(open.counts, { all: 30, open: 15, approved: 9, rejected: 6 });
+  const rejected = await read(await api.request("/api/changes?status=rejected", member));
+  assert.deepEqual(rejected.changes.map(({ status }) => status), Array(6).fill("rejected"));
+  assert.equal(rejected.total, 6);
+
+  for (const bad of ["limit=0", "limit=101", "limit=x", "limit=-1", "limit=2&offset=-1", "limit=2&offset=1.5", "offset=5", "status=done"]) {
+    await read(await api.request(`/api/changes?${bad}`, member), 422);
+  }
+});
+
+test("open changes list oldest first", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const maintainer = await api.signIn("maintainer");
+  const titles = [];
+  for (let index = 0; index < 4; index += 1) {
+    const { key, draft } = await read(await save(api, member, rule(`queue/rule-${index}`)));
+    titles.push((await read(await submit(api, member, [{ key, etag: draft.etag }], `Queued ${index}`), 201)).title);
+  }
+  const first = await read(await api.request("/api/changes?status=open", member));
+  assert.deepEqual(first.changes.map(({ title }) => title), titles, "open Changes start with the oldest");
+  const { id } = first.changes[0];
+  await read(await review(api, maintainer, id, "approve"));
+  const closed = await read(await api.request("/api/changes?status=approved", member));
+  assert.deepEqual(closed.changes.map(({ title }) => title), [titles[0]]);
+  assert.deepEqual((await read(await api.request("/api/changes?limit=10&status=open", member))).changes.map(({ title }) => title),
+    titles.slice(1));
+  assert.deepEqual((await read(await api.request("/api/changes", member))).changes.map(({ title }) => title),
+    [...titles].reverse(), "the unpaged list stays newest first");
+});
+
+test("changes filter by author=me", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const maintainer = await api.signIn("maintainer");
+  const mine = [];
+  for (const [index, who] of [member, maintainer, member, member].entries()) {
+    const { key, draft } = await read(await save(api, who, rule(`mine/rule-${index}`)));
+    const change = await read(await submit(api, who, [{ key, etag: draft.etag }], `Own ${index}`), 201);
+    if (who === member) mine.push(change);
+  }
+  await read(await review(api, maintainer, mine[0].id, "approve"));
+  const titles = async (query, who = member) =>
+    (await read(await api.request(`/api/changes?${query}`, who))).changes.map(({ title }) => title);
+  assert.deepEqual(await titles("author=me"), ["Own 3", "Own 2", "Own 0"], "unpaged stays newest first");
+  assert.deepEqual(await titles("author=me", maintainer), ["Own 1"]);
+  assert.equal((await titles("")).length, 4, "without the filter everyone's Changes are listed");
+  assert.deepEqual(await titles("author="), await titles(""), "an empty author means no filter");
+  const open = await read(await api.request("/api/changes?author=me&status=open", member));
+  assert.deepEqual(open.changes.map(({ title }) => title), ["Own 2", "Own 3"], "the open queue is oldest first");
+  assert.equal(open.total, 2);
+  const paged = await read(await api.request("/api/changes?author=me&limit=10", member));
+  assert.deepEqual(paged.counts, { all: 3, open: 2, approved: 1, rejected: 0 }, "counts reflect the author filter");
+  assert.deepEqual(paged.changes.map(({ title }) => title), ["Own 3", "Own 2", "Own 0"], "open first, then newest first");
+  const other = await read(await api.request("/api/changes?author=me&limit=10", maintainer));
+  assert.deepEqual(other.counts, { all: 1, open: 1, approved: 0, rejected: 0 });
+  await read(await api.request("/api/changes?author=someone@example.test", member), 422);
+});
+
+test("changes report when they were decided", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  const maintainer = await api.signIn("maintainer");
+  const changes = [];
+  for (let index = 0; index < 3; index += 1) {
+    const { key, draft } = await read(await save(api, member, rule(`decided/rule-${index}`)));
+    changes.push(await read(await submit(api, member, [{ key, etag: draft.etag }], `Decided ${index}`), 201));
+  }
+  assert.equal(changes[0].reviewedAt, null, "an open Change has no decision time");
+  // The oldest submission is decided last, so decision order differs from submission order.
+  const rejected = await read(await review(api, maintainer, changes[1].id, "reject"));
+  const approved = await read(await review(api, maintainer, changes[0].id, "approve"));
+  for (const decided of [rejected, approved]) {
+    assert.equal(new Date(decided.reviewedAt).toISOString(), decided.reviewedAt);
+    assert.ok(decided.reviewedAt >= decided.createdAt);
+  }
+  assert.ok(approved.reviewedAt >= rejected.reviewedAt);
+  assert.deepEqual(await read(await api.request(`/api/changes/${approved.id}`, member)), approved);
+  const byTitle = (list) => Object.fromEntries(list.map(({ title, reviewedAt }) => [title, reviewedAt]));
+  const expected = { "Decided 0": approved.reviewedAt, "Decided 1": rejected.reviewedAt, "Decided 2": null };
+  assert.deepEqual(byTitle((await read(await api.request("/api/changes", member))).changes), expected);
+  assert.deepEqual(byTitle((await read(await api.request("/api/changes?limit=10", member))).changes), expected);
 });
 
 test("concurrent draft submissions reuse one live Change", async (t) => {
@@ -536,7 +717,7 @@ test("an independent reviewer approves or rejects the frozen version, not a late
   await read(await review(api, maintainer, change.id, "reject"), 409);
 
   const next = await read(await submit(api, admin, [{ key: initial.key, etag: draft.etag }]), 201);
-  assert.deepEqual(next.items, [{ key: initial.key, version: 2, before: item, after: later }]);
+  assert.deepEqual(next.items, [{ key: initial.key, version: 2, beforeVersion: 1, before: item, after: later }]);
   const rejected = await read(await review(api, maintainer, next.id, "reject"));
   assert.equal(rejected.status, "rejected");
   assert.equal(rejected.note, null);

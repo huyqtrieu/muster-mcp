@@ -109,7 +109,7 @@ export function ItemChoice({ kind, value, approved, onChange }: {
     <span>
       {name !== undefined && <>{visibleText(name)}{" "}</>}
       <code>{visibleText(item)}</code>
-      {flagged && <>{" "}<Badge variant="draft">Not approved</Badge></>}
+      {flagged && <>{" "}<Badge variant="warning">Not approved</Badge></>}
     </span>
   </label>;
 

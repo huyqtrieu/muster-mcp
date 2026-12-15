@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { AuthoredItem } from "@std/core";
-import { ApiError, itemKey } from "@std/core/authoring";
+import { ApiError, countChanges, itemKey, parseChangeQuery } from "@std/core/authoring";
 import { DataSource, type EntityManager, type SelectQueryBuilder } from "typeorm";
 import { z } from "zod";
 import type { Actor } from "../auth/actor.ts";
@@ -23,10 +23,10 @@ const reviewBody = z.strictObject({
 });
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 
-type ChangeSummary = Omit<Change, "reviewedAt">;
-type DetailRow = { key: string; version: number; before: string | null; after: string };
-const summary = ({ id, title, status, author, reviewer, note, createdAt }: ChangeSummary) =>
-  ({ id, title, status, author, reviewer, note, createdAt: createdAt.toISOString() });
+type ChangeSummary = Change;
+type DetailRow = { key: string; version: number; beforeVersion: number | null; before: string | null; after: string };
+const summary = ({ id, title, status, author, reviewer, note, createdAt, reviewedAt }: ChangeSummary) =>
+  ({ id, title, status, author, reviewer, note, createdAt: createdAt.toISOString(), reviewedAt: reviewedAt?.toISOString() ?? null });
 const staleDraft = () => new ApiError(412, "draft_conflict", "Reload the selected drafts.");
 
 const lockItems = async (tx: EntityManager, keys: string[]) => {
@@ -39,14 +39,14 @@ const detailRows = (query: SelectQueryBuilder<Change>, itemJoin = "ci.changeId =
   query.leftJoin(ChangeItems.options.name, "ci", itemJoin)
     .leftJoin(Versions.options.name, "av", "av.itemKey = ci.itemKey AND av.version = ci.toVersion")
     .leftJoin(Versions.options.name, "bv", "bv.itemKey = ci.itemKey AND bv.version = ci.beforeVersion")
-    .select("ci.itemKey", "key").addSelect("ci.toVersion", "version")
+    .select("ci.itemKey", "key").addSelect("ci.toVersion", "version").addSelect("ci.beforeVersion", "beforeVersion")
     .addSelect("bv.body", "before").addSelect("av.body", "after")
     .orderBy("ci.position");
 
 const changeDetail = (change: ChangeSummary, rows: DetailRow[]) => ({
   ...summary(change),
-  items: rows.map(({ key, version, before, after }) => ({
-    key, version, before: before === null ? null : JSON.parse(before) as AuthoredItem, after: JSON.parse(after) as AuthoredItem,
+  items: rows.map(({ key, version, beforeVersion, before, after }) => ({
+    key, version, beforeVersion, before: before === null ? null : JSON.parse(before) as AuthoredItem, after: JSON.parse(after) as AuthoredItem,
   })),
 });
 
@@ -60,9 +60,24 @@ const detail = async (db: EntityManager, change: Change) => {
 export class ChangesService {
   constructor(private readonly db: DataSource, private readonly auth: AuthService) {}
 
-  async list() {
-    const changes = await this.db.manager.find(Changes, { order: { createdAt: "DESC", id: "DESC" } });
-    return { changes: changes.map(summary) };
+  async list(actor: Actor, query: URLSearchParams) {
+    const { limit, offset, status, mine, paged } = parseChangeQuery(query);
+    // The unpaged list stays newest first. A paged list of every status leads with the open Changes, which need action,
+    // and the open list itself is a review queue, so it starts with the oldest.
+    const direction = status === "open" ? "ASC" : "DESC";
+    const ordered = this.db.getRepository(Changes).createQueryBuilder("c");
+    if (paged && !status) ordered.orderBy("CASE WHEN c.status = 'open' THEN 0 ELSE 1 END", "ASC");
+    ordered.addOrderBy("c.createdAt", direction).addOrderBy("c.id", direction);
+    if (status) ordered.andWhere("c.status = :status", { status });
+    if (mine) ordered.andWhere("c.author = :me", { me: actor.email });
+    if (limit !== undefined) ordered.take(limit).skip(offset);
+    const changes = await ordered.getMany();
+    if (!paged) return { changes: changes.map(summary) };
+    const grouped = this.db.getRepository(Changes).createQueryBuilder("c")
+      .select("c.status", "status").addSelect("COUNT(*)", "n").groupBy("c.status");
+    if (mine) grouped.where("c.author = :me", { me: actor.email });
+    const counts = countChanges(await grouped.getRawMany<{ status: string; n: string }>());
+    return { changes: changes.map(summary), total: status ? counts[status] : counts.all, counts };
   }
 
   async get(id: string) {
@@ -121,7 +136,7 @@ export class ChangesService {
         .addSelect("live.exact", "exact")
         .addSelect("c.id", "id").addSelect("c.title", "title").addSelect("c.status", "status")
         .addSelect("c.author", "author").addSelect("c.reviewer", "reviewer")
-        .addSelect("c.note", "note").addSelect("c.createdAt", "createdAt")
+        .addSelect("c.note", "note").addSelect("c.createdAt", "createdAt").addSelect("c.reviewedAt", "reviewedAt")
         .getRawMany<ChangeSummary & DetailRow & { exact: boolean }>();
       if (rows[0]) {
         if (!rows[0].exact) throw new ApiError(409, "draft_already_in_review", "Reload the item to find its open Change.");

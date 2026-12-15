@@ -58,6 +58,13 @@ const workflowApi = (items = workflowItems) => async (req, res, url) => {
 };
 
 const rowFor = (page, name) => page.getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
+/** Ticks a provider behind Add filter, which applies at once, then closes the popover. */
+const chooseProvider = async (page, name) => {
+  await page.getByRole("button", { name: "Add filter", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add filter", exact: true }).getByRole("checkbox", { name, exact: true }).check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Add filter", exact: true }).waitFor({ state: "hidden" });
+};
 
 test("the workflow list shows status and providers", async (t) => {
   const page = await openConsole(t, identityFixture({ route: workflowApi() }), { initialHash: "#/workflows" });
@@ -88,17 +95,17 @@ test("a draft ahead of the approved version reads as a draft", async (t) => {
 test("filters narrow the list without leaving the page", async (t) => {
   const page = await openConsole(t, identityFixture({ route: workflowApi() }), { initialHash: "#/workflows" });
   await rowFor(page, "Pull request review").getByText("In review").waitFor();
-  await page.getByRole("checkbox", { name: "GitHub Copilot CLI", exact: true }).check({ force: true });
+  await chooseProvider(page, "GitHub Copilot CLI");
   await page.getByRole("listitem").filter({ hasText: "Release train" }).waitFor({ state: "detached" });
   assert.equal(await page.getByRole("list", { name: "Workflows" }).getByRole("listitem").count(), 1);
   assert.equal(await page.evaluate(() => location.hash), "#/workflows");
 
   await page.getByRole("button", { name: "Clear filters" }).click();
   assert.equal(await page.getByRole("list", { name: "Workflows" }).getByRole("listitem").count(), 2);
-  await page.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("listbox").getByRole("option", { name: "Approved", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Status", exact: true }).getByRole("radio", { name: "Approved", exact: true }).click();
   await page.getByRole("listitem").filter({ hasText: "Pull request review" }).waitFor({ state: "detached" });
   assert.equal(await page.getByRole("list", { name: "Workflows" }).getByRole("listitem").count(), 1);
+  assert.equal(await page.evaluate(() => location.hash), "#/workflows?status=approved");
 });
 
 test("searching asks the server and sorting by name reorders the rows", async (t) => {
@@ -335,6 +342,13 @@ const inspectStep = async (page, canvas, group, label) => {
   await drawer.getByRole("heading", { name: label, exact: true }).waitFor();
   return drawer;
 };
+/** Opens one of the step drawer's folds ("Inputs and outputs", "Skills, Templates and assets") unless it is open. */
+const unfold = async (drawer, name) => {
+  const fold = drawer.getByRole("button", { name, exact: true });
+  // A gate or check has no folds: its inputs show as they are.
+  if (await fold.count() === 0) return;
+  if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+};
 /** Waits for the details drawer to finish sliding in. */
 const settled = (drawer) => drawer.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
 const optionNames = async (control) => {
@@ -442,17 +456,20 @@ test("the inspector edits a step and the loop back from review", async (t) => {
     },
   });
   let inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await unfold(inspector, "Inputs and outputs");
   await inspector.getByRole("textbox", { name: "Output", exact: true }).fill("patch");
   const instructions = inspector.getByRole("textbox", { name: "Instructions", exact: true });
   await inspector.getByText("0 / 2000 characters").waitFor();
   await instructions.fill("Keep the change small.");
   await inspector.getByText("22 / 2000 characters").waitFor();
+  await unfold(inspector, "Skills, Templates and assets");
   await inspector.getByRole("checkbox", { name: "tdd", exact: true }).check();
   await chooseOption(inspector.getByRole("combobox", { name: "Agent Profile", exact: true }), "reviewer");
 
   inspector = await inspectStep(page, canvas, "Review (Agent step)", "Review");
   await inspector.getByRole("textbox", { name: "Label", exact: true }).fill("Independent review");
   await canvas.getByRole("group", { name: "Independent review (Agent step)" }).waitFor();
+  await unfold(inspector, "Inputs and outputs");
   const inputs = inspector.getByRole("group", { name: "Inputs", exact: true });
   await inputs.getByRole("checkbox", { name: "patch (from Build)", exact: true }).check();
   await inputs.getByRole("checkbox", { name: "build (step ID of Build)", exact: true }).uncheck();
@@ -482,12 +499,12 @@ test("the inspector edits a step and the loop back from review", async (t) => {
 });
 
 /** Opens `item` as a saved draft, with `route` answering first; `saved()` returns the body of the last Save draft. */
-const openDraft = async (t, item, { route: extra } = {}) => {
+const openDraft = async (t, item, { route: extra, viewport } = {}) => {
   const key = `workflow:${item.id}`;
   let saved;
   const version = { version: 1, digest: "d", author: "member@example.test", createdAt: "2026-12-12T09:00:00.000Z", item };
   const editor = await openEditor(t, {
-    key,
+    key, ...(viewport ? { viewport } : {}),
     async route(req, res, url) {
       if (await extra?.(req, res, url)) return true;
       if (url.pathname === `/api/items/${encodeURIComponent(key)}/draft` && req.method === "PUT") {
@@ -523,6 +540,7 @@ test("a join step takes both branch outputs", async (t) => {
       { from: "build", to: "compare" }, { from: "alt", to: "compare" }],
   });
   const inspector = await inspectStep(page, canvas, "Compare (Agent step)", "Compare");
+  await unfold(inspector, "Inputs and outputs");
   const inputs = inspector.getByRole("group", { name: "Inputs", exact: true });
   const names = await inputs.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => [box.labels[0].textContent, box.checked]));
   // The unknown input stays listed and checked, so editing here never drops it silently.
@@ -554,15 +572,74 @@ test("produces sets the artifact kind", async (t) => {
   const build = canvas.getByRole("group", { name: "Build (Agent step)" });
   await build.getByText("Notes", { exact: true }).waitFor();
   const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await unfold(inspector, "Inputs and outputs");
   const produces = inspector.getByRole("combobox", { name: "Produces", exact: true });
   assert.equal(await produces.innerText(), "Notes");
   await chooseOption(produces, "Patch");
   await panel.getByText("No problems found.").waitFor();
-  // The card names the output and, next to it, what kind it is.
-  await build.getByText("patch", { exact: true }).waitFor();
+  // The card says what kind the output is; an output named like its kind ("patch") isn't repeated beside it.
   await build.getByText("Patch", { exact: true }).waitFor();
+  assert.equal(await build.getByText("patch", { exact: true }).count(), 0);
   const saved = await save();
   assert.equal(saved.steps[2].agent.produces, "patch");
+});
+
+test("the step drawer leads with its instructions and folds inputs, outputs and assets, which a finding opens", async (t) => {
+  // Written elsewhere: Build produces a kind the schema doesn't know, so a finding points at its Produces field.
+  const { page, canvas } = await openDraft(t, {
+    kind: "workflow", id: "folded", name: "Folded",
+    steps: [
+      { id: "plan", label: "Plan", type: "agent", agent: { provider: "claude-code", output: "plan", produces: "plan" } },
+      { id: "build", label: "Build", type: "agent", inputs: ["plan"], agent: { provider: "claude-code", output: "patch", produces: "bundle", assets: ["tdd"] } },
+    ],
+    edges: [{ from: "plan", to: "build" }],
+  }, { viewport: { width: 1280, height: 900 } });
+  const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await settled(inspector);
+  const instructions = inspector.getByRole("textbox", { name: "Instructions", exact: true });
+  // Its label and the top of its box show in the drawer as it opens, with no scrolling.
+  const view = await instructions.evaluate((field) => {
+    const body = field.closest(".workflow-drawer-body").getBoundingClientRect();
+    const bottom = Math.min(body.bottom, innerHeight);
+    const label = field.labels[0].getBoundingClientRect();
+    const box = field.getBoundingClientRect();
+    return { label: label.top >= body.top && label.bottom <= bottom, box: box.top < bottom - 16, scrolled: field.closest(".workflow-drawer-body").scrollTop };
+  });
+  assert.deepEqual(view, { label: true, box: true, scrolled: 0 }, "Instructions is in view without scrolling the drawer");
+  const order = await inspector.evaluate((drawer) => [...drawer.querySelectorAll(".workflow-step-fields label, .workflow-step-fields legend")]
+    .map((label) => label.textContent.replace(/\s*\(required\)$/u, "").trim()));
+  assert.ok(order.indexOf("Instructions") < order.indexOf("Agent Profile"), `Instructions comes before Agent Profile: ${order.join(", ")}`);
+
+  const io = inspector.getByRole("button", { name: "Inputs and outputs", exact: true });
+  const assets = inspector.getByRole("button", { name: "Skills, Templates and assets", exact: true });
+  const inputs = inspector.getByRole("group", { name: "Inputs", exact: true });
+  const produces = inspector.getByRole("combobox", { name: "Produces", exact: true });
+  assert.equal(await inputs.count(), 0, "Inputs is folded away");
+  assert.equal(await inspector.getByRole("group", { name: "Assets", exact: true }).count(), 0, "Assets is folded away");
+  // Each fold says what is set, so nothing is hidden silently.
+  await io.getByText("plan → patch", { exact: true }).waitFor();
+  await assets.getByText("1 asset", { exact: true }).waitFor();
+  assert.equal(await io.getAttribute("aria-expanded"), "false");
+  await io.click();
+  await inputs.waitFor();
+  await io.click();
+  await inputs.waitFor({ state: "detached" });
+
+  await page.getByRole("region", { name: "Validation" }).getByRole("button", { name: /Build.*agent\.produces/u }).click();
+  await inputs.waitFor();
+  assert.equal(await io.getAttribute("aria-expanded"), "true");
+  await page.waitForFunction((element) => element === document.activeElement, await produces.elementHandle());
+
+  // The finding is spent: closing the fold, opening another step and coming back with Edit details lands on Label, folds closed.
+  await io.click();
+  await inputs.waitFor({ state: "detached" });
+  await inspectStep(page, canvas, "Plan (Agent step)", "Plan");
+  const again = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await page.waitForFunction((element) => element === document.activeElement,
+    await again.getByRole("textbox", { name: "Label", exact: true }).elementHandle());
+  assert.equal(await io.getAttribute("aria-expanded"), "false", "the closed fold stays closed");
+  assert.equal(await inputs.count(), 0);
+  assert.equal(await again.locator(".workflow-drawer-body").evaluate((body) => body.scrollTop), 0, "the drawer isn't scrolled");
 });
 
 /** Approved Skills and Templates the step drawer offers, plus a Skill that has only a draft, which it doesn't. */
@@ -616,6 +693,7 @@ test("a step can use a skill and a template", async (t) => {
   await step.getByText("1 skill", { exact: true }).waitFor();
 
   const inspector = await inspectStep(page, canvas, "Open pull request (Agent step)", "Open pull request");
+  await unfold(inspector, "Skills, Templates and assets");
   const skills = inspector.getByRole("group", { name: "Skills", exact: true });
   await skills.getByText("Teaches the agent how to do the work.", { exact: false }).waitFor();
   const listed = (group) => group.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => [box.labels[0].innerText.replace(/\s+/gu, " "), box.checked]));
@@ -648,6 +726,7 @@ test("a list of Skills that never ends is treated as unknown, not as a partial l
     inputs: ["patch"], agent: { provider: "claude-code", produces: "pull-request", skills: ["retired"] },
   }), { route: endless });
   const inspector = await inspectStep(page, canvas, "Open pull request (Agent step)", "Open pull request");
+  await unfold(inspector, "Skills, Templates and assets");
   const skills = inspector.getByRole("group", { name: "Skills", exact: true });
   await skills.getByText("Approved Skills couldn’t load, so only the current choices are listed.", { exact: false }).waitFor();
   assert.deepEqual(await skills.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => box.labels[0].innerText.trim())), ["retired"]);
@@ -660,6 +739,7 @@ test("a pull request step without a patch input shows its lint error", async (t)
   const panel = page.getByRole("region", { name: "Validation" });
   await panel.getByText("No problems found.").waitFor();
   const inspector = await inspectStep(page, canvas, "Open pull request (Agent step)", "Open pull request");
+  await unfold(inspector, "Inputs and outputs");
   await chooseOption(inspector.getByRole("combobox", { name: "Produces", exact: true }), "Pull request");
   await inspector.getByText("Pushes a branch and opens a pull request.", { exact: false }).waitFor();
   await panel.getByText('Step "open-pr" opens a pull request, so it needs the accepted patch in its inputs.').waitFor();
@@ -678,11 +758,11 @@ test("the workflow actions are a tool dock: one tab stop, arrow keys along it, a
   const focused = page.locator(":focus");
   const stops = () => dock.evaluate((element) =>
     [...element.querySelectorAll("[data-dock-item]")].filter((item) => item.tabIndex === 0).map((item) => item.dataset.dockTip));
-  // Undo and Redo wait for something to undo, and Add step is the palette's on a wide screen, so Auto-layout leads.
-  assert.deepEqual(await stops(), ["Auto-layout"]);
-  await dock.getByRole("button", { name: "Auto-layout" }).focus();
+  // Undo and Redo wait for something to undo, and Add step is the palette's on a wide screen, so Workflow details leads.
+  assert.deepEqual(await stops(), ["Workflow details"]);
+  await dock.getByRole("button", { name: "Workflow details" }).focus();
   await page.keyboard.press("ArrowRight");
-  await dock.getByRole("button", { name: "Workflow details" }).and(focused).waitFor();
+  await dock.getByRole("button", { name: "More actions" }).and(focused).waitFor();
   await page.keyboard.press("ArrowRight");
   const commands = dock.getByRole("button", { name: "Commands" });
   await commands.and(focused).waitFor();
@@ -698,7 +778,7 @@ test("the workflow actions are a tool dock: one tab stop, arrow keys along it, a
   await page.keyboard.press("End");
   await dock.getByRole("button", { name: "Save draft" }).and(focused).waitFor();
   await page.keyboard.press("Home");
-  await dock.getByRole("button", { name: "Auto-layout" }).and(focused).waitFor();
+  await dock.getByRole("button", { name: "Workflow details" }).and(focused).waitFor();
   await page.keyboard.press("ArrowLeft");
   await dock.getByRole("button", { name: "Save draft" }).and(focused).waitFor();
 
@@ -901,7 +981,8 @@ test("download writes format 2 with the saved version", async (t) => {
   await page.getByRole("button", { name: "Save draft" }).click();
   await page.getByText("Draft v2 saved.", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Download configuration" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Download configuration" }).click();
   const dialog = page.getByRole("dialog", { name: "Download configuration" });
   await dialog.getByRole("radio", { name: "Approved v1" }).waitFor();
   await dialog.getByRole("radio", { name: "Draft v2, not approved" }).check();
@@ -1031,8 +1112,14 @@ test("the example picker fits a 320px screen", async (t) => {
 test("new workflows start from an example", async (t) => {
   const saves = [];
   const page = await openConsole(t, identityFixture({ route: creatingApi({}, saves) }), { initialHash: "#/workflows", viewport: wide });
-  await page.getByText("No workflows yet. Start from an example.").waitFor();
-  await page.getByRole("link", { name: "New workflow" }).first().click();
+  const empty = page.locator(".empty-state");
+  await empty.getByText("No workflows yet.", { exact: true }).waitFor();
+  await empty.getByText("Start from an example, such as plan, implement and review.", { exact: true }).waitFor();
+  assert.equal(await empty.locator(".catalog-icon").count(), 0, "no icon tile");
+  assert.equal(await empty.getByRole("link").count(), 1);
+  // The heading's New workflow steps aside, so the page offers the one in the empty state and nothing else.
+  assert.equal(await page.locator(".page-heading").getByRole("link").count(), 0);
+  await page.getByRole("link", { name: "New workflow", exact: true }).click();
   await page.waitForFunction(() => location.hash === "#/workflows/new");
   await page.getByRole("heading", { name: "Choose an example", exact: true }).waitFor();
   // "Template" now names the reviewed item kind only, so the starting workflows are examples.
@@ -1300,8 +1387,8 @@ test("workflow details open in the drawer on a narrow screen, and closing return
   assert.equal(await inspector.isVisible(), false);
   const button = page.getByRole("button", { name: "Workflow details" });
   await button.click();
-  const name = inspector.getByRole("textbox", { name: "Name", exact: true });
-  await page.waitForFunction((element) => element === document.activeElement, await name.elementHandle());
+  const heading = inspector.getByRole("heading", { name: "Workflow details", exact: true });
+  await page.waitForFunction((element) => element === document.activeElement, await heading.elementHandle());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await inspector.getByRole("button", { name: "Close details" }).click();
   await inspector.waitFor({ state: "hidden" });
@@ -1320,6 +1407,7 @@ test("example inputs read as upstream outputs, and a step ID input stays labelle
     ["Implement (Agent step)", "Implement", "plan (from Plan)"], ["Run checks (Check)", "Run checks", "patch (from Implement)"],
     ["Review (Agent step)", "Review", "patch (from Implement)"]]) {
     const inspector = await inspectStep(page, canvas, group, label);
+    await unfold(inspector, "Inputs and outputs");
     const inputs = inspector.getByRole("group", { name: "Inputs", exact: true });
     assert.equal(await inputs.getByRole("checkbox", { name: input, exact: true }).isChecked(), true, label);
   }
@@ -1330,11 +1418,12 @@ test("example inputs read as upstream outputs, and a step ID input stays labelle
   const editor = await openEditor(t, { items });
   await editor.page.getByRole("region", { name: "Validation" }).getByText("No problems found.").waitFor();
   const inspector = await inspectStep(editor.page, editor.canvas, "Ship (Agent step)", "Ship");
+  await unfold(inspector, "Inputs and outputs");
   const inputs = inspector.getByRole("group", { name: "Inputs", exact: true });
   assert.equal(await inputs.getByRole("checkbox", { name: "build (step ID of Build)", exact: true }).isChecked(), true);
 });
 
-test("rows past the first 50 say their details weren't loaded", async (t) => {
+test("rows past the first 50 load their details when their page opens", async (t) => {
   const items = Object.fromEntries(Array.from({ length: 52 }, (_, i) => {
     const id = `flow-${String(i + 1).padStart(2, "0")}`;
     return [`workflow:${id}`, { summary: { draftVersion: 1, approvedVersion: 1 }, createdAt: "2026-12-12T09:00:00.000Z",
@@ -1342,9 +1431,11 @@ test("rows past the first 50 say their details weren't loaded", async (t) => {
   }));
   const page = await openConsole(t, identityFixture({ route: workflowApi(items) }), { initialHash: "#/workflows", viewport: wide });
   await rowFor(page, "Flow 01").getByText("1 step", { exact: true }).waitFor();
-  await rowFor(page, "Flow 50").getByText("1 step", { exact: true }).waitFor();
-  // Without details a row shows its ID for a name.
-  for (const name of ["flow-51", "flow-52"]) await rowFor(page, name).getByText("Not loaded", { exact: true }).waitFor();
+  await rowFor(page, "Flow 25").getByText("1 step", { exact: true }).waitFor();
+  // Rows 51 and 52 are on the third page; opening it loads their details, so a row shows its name rather than its ID.
+  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByRole("link", { name: "Page 3", exact: true }).click();
+  for (const name of ["Flow 51", "Flow 52"]) await rowFor(page, name).getByText("1 step", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Not loaded", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Loading details", { exact: true }).count(), 0);
 });
 
@@ -1824,4 +1915,399 @@ test("a workflow too wide to fit opens at 85% from its first step, with the mini
   assert.ok(last.x > box.x + box.width, "the last step is off to the right");
   await page.getByRole("img", { name: "Minimap" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Minimap" }).getAttribute("aria-pressed"), "true");
+});
+
+// Atelier: the canvas and drawer are 22px cards; gates read sage and agent steps plum.
+test("gates and agent steps read differently on the canvas", async (t) => {
+  const { page, canvas } = await openEditor(t, { reducedMotion: "reduce" });
+  const color = (token) => page.evaluate((token) => {
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = `var(${token})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  }, token);
+  const paint = (name) => canvas.getByRole("group", { name }).locator(".workflow-node").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor, radius: style.borderRadius, shadow: style.boxShadow };
+  });
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    const gate = await paint("Sign off (Human gate)");
+    const agent = await paint("Build (Agent step)");
+    assert.equal(gate.background, await color("--sage-tint"), `${theme} gate is sage`);
+    assert.equal(agent.background, await color("--accent-tint"), `${theme} agent step is plum`);
+    assert.equal(gate.radius, "16px");
+    assert.equal(agent.radius, "16px");
+    if (theme === "light") assert.notEqual(agent.shadow, "none", "nodes carry the node shadow");
+    const frame = await canvas.evaluate((element) => ({ radius: getComputedStyle(element).borderRadius, background: getComputedStyle(element).backgroundColor, dots: !!element.querySelector(".react-flow__background") }));
+    assert.equal(frame.radius, "22px", `${theme} canvas radius`);
+    assert.equal(frame.background, theme === "light" ? "rgb(238, 241, 236)" : "rgb(20, 25, 21)", `${theme} canvas well`);
+    assert.equal(frame.dots, true, "the canvas keeps its dot grid");
+  }
+  const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await settled(inspector);
+  const drawer = await inspector.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { radius: style.borderRadius, shadow: style.boxShadow };
+  });
+  assert.equal(drawer.radius, "22px");
+  assert.notEqual(drawer.shadow, "none");
+});
+
+test("workflow connections keep 3:1 against the canvas and a hovered step stays still under reduced motion", async (t) => {
+  const { page, canvas } = await openEditor(t, { reducedMotion: "reduce" });
+  const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = (color) => { const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    const { edge, well } = await page.evaluate(() => {
+      const probe = (token) => {
+        const span = document.createElement("span");
+        span.style.backgroundColor = `var(${token})`;
+        document.querySelector(".workflow-canvas").append(span);
+        const color = getComputedStyle(span).backgroundColor;
+        span.remove();
+        return color;
+      };
+      return { edge: probe("--edge"), well: probe("--canvas-well") };
+    });
+    assert.ok(ratio(edge, well) >= 3, `${theme}: connection ${ratio(edge, well)}:1 against the canvas`);
+  }
+  await canvas.getByRole("group", { name: "Build (Agent step)" }).hover();
+  const lift = await canvas.getByRole("group", { name: "Build (Agent step)" }).locator(".workflow-node").evaluate((node) => getComputedStyle(node).translate);
+  assert.ok(lift === "none" || lift === "0px", `no lift under reduced motion: ${lift}`);
+});
+
+test("provider and status filters find rows beyond the first 50 workflows", async (t) => {
+  const bulk = Object.fromEntries(Array.from({ length: 60 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0");
+    const last = index === 59;
+    return [`workflow:bulk-${number}`, {
+      summary: { draftVersion: last ? 2 : 1, approvedVersion: 1 },
+      item: { kind: "workflow", id: `bulk-${number}`, name: `Bulk flow ${number}`,
+        steps: [step("a", "A", last ? "copilot-cli" : "claude-code")], edges: [] },
+      createdAt: last ? "2026-12-13T09:00:00.000Z" : "2026-12-12T09:00:00.000Z",
+      review: last ? { changeId: "chg-60", version: 2 } : undefined,
+    }];
+  }));
+  const page = await openConsole(t, identityFixture({ route: workflowApi(bulk) }), { initialHash: "#/workflows" });
+  const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  // The newest update is row 60, so under the default sort it leads page 1 once details arrive.
+  await rowFor(page, "Bulk flow 060").getByText("In review").waitFor();
+  assert.equal(await page.getByText("Not loaded", { exact: true }).count(), 0);
+  await chooseProvider(page, "GitHub Copilot CLI");
+  await rowFor(page, "Bulk flow 060").waitFor();
+  assert.equal(await page.getByRole("list", { name: "Workflows" }).getByRole("listitem").count(), 1);
+  assert.equal(await page.getByRole("status").getByText("1 workflow found.").count(), 1);
+});
+
+test("Workflows pages the same way", async (t) => {
+  const bulk = Object.fromEntries(Array.from({ length: 60 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0");
+    return [`workflow:bulk-${number}`, {
+      summary: { draftVersion: 1, approvedVersion: 1 },
+      item: { kind: "workflow", id: `bulk-${number}`, name: `Bulk flow ${number}`, steps: [step("a", "A", "claude-code")], edges: [] },
+      createdAt: "2026-12-12T09:00:00.000Z",
+    }];
+  }));
+  const page = await openConsole(t, identityFixture({ route: workflowApi(bulk) }), { initialHash: "#/workflows" });
+  const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
+  const rows = page.getByRole("list", { name: "Workflows", exact: true }).getByRole("listitem");
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 25);
+  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => location.hash), "#/workflows?page=2");
+  assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), "page");
+  await pagination.getByRole("link", { name: "Page 3", exact: true }).click();
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 10);
+  await page.getByRole("searchbox", { name: "Search workflows" }).fill("bulk flow");
+  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => location.hash), "#/workflows");
+  await page.goto(new URL("#/workflows?page=9", page.url()).href);
+  await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
+});
+
+
+// UI polish: the list tells approved and proposed apart, the editor's chrome stays out of the canvas's way.
+const fourProviders = {
+  summary: { draftVersion: 1, approvedVersion: null },
+  item: {
+    kind: "workflow", id: "every-client", name: "Every client",
+    steps: [step("a", "Plan", "claude-code"), step("b", "Build", "copilot-cli"), step("c", "Check", "codex"), step("d", "Ship", "antigravity")],
+    edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "d" }],
+  },
+  createdAt: "2026-12-11T09:00:00.000Z",
+};
+
+test("workflow rows show the approved and draft versions side by side and at most two providers", async (t) => {
+  const items = { ...workflowItems, "workflow:every-client": fourProviders };
+  const page = await openConsole(t, identityFixture({ route: workflowApi(items) }),
+    { initialHash: "#/workflows", viewport: { width: 1280, height: 900 } });
+  const review = rowFor(page, "Pull request review");
+  await review.getByText("Approved v1", { exact: true }).waitFor();
+  await review.getByText("Draft v2 · in review", { exact: true }).waitFor();
+  const never = rowFor(page, "Every client");
+  await never.getByText("Not approved", { exact: true }).waitFor();
+  await never.getByText("Draft v1", { exact: true }).waitFor();
+  // Two chips in step order, then a quiet count; the rest are in the title and for assistive technology.
+  assert.deepEqual(await never.locator(".workflow-providers [data-slot=badge]").allInnerTexts(), ["Claude Code", "GitHub Copilot CLI"]);
+  await never.getByText("+2", { exact: true }).waitFor();
+  assert.equal(await never.locator(".workflow-providers").getAttribute("title"), "Claude Code, GitHub Copilot CLI, OpenAI Codex, Google Antigravity");
+  assert.match(await never.locator(".workflow-providers").textContent(), /OpenAI Codex.*Google Antigravity/u);
+  const heights = await page.getByRole("list", { name: "Workflows" }).getByRole("listitem")
+    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
+  assert.equal(new Set(heights).size, 1, `every row is one height at 1280: ${heights}`);
+  assert.ok(heights[0] <= 68, `rows stay compact: ${heights[0]}`);
+});
+
+test("a filtered workflow list says so once, with one Clear filters", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: workflowApi() }), { initialHash: "#/workflows", viewport: { width: 1280, height: 900 } });
+  await rowFor(page, "Release train").waitFor();
+  await chooseProvider(page, "OpenAI Codex");
+  const empty = page.locator(".empty-state");
+  await empty.getByText("No workflows match these filters.", { exact: true }).waitFor();
+  assert.equal(await empty.locator(".catalog-icon").count(), 0, "no icon tile");
+  assert.equal(await page.getByRole("button", { name: "Clear filters", exact: true }).count(), 1, "the toolbar's Clear steps aside");
+  await empty.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await rowFor(page, "Release train").waitFor();
+});
+
+test("a workflow row keeps its provider count beside the last chip on one line", async (t) => {
+  const items = { ...workflowItems, "workflow:every-client": fourProviders };
+  const page = await openConsole(t, identityFixture({ route: workflowApi(items) }), { initialHash: "#/workflows", viewport: { width: 1280, height: 900 } });
+  const never = rowFor(page, "Every client");
+  await never.getByText("+2", { exact: true }).waitFor();
+  const [more, chip] = await Promise.all([never.getByText("+2", { exact: true }).boundingBox(), never.locator(".workflow-providers [data-slot=badge]").last().boundingBox()]);
+  assert.ok(more.x >= chip.x + chip.width, "the count follows the last chip");
+  assert.ok(Math.abs((more.y + more.height / 2) - (chip.y + chip.height / 2)) <= 4, "the count shares the chips' line");
+  const heights = await page.getByRole("list", { name: "Workflows" }).getByRole("listitem")
+    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
+  assert.equal(new Set(heights).size, 1, `every row is one height: ${heights}`);
+  assert.ok(heights[0] <= 68, `rows stay on one line: ${heights[0]}`);
+});
+
+for (const width of [1280, 768]) {
+  test(`the editor's tool dock fits one row at ${width} with Save draft last`, async (t) => {
+    const { page } = await openEditor(t, { viewport: { width, height: 900 } });
+    const dock = page.getByRole("toolbar", { name: "Workflow actions" });
+    const boxes = await dock.evaluate((element) => [...element.querySelectorAll("[data-dock-item]")]
+      .filter((item) => item.getClientRects().length).map((item) => {
+        const box = item.getBoundingClientRect();
+        return { name: item.getAttribute("aria-label") ?? item.textContent.trim(), top: box.top, right: box.right };
+      }));
+    const tops = boxes.map(({ top }) => Math.round(top));
+    assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `one row: ${JSON.stringify(boxes)}`);
+    assert.equal(boxes.at(-1).name, "Save draft");
+    assert.equal(Math.max(...boxes.map(({ right }) => right)), boxes.at(-1).right, "Save draft is the rightmost action");
+    assert.ok((await dock.boundingBox()).height <= 56, "the dock is one control tall");
+    // The rare actions wait in More.
+    await dock.getByRole("button", { name: "More actions", exact: true }).click();
+    const menu = page.getByRole("menu");
+    await menu.getByRole("menuitem", { name: "Auto-layout" }).waitFor();
+    assert.deepEqual(await menu.getByRole("menuitem").allInnerTexts().then((names) => names.map((name) => name.split("\n")[0].trim())),
+      ["Auto-layout", "Download configuration", "Keyboard shortcuts"]);
+  });
+}
+
+test("with unsaved edits and Submit for review the dock still fits one row, without horizontal scroll", async (t) => {
+  const item = workflowItems["workflow:release-train"].item;
+  const version = (number) => ({ version: number, digest: "d", author: "member@example.test", createdAt: "2026-12-12T09:00:00.000Z", item });
+  for (const width of [1280, 768, 390]) {
+    const { page, canvas } = await openEditor(t, {
+      viewport: { width, height: 900 },
+      route(_req, res, url) {
+        if (url.pathname !== "/api/items/workflow%3Arelease-train") return false;
+        reply(res, 200, { key: "workflow:release-train", kind: "workflow", id: "release-train", draft: { ...version(2), etag: "e" }, approved: version(1), review: null, versions: [] });
+        return true;
+      },
+    });
+    const dock = page.getByRole("toolbar", { name: "Workflow actions" });
+    await dock.getByRole("button", { name: "Submit for review" }).waitFor();
+    await canvas.getByRole("group", { name: "Build (Agent step)" }).focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    await dock.getByText("Unsaved changes").waitFor({ timeout: 4000 });
+    const fit = await dock.evaluate((element) => ({ height: element.getBoundingClientRect().height, overflow: element.scrollWidth - element.clientWidth,
+      page: document.documentElement.scrollWidth - innerWidth }));
+    assert.deepEqual({ overflow: fit.overflow, page: fit.page }, { overflow: 0, page: 0 }, `${width}: nothing spills`);
+    if (width > 640) assert.ok(fit.height <= 56, `${width}: one row, ${fit.height}px`);
+  }
+});
+
+test("a clean validation is one quiet line, not a tinted panel", async (t) => {
+  const { page } = await openEditor(t);
+  const panel = page.getByRole("region", { name: "Validation" });
+  await panel.getByText("No problems found.", { exact: true }).waitFor();
+  const look = await panel.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--accent-tint)";
+    element.append(probe);
+    const tint = getComputedStyle(probe).color;
+    probe.style.color = "var(--success)";
+    const success = getComputedStyle(probe).color;
+    probe.remove();
+    const icon = element.querySelector("svg");
+    return { height: element.getBoundingClientRect().height, background: getComputedStyle(element).backgroundColor, tint, success,
+      icon: icon && getComputedStyle(icon).color };
+  });
+  assert.ok(look.height <= 40, `one line: ${look.height}`);
+  assert.notEqual(look.background, look.tint, "never the drafts tint");
+  assert.equal(look.background, "rgba(0, 0, 0, 0)", "on the page ground");
+  assert.equal(look.icon, look.success, "the check is in the success role");
+  await panel.getByRole("button", { name: "Re-validate", exact: true }).waitFor();
+});
+
+test("step cards and connection labels are 14px, and an output named like its kind isn't repeated", async (t) => {
+  const item = {
+    kind: "workflow", id: "readable", name: "Readable",
+    steps: [
+      { id: "plan", label: "Plan", type: "agent", agent: { provider: "claude-code", model: "sonnet", effort: "high", output: "plan", produces: "plan" } },
+      { id: "approve", label: "Approve", type: "gate" },
+      { id: "build", label: "Build", type: "agent", inputs: ["plan"], agent: { provider: "claude-code", output: "change-set", produces: "patch" } },
+    ],
+    edges: [{ from: "plan", to: "approve" }, { from: "approve", to: "build", when: "approved" }],
+  };
+  const { page, canvas } = await openItem(t, item);
+  const plan = canvas.getByRole("group", { name: "Plan (Agent step)" });
+  await plan.getByText("Claude Code · sonnet · High", { exact: true }).waitFor();
+  assert.equal(await plan.getByText("plan", { exact: true }).count(), 0, "the output name matches its kind, so only the kind shows");
+  const build = canvas.getByRole("group", { name: "Build (Agent step)" });
+  await build.getByText("change-set", { exact: true }).waitFor();
+  await build.getByText("Patch", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge-text").length === 1);
+  const sizes = await page.evaluate(() => {
+    const texts = [...document.querySelectorAll(".workflow-node *, .react-flow__edge-text")]
+      .filter((element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
+    return texts.map((element) => ({ text: element.textContent.trim().slice(0, 30), size: parseFloat(getComputedStyle(element).fontSize) }));
+  });
+  for (const { text, size } of sizes) assert.ok(size >= 14, `"${text}" is ${size}px`);
+  assert.equal(Math.round((await plan.boundingBox()).width), 208, "cards are 13rem wide");
+});
+
+test("minimap steps stand out from the minimap at 3:1 in both themes", async (t) => {
+  const { page } = await openEditor(t);
+  await page.getByRole("button", { name: "Minimap" }).click();
+  const minimap = page.getByRole("img", { name: "Minimap" });
+  await minimap.waitFor();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => { if (theme === "dark") document.documentElement.dataset.theme = "dark"; }, theme);
+    const contrast = await page.locator(".react-flow__minimap-node").first().evaluate((node) => {
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const luminance = (color) => {
+        context.fillStyle = "white"; context.fillRect(0, 0, 1, 1);
+        context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (byte) => {
+          const channel = byte / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const fill = luminance(getComputedStyle(node).fill);
+      const ground = luminance(getComputedStyle(node.closest(".react-flow__minimap")).backgroundColor);
+      return (Math.max(fill, ground) + 0.05) / (Math.min(fill, ground) + 0.05);
+    });
+    assert.ok(contrast >= 3, `${theme}: ${contrast.toFixed(2)}:1`);
+  }
+  const box = await page.locator(".react-flow__minimap svg").boundingBox();
+  assert.deepEqual([Math.round(box.width), Math.round(box.height)], [160, 100]);
+});
+
+test("the editor header says what agents get instead of repeating the list's disclaimer", async (t) => {
+  const { page } = await openEditor(t);
+  await page.getByText("Agents get v1 until a draft is approved.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("This screen doesn’t start agent sessions.").count(), 0);
+  const review = await openConsole(t, identityFixture({ route: workflowApi() }), { initialHash: editorHash("workflow:pr-review"), viewport: wide });
+  await review.getByText("Agents get v1. Draft v2 is waiting for review.", { exact: true }).waitFor();
+  const badges = review.locator(".detail-badges [data-slot=badge]");
+  assert.deepEqual(await badges.allInnerTexts(), ["Approved v1", "Draft v2 · in review"]);
+});
+
+test("the canvas is sized to a short workflow and fades at the edge when steps run past it", async (t) => {
+  const { page, canvas } = await openEditor(t, { viewport: { width: 1280, height: 1000 } });
+  const height = (await canvas.boundingBox()).height;
+  assert.ok(height < 560, `a one-row workflow doesn't take the whole screen: ${height}`);
+  assert.equal(await canvas.getAttribute("data-overflow-end"), null, "nothing runs past the right edge");
+  await page.getByRole("region", { name: "Validation" }).evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    if (box.bottom > innerHeight) throw new Error(`Validation sits below the fold at ${box.bottom}`);
+  });
+  const ids = Array.from({ length: 12 }, (_, i) => `step-${i + 1}`);
+  const long = await openItem(t, {
+    kind: "workflow", id: "long-row", name: "Long row",
+    steps: ids.map((id, i) => step(id, i === 0 ? "Build" : `Step ${i + 1}`, "claude-code")),
+    edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })),
+  });
+  await long.canvas.and(long.page.locator("[data-overflow-end]")).waitFor();
+});
+
+test("the editor teaches that a selected step opens its settings, and the add button rests after the last step", async (t) => {
+  const { page, canvas } = await openEditor(t);
+  const hint = canvas.getByText("Select a step to edit it", { exact: true });
+  await hint.waitFor();
+  const build = canvas.getByRole("group", { name: "Build (Agent step)" });
+  const drawer = page.getByRole("region", { name: "Step details" });
+  // The first click only selects; the hint goes and the drawer stays closed.
+  await build.click({ position: { x: 150, y: 40 } });
+  await page.waitForFunction((element) => element.classList.contains("selected"), await build.elementHandle());
+  await hint.waitFor({ state: "detached" });
+  assert.equal(await drawer.isVisible(), false);
+  // A second click on the body opens it, with focus on the step's own fields.
+  await build.click({ position: { x: 150, y: 40 } });
+  await drawer.getByRole("heading", { name: "Build", exact: true }).waitFor();
+  const opacity = (name) => canvas.getByRole("button", { name }).evaluate((button) => getComputedStyle(button).opacity);
+  const steps = await canvas.locator(".react-flow__node").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+  const last = steps.at(-1).replace(/ \(.*$/u, "");
+  const first = steps[1].replace(/ \(.*$/u, "");
+  assert.equal(await opacity(`Add a step after ${last}`), "1", "the add button after the last step is visible at rest");
+  assert.equal(await opacity(`Add a step after ${first}`), "0", "an unselected step in the middle still reveals it on hover");
+});
+
+test("clicking a step's title or menu does not open its settings, and Workflow details focuses its heading", async (t) => {
+  const { page, canvas } = await openEditor(t);
+  const build = canvas.getByRole("group", { name: "Build (Agent step)" });
+  await build.click({ position: { x: 150, y: 40 } });
+  await page.waitForFunction((element) => element.classList.contains("selected"), await build.elementHandle());
+  await build.getByRole("button", { name: "Actions for Build" }).click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("region", { name: "Step details" }).isVisible(), false);
+  await page.getByRole("button", { name: "Workflow details" }).click();
+  const inspector = page.getByRole("region", { name: "Workflow details" });
+  await inspector.getByRole("heading", { name: "Workflow details", exact: true }).waitFor();
+  assert.equal(await inspector.getByText("To edit a step", { exact: false }).count(), 0);
+  const heading = await inspector.getByRole("heading", { name: "Workflow details", exact: true }).elementHandle();
+  await page.waitForFunction((element) => element === document.activeElement, heading);
+});
+
+test("providers filter from Add filter, match any selected provider, and each shows as a chip that removes it", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: workflowApi() }), { initialHash: "#/workflows" });
+  await rowFor(page, "Pull request review").getByText("In review").waitFor();
+  await rowFor(page, "Release train").waitFor();
+  const rows = page.getByRole("list", { name: "Workflows" }).getByRole("listitem");
+  assert.equal(await page.getByRole("checkbox", { name: "Claude Code", exact: true }).count(), 0, "no provider checkboxes at rest");
+  await page.getByRole("button", { name: "Add filter", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Add filter", exact: true });
+  await picker.getByRole("checkbox", { name: "GitHub Copilot CLI", exact: true }).check();
+  // The list follows each tick at once; there is nothing to apply.
+  await rowFor(page, "Release train").waitFor({ state: "detached" });
+  assert.equal(await rows.count(), 1);
+  // Adding Claude Code keeps the Copilot row and brings in the Claude row: any of the selected, not all.
+  await picker.getByRole("checkbox", { name: "Claude Code", exact: true }).check();
+  await rowFor(page, "Release train").waitFor();
+  assert.equal(await rows.count(), 2);
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "hidden" });
+  const chips = page.getByRole("list", { name: "Provider filters", exact: true });
+  assert.deepEqual(await chips.getByRole("button").allInnerTexts(), ["GitHub Copilot CLI", "Claude Code"]);
+  await page.getByRole("button", { name: "Remove Claude Code filter", exact: true }).click();
+  await rowFor(page, "Release train").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Remove GitHub Copilot CLI filter", exact: true }).click();
+  await rowFor(page, "Release train").waitFor();
+  assert.equal(await rows.count(), 2);
+  assert.equal(await chips.count(), 0);
 });

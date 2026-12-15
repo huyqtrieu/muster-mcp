@@ -1,5 +1,5 @@
 import { lintWorkflow, type WorkflowItem } from "@std/core";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertList, CheckGlyph, InlineAlert } from "../../shared/ui/kokonut/inline-alert.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
@@ -97,13 +97,14 @@ const useShownBusy = (busy: boolean) => {
 /**
  * The findings as an inline alert: its tone says whether anything blocks saving, the list folds away, and Re-validate
  * checks the draft again (reloading the approved Skills and Templates it is checked against). A finding about a step or
- * connection selects and focuses it on the canvas.
+ * connection selects and focuses it on the canvas, or the field it names when that field is folded away in the drawer.
  */
 export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = false, onRevalidate }: {
   diagnostics: readonly WorkflowDiagnostic[];
   /** The ID of the line saying errors block saving, which the Save button points to. */
   hintId: string;
-  onReveal: (target: IssueTarget) => void;
+  /** `field` is the finding's field relative to its step or connection, such as agent.produces. */
+  onReveal: (target: IssueTarget, field?: string) => void;
   /** True while a re-validation runs. */
   validating?: boolean;
   onRevalidate?: () => void;
@@ -116,6 +117,14 @@ export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = fa
   const warnings = diagnostics.length - errors;
   const tone = errors ? "error" : warnings ? "warning" : "ok";
   const status = busy ? "Checking the draft again…" : errors ? "Saving is blocked." : warnings ? "Nothing blocks saving." : "No problems found.";
+  // Nothing found is one quiet line on the page ground; only findings get the alert, in their own tone.
+  if (diagnostics.length === 0) return <section className="workflow-validation-clean" aria-labelledby={headingId} tabIndex={-1}
+    aria-busy={busy || undefined}>
+    <h2 id={headingId} className="sr-only">Validation</h2>
+    {busy ? <RefreshCw className="workflow-validation-busy" aria-hidden="true" /> : <Check aria-hidden="true" />}
+    <p aria-live="polite">{status}</p>
+    {onRevalidate && <Button type="button" variant="ghost" disabled={busy} onClick={onRevalidate}>Re-validate</Button>}
+  </section>;
   return <InlineAlert className="workflow-validation panel" aria-labelledby={headingId} tabIndex={-1} tone={tone} busy={busy}
     heading={<>
       <h2 id={headingId}>Validation</h2>
@@ -145,7 +154,7 @@ export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = fa
             </span>
           </>;
           return <li key={`${diagnostic.code ?? ""}:${diagnostic.field ?? ""}:${index}`}>
-            {target ? <button type="button" className="workflow-validation-row" onClick={() => onReveal(target)}>{content}</button>
+            {target ? <button type="button" className="workflow-validation-row" onClick={() => onReveal(target, detail)}>{content}</button>
               : <div className="workflow-validation-row">{content}</div>}
           </li>;
         })}

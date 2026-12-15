@@ -1,7 +1,9 @@
 import { useId, useState, type CSSProperties } from "react";
 import { cn, Input } from "./primitives.tsx";
 
-export const TextField = ({ label, value, onChange, rows, type = "text", hint, hintOver, placeholder, disabled, readOnly, grow, name, error, required, mono }: {
+export const TextField = ({ id: givenId, label, value, onChange, rows, type = "text", hint, hintOver, placeholder, disabled, readOnly, grow, name, error, required, mono }: {
+  /** The control's id, for a caller that moves focus to it; generated otherwise. */
+  id?: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -20,7 +22,8 @@ export const TextField = ({ label, value, onChange, rows, type = "text", hint, h
   /** Literal values such as branch names: set in mono, with no spelling or case help. */
   mono?: boolean;
 }) => {
-  const id = useId();
+  const generatedId = useId();
+  const id = givenId ?? generatedId;
   const descriptions = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean);
   const common = { id, name, value, disabled, readOnly, required, placeholder, "aria-invalid": error || hintOver ? true : undefined,
     "aria-describedby": descriptions.length ? descriptions.join(" ") : undefined,
@@ -33,7 +36,7 @@ export const TextField = ({ label, value, onChange, rows, type = "text", hint, h
       ? <Input {...common} type={type} className={mono ? "font-mono" : undefined} onChange={(event) => onChange(event.target.value)} />
       : <textarea {...common} className={cn(grow && "field-grow", mono && "font-mono") || undefined} rows={rows} style={sizing}
         onChange={(event) => onChange(event.target.value)} />}
-    {hint && <small id={`${id}-hint`} className={hintOver ? "field-count" : undefined} data-over={hintOver || undefined}>{hint}</small>}
+    {hint && <small id={`${id}-hint`} className="field-count" data-over={hintOver || undefined}>{hint}</small>}
     {error && <small id={`${id}-error`} className="field-error" role="alert">{error}</small>}
   </div>;
 };

@@ -36,10 +36,20 @@ export interface ItemSummary {
   draftVersion: number | null;
   approvedVersion: number | null;
   etag: string | null;
+  /** Author of the current draft version, or null when there is no draft. */
+  draftAuthor: string | null;
+  /** An open Change whose selection still matches includes the current draft version. */
+  inReview: boolean;
   /** Latest draft's Rule Summary, or null if unavailable or not a Rule. */
   summary: string | null;
   classification?: Classification;
 }
+
+export type ApprovedPage = {
+  items: { key: string; version: number; digest: string; item: AuthoredItem }[];
+  next: string | null;
+  catalog: string;
+};
 
 export type ItemPage = { items: ItemSummary[]; next: string | null };
 
@@ -71,8 +81,13 @@ export type ChangeSummary = {
   reviewer: string | null;
   note: string | null;
   createdAt: string;
+  /** When the Change was approved or rejected; null while it is open. */
+  reviewedAt: string | null;
 };
-export type ChangeItem = { key: string; version: number; before: AuthoredItem | null; after: AuthoredItem };
+export type ChangeCounts = { all: number; open: number; approved: number; rejected: number };
+/** One page of `GET /changes?limit&offset&status`: `total` is for the chosen status, `counts` for every status. */
+export type ChangePage = { changes: ChangeSummary[]; total: number; counts: ChangeCounts };
+export type ChangeItem = { key: string; version: number; beforeVersion?: number | null; before: AuthoredItem | null; after: AuthoredItem };
 export type ChangeDetail = ChangeSummary & { items: ChangeItem[] };
 
 export const changePath = (id: string) => {

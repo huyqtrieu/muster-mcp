@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contrastAgainstSurface } from "./contrast.mjs";
-import { reply, body, openConsole, identityFixture, chooseOption } from "./harness.mjs";
+import { reply, body, openConsole, identityFixture, chooseOption, toasts } from "./harness.mjs";
 import { ruleKey, ruleUrl, ruleItem, version, ruleDetail } from "./fixtures.mjs";
 
 test("a member can fix a Rule length diagnostic and create a draft with a nested ID", async (t) => {
@@ -41,7 +41,7 @@ test("a member can fix a Rule length diagnostic and create a draft with a nested
   await page.getByLabel("Summary", { exact: true }).fill("Check page bounds");
   await page.getByLabel("Body", { exact: true }).fill("Test missing and empty pages.");
   await save.click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
   await page.getByRole("region", { name: "Save warnings" }).getByText(/Check that the Rule should apply to all paths/).waitFor();
 });
 
@@ -80,31 +80,34 @@ test("a stale Rule edit keeps the input until the member explicitly loads the la
   assert.equal(await summary.inputValue(), "Updated from another tab");
   await summary.fill("Merged edits");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v3 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v3 saved", { exact: true }).waitFor();
 });
 
 test("a Kind switch keeps edited draft fields until the author discards them", async (t) => {
   const page = await openConsole(t, identityFixture());
   await page.getByRole("link", { name: "New draft" }).click();
-  const kind = page.getByRole("combobox", { name: "Kind", exact: true });
+  const tray = page.getByRole("radiogroup", { name: "What are you drafting?" });
+  const rule = tray.getByRole("radio", { name: "Rule", exact: true });
+  const project = tray.getByRole("radio", { name: "Project", exact: true });
   const content = page.getByRole("tab", { name: "Content", exact: true });
   const id = page.getByRole("textbox", { name: "ID", exact: true });
   await id.fill("team/unsaved-rule");
 
-  await chooseOption(kind, "Project");
+  await project.click();
   const dialog = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   const keepEditing = dialog.getByRole("button", { name: "Keep editing", exact: true });
   await keepEditing.and(page.locator(":focus")).waitFor();
   await keepEditing.click();
-  await kind.and(page.locator(":focus")).waitFor();
-  assert.equal(await kind.innerText(), "Rule");
+  await rule.and(page.locator(":focus")).waitFor();
+  assert.equal(await rule.isChecked(), true);
   assert.equal(await content.getAttribute("aria-selected"), "true");
   assert.equal(await id.inputValue(), "team/unsaved-rule");
 
-  await chooseOption(kind, "Project");
+  await project.click();
   await dialog.getByRole("button", { name: "Discard and switch", exact: true }).click();
+  await page.getByRole("tab", { name: "Commands", exact: true }).click();
   assert.equal(await page.getByRole("textbox", { name: "Test command", exact: true }).inputValue(), "pnpm test");
-  assert.equal(await kind.innerText(), "Project");
+  assert.equal(await project.isChecked(), true);
 });
 
 test("Escape cancels a keyboard Kind switch without losing invalid JSON", async (t) => {
@@ -119,13 +122,10 @@ test("Escape cancels a keyboard Kind switch without losing invalid JSON", async 
   await page.keyboard.insertText("{");
   await page.getByRole("region", { name: "Editor diagnostics" }).getByText(/JSON:/).waitFor();
 
-  const kind = page.getByRole("combobox", { name: "Kind", exact: true });
-  await kind.press("Enter");
-  const choices = page.getByRole("listbox");
-  await choices.waitFor();
-  await page.keyboard.press("End");
-  await page.keyboard.press("Enter");
-  await choices.waitFor({ state: "hidden" });
+  // Arrow keys choose as they move along the tray, so moving off Rule asks before discarding.
+  const rule = page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Rule", exact: true });
+  await rule.focus();
+  await page.keyboard.press("ArrowRight");
   const dialog = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   const keepEditing = dialog.getByRole("button", { name: "Keep editing", exact: true });
   await keepEditing.and(page.locator(":focus-visible")).waitFor();
@@ -144,13 +144,13 @@ test("Escape cancels a keyboard Kind switch without losing invalid JSON", async 
     assert.ok(await keepEditing.evaluate(contrastAgainstSurface, "outlineColor") >= 3, `${theme} focus ring`);
   }
   await page.keyboard.press("Escape");
-  await kind.and(page.locator(":focus")).waitFor();
-  assert.equal(await kind.innerText(), "Rule");
+  await rule.and(page.locator(":focus")).waitFor();
+  assert.equal(await rule.isChecked(), true);
   assert.equal(await json.getAttribute("aria-selected"), "true");
   assert.equal(await source.inputValue(), "{");
 
   await source.fill(starter);
-  await chooseOption(kind, "Fixture");
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Fixture");
   await page.getByRole("form", { name: "Fixture editor", exact: true }).waitFor();
 });
 
@@ -171,17 +171,17 @@ test("restoring starter fields lets a Kind switch proceed without a warning", as
   await tag.click();
   await page.keyboard.press("Escape");
 
-  const kind = page.getByRole("combobox", { name: "Kind", exact: true });
-  await chooseOption(kind, "Project");
+  await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).click();
   await page.getByRole("form", { name: "Project editor", exact: true }).waitFor();
 
   const protectedPaths = page.getByRole("textbox", { name: "Do not touch", exact: true });
+  await page.getByRole("tab", { name: "Commands", exact: true }).click();
   await protectedPaths.fill("internal/**");
   await page.getByRole("tab", { name: "JSON", exact: true }).click();
-  await page.getByRole("tab", { name: "Fields", exact: true }).click();
+  await page.getByRole("tab", { name: "Commands", exact: true }).click();
   assert.equal(await protectedPaths.inputValue(), "internal/**");
   await protectedPaths.fill("");
-  await chooseOption(kind, "Stack");
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Stack");
   await page.getByRole("form", { name: "Stack editor", exact: true }).waitFor();
 });
 
@@ -203,13 +203,13 @@ test("a completed save dismisses a Kind warning for the draft being saved", asyn
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   try {
-    await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Project");
+    await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).click();
     await dialog.waitFor();
   } finally {
     finishSave();
   }
   await dialog.waitFor({ state: "hidden" });
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
 });
 
 test("a delayed save cannot replace edits after a confirmed Kind switch", async (t) => {
@@ -237,9 +237,10 @@ test("a delayed save cannot replace edits after a confirmed Kind switch", async 
   const command = page.getByRole("textbox", { name: "Test command", exact: true });
   try {
     await save.click();
-    await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Project");
+    await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).click();
     await page.getByRole("alertdialog", { name: "Discard unsaved changes?" })
       .getByRole("button", { name: "Discard and switch", exact: true }).click();
+    await page.getByRole("tab", { name: "Commands", exact: true }).click();
     await command.fill("pnpm test:replacement");
   } finally {
     finishSave();
@@ -265,13 +266,15 @@ test("the nine draft kinds are available and an Agent Profile can be saved from 
   }));
   await page.getByRole("link", { name: "New draft" }).click();
   await page.getByRole("heading", { name: "New draft", exact: true }).waitFor();
-  const kind = page.getByRole("combobox", { name: "Kind", exact: true });
-  await kind.click();
+  const tray = page.getByRole("radiogroup", { name: "What are you drafting?" });
+  assert.deepEqual(await tray.getByRole("radio").allTextContents(), ["Rule", "Project", "Agent Profile"]);
+  await page.getByRole("combobox", { name: "More kinds", exact: true }).click();
   const choices = page.getByRole("listbox");
   await choices.waitFor();
-  assert.deepEqual(await choices.getByRole("option").allTextContents(),
-    ["Rule", "Agent Profile", "Stack", "Kit", "Project", "Settings", "Fixture", "Skill", "Template"]);
-  await choices.getByRole("option", { name: "Agent Profile", exact: true }).click();
+  assert.deepEqual(await choices.getByRole("option").allTextContents(), ["Stack", "Kit", "Settings", "Fixture", "Skill", "Template"]);
+  await page.keyboard.press("Escape");
+  await choices.waitFor({ state: "hidden" });
+  await tray.getByRole("radio", { name: "Agent Profile", exact: true }).click();
   await page.getByRole("form", { name: "Agent Profile editor", exact: true }).waitFor();
   await page.getByRole("tab", { name: "JSON", exact: true }).click();
   const source = page.getByRole("textbox", { name: "Authored JSON", exact: true });
@@ -284,7 +287,7 @@ test("the nine draft kinds are available and an Agent Profile can be saved from 
   assert.equal(await page.getByRole("button", { name: "Save draft" }).isDisabled(), true);
   await source.fill(JSON.stringify({ ...starter, id: "reviewer", done: ["Boundary cases are covered."] }));
   await page.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
 });
 
 test("an Agent Profile can set and clear Claude Code model and effort without losing other native settings", async (t) => {
@@ -310,7 +313,7 @@ test("an Agent Profile can set and clear Claude Code model and effort without lo
       return true;
     },
   }));
-  await page.getByRole("link", { name: "reviewer Agent Profile Draft v1", exact: true }).click();
+  await page.getByRole("link", { name: "reviewer Agent Profile Not approved Draft v1", exact: true }).click();
   const model = page.getByLabel("Model", { exact: true });
   const effort = page.getByLabel("Effort", { exact: true });
   await model.waitFor();
@@ -345,7 +348,7 @@ test("an Agent Profile can set and clear Claude Code model and effort without lo
   await page.getByRole("tab", { name: "Fields", exact: true }).click();
   await chooseOption(page.getByRole("combobox", { name: "Effort", exact: true }), "Use Claude Code default");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v2 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v2 saved", { exact: true }).waitFor();
   assert.deepEqual(written.native, { ...item.native, model: "sonnet" });
 });
 
@@ -403,7 +406,7 @@ test("Agent Profile model and effort use the same picker", async (t) => {
 
   await chooseOption(model, "Default");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v2 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v2 saved", { exact: true }).waitFor();
   assert.deepEqual(written.native, { description: "Review changes.", effort: "max" });
 });
 
@@ -425,13 +428,15 @@ test("a Project editor preserves its config when switching views and shows serve
   }));
   await page.getByRole("link", { name: "New draft" }).click();
   await page.getByRole("heading", { name: "New draft", exact: true }).waitFor();
-  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Project");
-  await page.getByRole("textbox", { name: "Test command" }).fill("pnpm test:browser");
+  await page.getByRole("radiogroup", { name: "What are you drafting?" }).getByRole("radio", { name: "Project", exact: true }).click();
   await page.getByRole("textbox", { name: "Root globs" }).fill("**/console");
+  await page.getByRole("tab", { name: "Commands", exact: true }).click();
+  await page.getByRole("textbox", { name: "Test command" }).fill("pnpm test:browser");
   await page.getByRole("tab", { name: "JSON", exact: true }).click();
   const json = JSON.parse(await page.getByRole("textbox", { name: "Authored JSON" }).inputValue());
   assert.equal(json.config.test, "pnpm test:browser");
-  await page.getByRole("tab", { name: "Fields", exact: true }).click();
+  assert.equal(json.match.roots[0], "**/console");
+  await page.getByRole("tab", { name: "Commands", exact: true }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await page.getByRole("region", { name: "Server diagnostics" }).getByText(/Use a command available in this project/).waitFor();
   assert.equal(await page.getByRole("textbox", { name: "Test command" }).inputValue(), "pnpm test:browser");
@@ -453,11 +458,12 @@ test("item history opens the selected immutable version rather than the current 
     },
   }));
   await page.getByRole("link", { name: "paging/orders" }).click();
-  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Version history (2)", exact: true }).click();
   const history = page.getByRole("region", { name: "Version history" });
   await history.getByRole("link", { name: "Version 2 Draft", exact: true }).waitFor();
   await history.getByRole("link", { name: "Version 1 Approved", exact: true }).click();
-  await page.getByRole("heading", { name: /Version 1/ }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Original version summary", exact: true }).waitFor();
+  await page.locator(".detail-kicker").getByText("Version 1", { exact: true }).waitFor();
   await page.getByText("aa11bb22cc33", { exact: true }).waitFor();
   await page.getByText(/Original version summary/).waitFor();
   assert.equal(await page.getByText(/Current draft summary/).count(), 0);
@@ -484,7 +490,7 @@ test("editing a Kit file can refresh the UTF-8 bytes and hash needed to save it"
   }));
   await page.getByRole("link", { name: "New draft" }).click();
   await page.getByRole("heading", { name: "New draft", exact: true }).waitFor();
-  await chooseOption(page.getByRole("combobox", { name: "Kind", exact: true }), "Kit");
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Kit");
   const json = page.getByRole("textbox", { name: "Authored JSON" });
   const starter = JSON.parse(await json.inputValue());
   starter.files = [{ path: "checklist.md", body: "Café checklist.\n" }];
@@ -492,7 +498,7 @@ test("editing a Kit file can refresh the UTF-8 bytes and hash needed to save it"
   await page.getByRole("button", { name: "Refresh Kit file metadata" }).click();
   await page.getByText("Refreshed Kit file metadata.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Draft v1 saved.", { exact: true }).waitFor();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
 });
 
 test("a teammate can edit a collaborative draft but cannot submit somebody else’s saved version", async (t) => {
@@ -510,7 +516,68 @@ test("a teammate can edit a collaborative draft but cannot submit somebody else�
     },
   }));
   await page.getByRole("link", { name: "paging/orders" }).click();
-  await page.getByText("Only the author of the saved draft can submit it for review.", { exact: true }).waitFor();
+  await page.locator(".state-cell[data-side=proposed]").getByText(/Only the author of the saved draft can submit it for review\./).waitFor();
   assert.equal(await page.getByRole("button", { name: "Submit for review" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Save draft" }).isEnabled(), true);
+});
+
+const changedDraft = { ...ruleItem, body: "Test missing, empty and final pages." };
+const approvedRoute = (draft) => (_req, res, url) => {
+  if (url.pathname === "/api/items") {
+    reply(res, 200, { items: [{ key: ruleKey, kind: "rule", id: ruleItem.id, draftVersion: 2, approvedVersion: 1, etag: '"orders-2"' }], next: null });
+  } else if (url.pathname === ruleUrl) {
+    reply(res, 200, ruleDetail(2, draft));
+  } else return false;
+  return true;
+};
+
+test("the editor lists the fields that differ from the approved version as you type", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: approvedRoute(changedDraft) }));
+  await page.getByRole("link", { name: "paging/orders" }).click();
+  // What differs is said once, in the state strip's Proposed cell.
+  const proposed = page.locator(".state-cell[data-side=proposed]");
+  await proposed.getByText("Changes: Body", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Content, has changes", exact: true }).waitFor();
+  assert.equal(await page.getByRole("tab", { name: "Scope", exact: true }).count(), 1);
+  await page.getByLabel("Summary", { exact: true }).fill("Check every page bound");
+  await proposed.getByText("Changes: Summary, Body", { exact: true }).waitFor();
+  await page.getByLabel("Summary", { exact: true }).fill(ruleItem.summary);
+  await page.getByLabel("Body", { exact: true }).fill(ruleItem.body);
+  await page.getByRole("tab", { name: "Content", exact: true }).waitFor();
+  assert.equal(await proposed.getByText(/^Changes:/).count(), 0);
+});
+
+test("invalid JSON hides the change line instead of failing", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: approvedRoute(changedDraft) }));
+  await page.getByRole("link", { name: "paging/orders" }).click();
+  await page.getByText("Changes: Body", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "JSON", exact: true }).click();
+  await page.getByRole("textbox", { name: "Authored JSON" }).fill("{ not json");
+  await page.getByRole("region", { name: "Editor diagnostics" }).waitFor();
+  assert.equal(await page.getByText(/^Changes:/).count(), 0);
+});
+
+test("a new item shows no change line", async (t) => {
+  const page = await openConsole(t, identityFixture());
+  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByLabel("ID", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/^Changes:/).count(), 0);
+});
+
+
+test("New draft asks what you are drafting in a tray with a line about the kind", async (t) => {
+  const page = await openConsole(t, identityFixture(), { viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("heading", { level: 1, name: "New draft", exact: true }).waitFor();
+  const tray = page.getByRole("radiogroup", { name: "What are you drafting?" });
+  assert.deepEqual(await tray.getByRole("radio").allTextContents(), ["Rule", "Project", "Agent Profile"]);
+  assert.equal(await tray.getByRole("radio", { name: "Rule", exact: true }).isChecked(), true);
+  await page.getByText("What are you drafting?", { exact: true }).waitFor();
+  await page.getByText(/^Guidance an agent follows when the scope matches\./).waitFor();
+  assert.match(await page.getByRole("textbox", { name: "ID", exact: true }).getAttribute("placeholder"), /^e\.g\. /);
+  assert.match(await page.getByRole("textbox", { name: "Summary", exact: true }).getAttribute("placeholder"), /^e\.g\. /);
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Skill");
+  await page.getByRole("form", { name: "Skill editor", exact: true }).waitFor();
+  await page.getByText("Teaches agents how to do a kind of work.", { exact: true }).waitFor();
+  assert.equal(await tray.getByRole("radio", { checked: true }).count(), 0);
 });

@@ -1,21 +1,28 @@
 import { classificationSchema, type AuthoredItem } from "@std/core";
 import { catalogSummaryText } from "@std/core/catalog";
 import { isClassifiable } from "@std/core/classification";
-import { useContext, useEffect, useRef, useState, type RefObject } from "react";
-import { ChevronRight, FileText, Plus, RotateCcw } from "lucide-react";
-import { canAuthor, kindNames, request } from "../../shared/api/authoring.ts";
-import type { Draft, Identity, ItemPage, Kind, SavedDraft } from "../../shared/api/authoring.ts";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ChevronRight, Plus, RotateCcw } from "lucide-react";
+import { canAuthor, kindNames } from "../../shared/api/authoring.ts";
+import type { Draft, Identity, ItemPage, ItemSummary, Kind, SavedDraft } from "../../shared/api/authoring.ts";
 import { Item, Version } from "./Item.tsx";
-import { Badge, Button, buttonVariants, ChoiceSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { Button, buttonVariants, ChoiceSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { pageSize, paginate } from "../../shared/ui/paginate.ts";
+import { Pagination } from "../../shared/ui/pagination.tsx";
 import { SearchField } from "../../shared/ui/search-field.tsx";
 import { SmoothTab, SmoothTabList, SmoothTabs } from "../../shared/ui/smooth-tabs.tsx";
 import { catalogParams, emptyFilters, links, readRoute } from "../../app/routes.ts";
 import type { CatalogFilters, CatalogRoute } from "../../app/routes.ts";
 import { kindIcons } from "../../shared/standards/kind-icons.ts";
-import { visibleText } from "../../shared/text.ts";
-import { Empty, Failure } from "../../shared/ui/feedback.tsx";
+import { plural, visibleText } from "../../shared/text.ts";
+import { VersionState } from "../../shared/standards/version-state.tsx";
+import { reviewStatus } from "../../shared/standards/review-status.ts";
+import { StatusSegments } from "../../shared/standards/status-filter.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { JumpLink, PageHeading } from "../../shared/ui/page-heading.tsx";
 import { useResource } from "../../shared/hooks/use-resource.ts";
+import { maxListRows, useAllPages } from "../../shared/hooks/use-all-pages.ts";
 import { ClassificationEnabled } from "../classification/classification.ts";
 import { ClassificationChips, classificationCount } from "../classification/ClassificationControls.tsx";
 import { StackIcon } from "../classification/StackIcon.tsx";
@@ -52,17 +59,30 @@ export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: 
   const classificationEnabled = useContext(ClassificationEnabled);
   const [listRevision, setListRevision] = useState(0);
   const [versionUpdates, setVersionUpdates] = useState<VersionUpdates>(() => new Map());
+  // The keys the list shows, in its order and across all its pages, so an open item can step to its neighbours.
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const listed = useCallback((keys: readonly string[]) => setOrder((previous) =>
+    previous.length === keys.length && previous.every((key, index) => key === keys[index]) ? previous : keys), []);
   // One catalog page: the kind is a filter on it, so the title stays put whatever is filtered.
   const title = "Standards";
-  const newDraft = canAuthor(identity) && <a className={buttonVariants({ variant: detail ? "outline" : "default" })} href={links.newDraft}>
-    <Plus aria-hidden="true" />New draft
-  </a>;
+  // An empty catalog's own empty state offers New draft, so the heading's steps aside and the page has one primary action.
+  const [firstRun, setFirstRun] = useState(false);
+  const newDraftLink = (primary: boolean) => canAuthor(identity) && <a className={buttonVariants({ variant: primary ? "default" : "outline" })}
+    href={links.newDraft}><Plus aria-hidden="true" />New draft</a>;
+  const newDraft = !firstRun && newDraftLink(!detail);
   /** Typed searches replace the current history entry, so Back leaves the catalog instead of replaying keystrokes. */
+  const hashFor = (filters: CatalogFilters) => route.view === "item" ? links.item(route.key, filters) :
+    route.view === "version" ? links.version(route.key, route.version, filters) : links.catalog(filters);
   const navigate = (filters: CatalogFilters, replace = false) => {
-    const hash = route.view === "item" ? links.item(route.key, filters) :
-      route.view === "version" ? links.version(route.key, route.version, filters) : links.catalog(filters);
+    const hash = hashFor(filters);
     if (replace) window.location.replace(hash);
     else window.location.hash = hash;
+  };
+  const neighbor = (offset: number) => {
+    if (route.view !== "item") return undefined;
+    const at = order.indexOf(route.key);
+    const key = at < 0 ? undefined : order[at + offset];
+    return key === undefined ? undefined : links.item(key, { ...filters, page: Math.floor((at + offset) / pageSize) + 1 });
   };
   const rememberVersions = (key: string, update: VersionUpdate) => {
     setVersionUpdates((previous) => new Map(previous).set(key, { ...previous.get(key), ...update }));
@@ -84,11 +104,14 @@ export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: 
           <p className="catalog-panel-title">{title}</p>{newDraft}
         </div>}
         <Standards filters={filters} activeKey={detail ? route.key : undefined} onFilter={navigate}
-          versionUpdates={versionUpdates} listRevision={listRevision} />
+          pageHref={(page) => hashFor({ ...filters, page })} compact={detail}
+          versionUpdates={versionUpdates} listRevision={listRevision} onListed={listed} onFirstRun={setFirstRun}
+          newDraft={newDraftLink(true)} />
       </section>
       {detail && <section id="catalog-detail" className="catalog-detail" tabIndex={-1} aria-label="Item detail">
         {route.view === "item"
           ? <Item key={route.key} itemKey={route.key} identity={identity} mcpConnect={mcpConnect} filters={filters} onSaved={onSaved}
+            neighbors={{ previous: neighbor(-1), next: neighbor(1) }}
             onApproved={(key, version) => rememberVersions(key, { approved: version })} />
           : <Version key={`${route.key}:${route.version}`} itemKey={route.key} version={route.version} filters={filters} />}
       </section>}
@@ -96,20 +119,27 @@ export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: 
   </>;
 };
 
-const Standards = ({ filters, activeKey, onFilter, versionUpdates, listRevision }: {
-  filters: CatalogFilters; activeKey?: string; onFilter: (filters: CatalogFilters, replace?: boolean) => void;
-  versionUpdates: VersionUpdates; listRevision: number;
+const Standards = ({ filters, activeKey, onFilter, pageHref, compact, versionUpdates, listRevision, onListed, onFirstRun, newDraft }: {
+  newDraft: ReactNode; onFirstRun: (firstRun: boolean) => void; filters: CatalogFilters; activeKey?: string; onFilter: (filters: CatalogFilters, replace?: boolean) => void;
+  pageHref: (page: number) => string; compact: boolean;
+  versionUpdates: VersionUpdates; listRevision: number; onListed: (keys: readonly string[]) => void;
 }) => {
   const path = listPath(filters);
   const { state, reload, stale } = useResource<ItemPage>(path, listRevision);
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  // Whether the rows shown, after the review state filter the console applies, are none while filters are set.
+  const [emptyResult, setEmptyResult] = useState(false);
+  // The count line sits on the search row; the results report it.
+  const [resultStatus, setResultStatus] = useState("");
   const applyFilters = (next: CatalogFilters, replace = false) => {
     // Compared with the address as well as the rendered list: a choice made before the last one's hash change has
     // rendered (arrow keys held or pressed quickly) must still navigate, or the late render would undo it.
     const latest = readRoute(window.location.hash);
     const addressed = "filters" in latest ? listPath(latest.filters) : undefined;
-    if (listPath(next) === path && addressed === path) reload();
+    const samePage = (next.page ?? 1) === (("filters" in latest ? latest.filters.page : undefined) ?? 1);
+    const sameStatus = (next.status ?? "") === (("filters" in latest ? latest.filters.status : undefined) ?? "");
+    if (listPath(next) === path && addressed === path && samePage && sameStatus) reload();
     else onFilter(next, replace);
   };
   const clearFilters = () => {
@@ -118,9 +148,12 @@ const Standards = ({ filters, activeKey, onFilter, versionUpdates, listRevision 
   };
   return <>
     <FilterForm path={path} filters={filters} onFilter={applyFilters} onClear={clearFilters}
-      filterTrigger={filterTrigger} searchInput={searchInput} pending={"loading" in state} />
+      filterTrigger={filterTrigger} searchInput={searchInput} pending={"loading" in state}
+      // The empty result offers its own single clear action.
+      emptyResult={emptyResult} resultStatus={resultStatus} />
     <div className="catalog-results">
-      <Results state={state} stale={stale} filters={filters} activeKey={activeKey} versionUpdates={versionUpdates} onClear={clearFilters}
+      <Results state={state} stale={stale} filters={filters} activeKey={activeKey} versionUpdates={versionUpdates} onClear={clearFilters} newDraft={newDraft} onListed={onListed} onFirstRun={onFirstRun} onEmpty={setEmptyResult} onStatus={setResultStatus}
+        pageHref={pageHref} compact={compact}
         retry={() => {
           searchInput.current?.focus({ preventScroll: true });
           reload();
@@ -129,9 +162,10 @@ const Standards = ({ filters, activeKey, onFilter, versionUpdates, listRevision 
   </>;
 };
 
-const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInput, pending }: {
+const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInput, pending, emptyResult, resultStatus }: {
   path: string; filters: CatalogFilters; onFilter: (filters: CatalogFilters, replace?: boolean) => void; onClear: () => void;
   filterTrigger: RefObject<HTMLButtonElement | null>; searchInput: RefObject<HTMLInputElement | null>; pending: boolean;
+  emptyResult: boolean; resultStatus: string;
 }) => {
   const [form, setForm] = useState({ path, inputs: filters });
   // The query this form last searched for as the person typed; its own result keeps what they have typed since.
@@ -142,12 +176,13 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
   const inputs = form.path === path ? form.inputs : filters;
   const setInputs = (next: CatalogFilters) => setForm({ path, inputs: next });
   const classificationEnabled = useContext(ClassificationEnabled);
-  const submit = (next: CatalogFilters, replace = false) => onFilter({ ...next, query: next.query.trim() }, replace);
+  // Any change to the filters starts again from the first page.
+  const submit = ({ page: _page, ...next }: CatalogFilters, replace = false) => onFilter({ ...next, query: next.query.trim() }, replace);
   return <form className="catalog-toolbar" role="search" aria-label="Standards filters" onSubmit={(event) => {
     event.preventDefault();
     submit(inputs);
   }}>
-    <SearchField label="Search standards" value={inputs.query} placeholder="Summary or ID" inputRef={searchInput}
+    <SearchField label="Search standards" hideLabel value={inputs.query} placeholder="Search" inputRef={searchInput} clearable={!emptyResult}
       applied={filters.query} pending={pending} onValueChange={(query) => setInputs({ ...inputs, query })}
       onSearch={(query) => {
         typed.current = query;
@@ -160,13 +195,20 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
           submit({ ...inputs, classification });
         }} />
     </div>}
+    <p className="catalog-result-status" role="status" aria-atomic="true">{resultStatus}</p>
     <div className="catalog-filter-row">
       <KindFilter value={inputs.kind} onChange={(kind) => {
         const next = { ...inputs, kind };
         setInputs(next);
         submit(next);
       }} />
-      {(inputs.kind || inputs.query || filters.kind || filters.query || classificationCount(filters.classification) > 0) &&
+      <span className="catalog-status-group">
+        <span className="catalog-filter-label">Status</span>
+        <span className="kind-tray">
+          <StatusSegments value={filters.status ?? ""} onChange={(status) => submit({ ...inputs, status: status || undefined })} />
+        </span>
+      </span>
+      {!emptyResult && (inputs.kind || inputs.query || filters.kind || filters.query || filters.status || classificationCount(filters.classification) > 0) &&
         <Button variant="ghost" type="button" className="catalog-clear" aria-label="Clear filters" onClick={() => {
           setInputs(emptyFilters);
           onClear();
@@ -184,7 +226,8 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
 /** Kind applies as soon as it is chosen; arrow keys move the choice along the row. */
 const KindFilter = ({ value, onChange }: { value: Kind | ""; onChange: (kind: Kind | "") => void }) => {
   const more = isMoreKind(value) ? value : null;
-  return <>
+  // One tray: the common kinds as segments, then "More kinds" as its last segment.
+  return <div className="kind-tray">
     <SmoothTabs kind="radio" value={more ? null : value} onValueChange={onChange}>
       <SmoothTabList variant="segments" aria-label="Kind">
         {shownKinds.map((option) => <SmoothTab key={option.value || "all"} value={option.value}>{option.label}</SmoothTab>)}
@@ -193,72 +236,66 @@ const KindFilter = ({ value, onChange }: { value: Kind | ""; onChange: (kind: Ki
     <div className="kind-more" data-selected={more ? "" : undefined}>
       <ChoiceSelect<MoreKind> label="More kinds" placeholder="More kinds" value={more} options={moreKinds} onValueChange={onChange} />
     </div>
-  </>;
+  </div>;
 };
 
-const Results = ({ state, stale, filters, activeKey, versionUpdates, onClear, retry }: {
-  state: ReturnType<typeof useResource<ItemPage>>["state"]; stale?: ItemPage; filters: CatalogFilters; activeKey?: string;
-  versionUpdates: VersionUpdates; onClear: () => void; retry: () => void;
+/** What a row shows and filters by: the list's own numbers, ahead of the list refreshing after a save or an approval. */
+const rowVersions = (item: ItemSummary, update: VersionUpdate | undefined) => {
+  const approvedVersion = Math.max(item.approvedVersion ?? 0, update?.approved ?? 0);
+  const draftVersion = Math.max(item.draftVersion ?? 0, update?.draft ?? 0, approvedVersion);
+  const inReview = !!item.inReview && !update?.draft;
+  return { approvedVersion, draftVersion, inReview, status: reviewStatus(approvedVersion, draftVersion, inReview) };
+};
+
+const Results = ({ state, stale, filters, activeKey, versionUpdates, pageHref, compact, onClear, newDraft, onListed, onFirstRun, onEmpty, onStatus, retry }: {
+  newDraft: ReactNode; onFirstRun: (firstRun: boolean) => void; state: ReturnType<typeof useResource<ItemPage>>["state"]; stale?: ItemPage; filters: CatalogFilters; activeKey?: string;
+  versionUpdates: VersionUpdates; pageHref: (page: number) => string; compact: boolean; onClear: () => void;
+  onListed: (keys: readonly string[]) => void; onEmpty: (empty: boolean) => void; onStatus: (text: string) => void; retry: () => void;
 }) => {
   const classificationEnabled = useContext(ClassificationEnabled);
-  const firstPage = "data" in state ? state.data : undefined;
-  const [loaded, setLoaded] = useState<{ firstPage: ItemPage; page: ItemPage; busy: boolean; error?: unknown }>();
-  const current = loaded?.firstPage === firstPage ? loaded : undefined;
-  const page = current?.page ?? firstPage;
-  const busy = current?.busy ?? false;
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    pending.current?.abort();
-    pending.current = null;
-  }, [firstPage]);
-
-  const loadMore = async () => {
-    if (!firstPage || !page?.next || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setLoaded({ firstPage, page, busy: true });
-    try {
-      const more = await request<ItemPage>(listPath(filters, page.next), { signal: controller.signal });
-      if (!controller.signal.aborted) {
-        const items = [...new Map([...page.items, ...more.items].map((item) => [item.key, item])).values()];
-        setLoaded({ firstPage, page: { items, next: more.next }, busy: false });
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) setLoaded({ firstPage, page, busy: false, error });
-    } finally {
-      if (pending.current === controller) pending.current = null;
-    }
-  };
-
+  const page = "data" in state ? state.data : undefined;
+  // Every cursor page for these filters is read, then the rows are paged locally.
+  const all = useAllPages(page, (after) => listPath(filters, after));
   const selected = classificationSchema.safeParse(filters.classification ?? {}).data;
-  const filtered = catalogParams(filters).size > 0;
-  const count = page?.items.length ?? 0;
+  const filtered = catalogParams(filters).size > 0 || !!filters.status;
+  const searchOnly = !!filters.query && !filters.kind && !filters.status && classificationCount(filters.classification) === 0;
   // A new search keeps the previous results in place, dimmed, until its own arrive.
-  const shown = page ?? ("loading" in state ? stale : undefined);
+  // A reload after a save keeps the last complete list in place, so the open item and a later page don't jump.
+  const complete = useRef<ItemSummary[]>(undefined);
+  if (page && all.items && !all.busy) complete.current = all.items;
+  const shown = page ? all.items && { items: all.items } : "loading" in state ? complete.current ? { items: complete.current } : stale : undefined;
   const refreshing = !page && shown !== undefined;
+  // The review state is read here, over every page already loaded, since the item API has no such filter.
+  const matching = (shown?.items ?? []).filter((item) => !filters.status || rowVersions(item, versionUpdates.get(item.key)).status === filters.status);
+  const count = page ? matching.length : 0;
+  const paged = paginate(matching, filters.page ?? 1);
+  const listedKeys = matching.map((item) => item.key).join("\n");
+  useEffect(() => onListed(listedKeys ? listedKeys.split("\n") : []), [listedKeys, onListed]);
+  const emptyResult = !!shown && matching.length === 0 && filtered;
+  useEffect(() => onEmpty(emptyResult), [emptyResult, onEmpty]);
+  // Reported before paint, so the heading's New draft and the empty state's are never on screen together.
+  const firstRun = !!shown && matching.length === 0 && !filtered;
+  useLayoutEffect(() => onFirstRun(firstRun), [firstRun, onFirstRun]);
+  const statusText = page ? all.busy ? "Loading standards…" : plural(count, "standard")
+    : "loading" in state ? "Loading standards…" : "";
+  useEffect(() => onStatus(statusText), [statusText, onStatus]);
+  // The Tech stack column only earns its space when something on the page has a label.
+  const showStacks = classificationEnabled && !!paged.rows.some((item) => item.classification?.stacks?.length);
   return <>
-    <p className="catalog-result-status" role="status" aria-atomic="true">
-      {page ? `${count} ${count === 1 ? "standard" : "standards"} shown. ${page.next ? "More results available." : "No more results."}`
-        : "loading" in state ? "Loading standards…" : ""}
-    </p>
     {"loading" in state && !shown && <CatalogSkeleton classification={classificationEnabled} />}
     {"error" in state && <CatalogFailure error={state.error} retry={retry} />}
-    {shown && (shown.items.length === 0 ? filtered ?
-      <div className="empty panel">
-        <span className="catalog-icon"><FileText size={17} aria-hidden="true" /></span>
-        <p>No items match these filters.</p>
-        <Button type="button" variant="outline" onClick={onClear}>Clear filters</Button>
-      </div> : <Empty>No standards items yet.</Empty> :
-      <div className="catalog-records" data-classification={classificationEnabled || undefined} aria-busy={busy || refreshing}
+    {shown && (matching.length === 0 ? filtered ?
+      <EmptyState title={filters.query ? `No standards match “${visibleText(filters.query)}”.` : "No standards match these filters."}
+        action={<Button type="button" variant="outline" onClick={onClear}>{searchOnly ? "Clear search" : "Clear filters"}</Button>} />
+      : <EmptyState title="No standards yet."
+        description="A standard reaches agents once someone drafts it and a maintainer or admin approves it."
+        action={newDraft} /> :
+      <div className="catalog-records" data-classification={showStacks || undefined} aria-busy={all.busy || refreshing}
         data-refreshing={refreshing || undefined}>
-        <div className="catalog-table-heading" aria-hidden="true">
-          <span>Standard</span>{classificationEnabled && <span>Tech stack</span>}<span>Versions</span>
-        </div>
+        <CatalogHeading stacks={showStacks} sortedBy={filters.kind ? "Sorted by ID" : "Sorted by kind, then ID"} />
         <ul className="catalog-list" aria-label="Standards items">
-          {shown.items.map((item) => {
-            const update = versionUpdates.get(item.key);
-            const approvedVersion = Math.max(item.approvedVersion ?? 0, update?.approved ?? 0);
-            const draftVersion = Math.max(item.draftVersion ?? 0, update?.draft ?? 0, approvedVersion);
+          {paged.rows.map((item) => {
+            const { approvedVersion, draftVersion, inReview } = rowVersions(item, versionUpdates.get(item.key));
             const summary = catalogSummaryText(item);
             const id = visibleText(item.id);
             const title = summary ? visibleText(summary) : id;
@@ -277,7 +314,7 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, onClear, re
                   </span>
                   <ClassificationChips value={{ roles, tags }} selected={selected} />
                 </span>
-                {classificationEnabled && <span className="catalog-stack" data-empty={!stacks?.length || undefined}>
+                {showStacks && <span className="catalog-stack" data-empty={!stacks?.length || undefined}>
                   {stacks?.length ? <>
                     <small className="catalog-stack-label" aria-hidden="true">Tech stack</small>
                     <span className="sr-only">Tech stack:</span>
@@ -285,9 +322,9 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, onClear, re
                   </> : <span className="muted" aria-hidden="true">&mdash;</span>}
                 </span>}
                 <span className="catalog-status">
-                  {!!draftVersion && draftVersion !== approvedVersion &&
-                    <Badge variant="draft">Draft v{draftVersion}</Badge>}
-                  {!!approvedVersion && <Badge variant="approved">Approved v{approvedVersion}</Badge>}
+                  <VersionState approvedVersion={approvedVersion || undefined}
+                    draftVersion={draftVersion !== approvedVersion ? draftVersion : undefined}
+                    inReview={inReview} />
                 </span>
                 <ChevronRight className="catalog-arrow" aria-hidden="true" size={16} />
               </a>
@@ -295,18 +332,28 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, onClear, re
           })}
         </ul>
       </div>)}
-    {current && "error" in current && <CatalogFailure error={current.error} retry={() => void loadMore()} more />}
-    {page?.next && !(current && "error" in current) && <div><Button type="button" variant="outline" disabled={busy}
-      onClick={() => void loadMore()}>{busy ? "Loading more…" : "Load more"}</Button></div>}
+    {all.error !== undefined && <CatalogFailure error={all.error} retry={all.retry} more />}
+    {all.capped && <p className="muted">Showing the first {maxListRows.toLocaleString("en-US")}. Refine the search to see the rest.</p>}
+    {paged.pages > 1 && <Pagination {...paged} hrefFor={pageHref} compact={compact} />}
   </>;
 };
+
+/** Column headings for the list; the version columns line up with each row's VersionState slots. */
+const CatalogHeading = ({ stacks, sortedBy }: { stacks: boolean; sortedBy?: string }) => (
+  <div className="catalog-table-heading" aria-hidden="true">
+    <span>Standard{sortedBy && <span className="catalog-sort">{sortedBy}</span>}</span>
+    {stacks && <span>Tech stack</span>}
+    <span className="catalog-status-heading">
+      <span className="catalog-status-wide"><span>Approved</span><span>Draft</span></span>
+      <span className="catalog-status-narrow">Versions</span>
+    </span>
+  </div>
+);
 
 /** Placeholder rows in the list's own frame, so the first results replace them without moving the page. */
 const CatalogSkeleton = ({ classification }: { classification: boolean }) => (
   <div className="catalog-records catalog-skeleton" data-classification={classification || undefined} aria-hidden="true">
-    <div className="catalog-table-heading">
-      <span>Standard</span>{classification && <span>Tech stack</span>}<span>Versions</span>
-    </div>
+    <CatalogHeading stacks={classification} />
     <ul className="catalog-list">
       {["58%", "44%", "66%", "38%"].map((width) => <li key={width}><span className="catalog-record">
         <span className="catalog-item">

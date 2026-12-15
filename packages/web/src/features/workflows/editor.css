@@ -4,15 +4,25 @@
   .workflow-editor {
     /* The page chrome above the canvas: back link, heading and the action bar. */
     --workflow-chrome: calc(var(--space-16) * 3 + var(--space-3));
-    --workflow-canvas-height: max(28rem, calc(100dvh - var(--topbar-height) - var(--workflow-chrome)));
+    /* As tall as the workflow (its laid-out height, set by the editor) plus room for the palette and the view controls,
+       between 22rem and the screen less the chrome. An open details drawer takes the full height, so its form has room. */
+    --workflow-canvas-full: max(28rem, calc(100dvh - var(--topbar-height) - var(--workflow-chrome)));
+    --workflow-canvas-height: clamp(22rem, calc(var(--workflow-content-height, 100dvh) + 12rem), var(--workflow-canvas-full));
     display: grid; gap: var(--space-3); min-width: 0;
   }
+  .workflow-editor:has(.workflow-drawer[data-open]) { --workflow-canvas-height: var(--workflow-canvas-full); }
   /* The actions are a tool dock: one framed row; the sliding plate and tooltips come from shared/ui/kokonut/tool-dock.tsx. */
+  /*
+   * One row: editing on the left, the command palette and the primary Save draft on the right, last. Labels give way to
+   * icons as the editor narrows (each keeps its name and tooltip), so the row holds from 40rem up; narrower, it may wrap.
+   */
   .workflow-actions {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1);
-    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--elevation-control);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1); min-inline-size: 0;
+    border: 1px solid var(--panel-border); border-radius: var(--radius-soft); background: var(--surface); box-shadow: var(--elevation-float);
   }
-  .workflow-actions-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .workflow-actions-group { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-width: 0; }
+  .workflow-actions-group > * { flex: none; }
+  .workflow-actions-save { margin-inline-start: auto; }
   .workflow-dirty { color: var(--muted); font-size: var(--text-meta); }
   .workflow-dirty:empty { display: none; }
 
@@ -20,8 +30,8 @@
   /* The step palette lies over the canvas's top left on wide screens; narrower ones add steps from the Add step menu. */
   .workflow-palette {
     display: none; position: absolute; z-index: 1; inset-block-start: var(--space-3); inset-inline-start: var(--space-3);
-    padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface);
-    box-shadow: var(--elevation-control);
+    padding: var(--space-1); border: 1px solid var(--panel-border); border-radius: var(--radius-soft); background: var(--surface);
+    box-shadow: var(--elevation-float);
   }
   .workflow-palette-dock { display: flex; align-items: center; gap: var(--space-1); }
   .workflow-drawer h2 { font-size: var(--text-section); }
@@ -32,12 +42,17 @@
     position: relative; isolation: isolate;
     block-size: var(--workflow-canvas-height);
     overflow: hidden;
-    border: 1px solid var(--border);
+    border: 1px solid var(--panel-border);
     border-radius: var(--radius);
-    background: var(--canvas);
-    --xy-background-color: var(--canvas);
-    --xy-background-pattern-color: var(--field-border);
-    --xy-edge-stroke: var(--field-border);
+    /* The comp's canvas: a lighter well than the page ground, a soft dot grid, sage-grey lines and plum selection. */
+    --canvas-well: #eef1ec; --canvas-dot: #c3ccc0; --edge: #7a877b;
+    --shadow-node: 0 1px 2px rgb(30 52 36 / 6%), 0 12px 24px -14px rgb(30 52 36 / 30%);
+    --shadow-sel: 0 0 0 4px rgb(123 46 102 / 16%), 0 16px 30px -14px rgb(123 46 102 / 35%);
+    --loop-dash: 2 6;
+    background: var(--canvas-well);
+    --xy-background-color: var(--canvas-well);
+    --xy-background-pattern-color: var(--canvas-dot);
+    --xy-edge-stroke: var(--edge);
     --xy-edge-stroke-width: var(--rule-emphasis);
     --xy-edge-stroke-selected: var(--accent);
     --xy-connectionline-stroke: var(--accent);
@@ -45,7 +60,7 @@
     --xy-edge-label-background-color: var(--surface);
     --xy-edge-label-color: var(--muted);
     --xy-handle-background-color: var(--surface);
-    --xy-handle-border-color: var(--field-border);
+    --xy-handle-border-color: var(--edge);
     --xy-attribution-background-color: var(--surface);
     --xy-selection-background-color: color-mix(in srgb, var(--accent) 8%, transparent);
     --xy-selection-border: 1px dashed var(--accent);
@@ -53,8 +68,14 @@
     --xy-minimap-mask-background-color: color-mix(in srgb, var(--canvas) 72%, transparent);
     --xy-minimap-mask-stroke-color: var(--accent);
     --xy-minimap-mask-stroke-width: 1;
-    --xy-minimap-node-background-color: var(--surface-muted);
-    --xy-minimap-node-stroke-color: var(--field-border);
+    /* Steps in the minimap at 3:1 against it in both themes. */
+    --xy-minimap-node-background-color: var(--field-border);
+    --xy-minimap-node-stroke-color: transparent;
+  }
+  :root[data-theme="dark"] .workflow-canvas {
+    --canvas-well: #141915; --canvas-dot: #2f382f; --edge: #5f6d61;
+    --shadow-node: 0 12px 24px -14px rgb(0 0 0 / 70%);
+    --shadow-sel: 0 0 0 4px rgb(228 163 208 / 20%);
   }
   /* Space held over the canvas pans from anywhere, so the steps stop taking the pointer until it's released. */
   .workflow-canvas[data-panning] .react-flow__pane { cursor: grab; }
@@ -64,18 +85,23 @@
   .workflow-canvas[data-dragging] { user-select: none; }
   .workflow-canvas .react-flow__nodesselection-rect { border-radius: var(--radius-control); }
   .workflow-canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+  /* Steps running past the right edge fade into the well, so a cut-off step reads as "more this way", not a fault. */
+  .workflow-canvas[data-overflow-end]::after {
+    content: ""; position: absolute; z-index: 4; inset-block: 0; inset-inline-end: 0; inline-size: var(--space-6); pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--canvas-well));
+  }
   .workflow-canvas .react-flow__pane { touch-action: pan-y; }
   /*
    * Connection labels are placed clear of the cards, their handles and each other (ConnectionLabels.tsx). A label that
    * couldn't sit on its line is joined to it by a thin leader.
    */
-  .workflow-canvas .react-flow__edge-text { font-size: var(--text-meta); }
-  .workflow-canvas .react-flow__edge-textbg { stroke: var(--border); stroke-width: 1; }
-  .workflow-canvas .workflow-edge-leader { fill: none; stroke: var(--field-border); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+  .workflow-canvas .react-flow__edge-text { font-size: var(--text-label); }
+  .workflow-canvas .react-flow__edge-textbg { stroke: var(--border); stroke-width: 1; rx: 8px; ry: 8px; }
+  .workflow-canvas .workflow-edge-leader { fill: none; stroke: var(--edge); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
   .workflow-canvas .react-flow__edge:is(.selected, :focus-visible) .react-flow__edge-textbg { stroke: var(--accent); }
   .workflow-canvas .react-flow__edge:is(.selected, :focus-visible) .react-flow__edge-text { fill: var(--accent); }
-  .workflow-canvas .workflow-edge-back .react-flow__edge-path { stroke-dasharray: var(--space-2) var(--space-1); }
-  .workflow-canvas .react-flow__edge:focus-visible .react-flow__edge-path { stroke: var(--accent); }
+  .workflow-canvas .workflow-edge-back .react-flow__edge-path { stroke-dasharray: var(--loop-dash); stroke-linecap: round; }
+  .workflow-canvas .react-flow__edge:focus-visible .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }
   .workflow-canvas .react-flow__attribution { padding: 0; }
   .workflow-canvas .react-flow__attribution a {
     display: inline-flex; align-items: center; min-block-size: var(--space-6); padding: 0 var(--space-2);
@@ -85,12 +111,12 @@
   /* The canvas's own controls: zoom out, the zoom level, zoom in, fit and the minimap switch. */
   .workflow-view-controls {
     display: flex; align-items: center; gap: var(--space-1); margin: var(--space-3); padding: var(--space-1);
-    border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--elevation-control);
+    border: 1px solid var(--panel-border); border-radius: var(--radius-soft); background: var(--surface); box-shadow: var(--elevation-float);
   }
   .workflow-view-controls [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
   .workflow-zoom-level { min-inline-size: 4.75rem; padding-inline: var(--space-2); gap: var(--space-1); font-variant-numeric: tabular-nums; }
   .workflow-zoom-level svg { color: var(--muted); }
-  .workflow-minimap { margin-block-end: var(--space-8); border: 1px solid var(--border); border-radius: var(--radius-control); overflow: hidden; box-shadow: var(--elevation-control); }
+  .workflow-minimap { margin-block-end: var(--space-8); border: 1px solid var(--panel-border); border-radius: var(--radius-soft); overflow: hidden; box-shadow: var(--elevation-float); }
   /* On a phone the view controls take most of the bottom edge, so the (smaller) minimap sits above them. */
   @media (max-width: 40rem) { .workflow-minimap { margin-block-end: calc(var(--control-height) + var(--space-8)); } }
 
@@ -100,42 +126,47 @@
     border: 1px dashed var(--accent); border-radius: var(--radius-control);
   }
   .workflow-canvas .react-flow__node.dragging { cursor: grabbing; }
-  .react-flow__node.dragging .workflow-node { border-color: var(--accent); box-shadow: var(--elevation-overlay); transition: none; }
+  .react-flow__node.dragging .workflow-node { border-color: var(--accent); box-shadow: var(--shadow-sel); transition: none; }
 
   .workflow-canvas-empty { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: var(--space-4); pointer-events: none; }
   .workflow-canvas-empty-card {
     display: grid; justify-items: center; gap: var(--space-2); max-inline-size: 22rem; padding: var(--space-4);
-    border: 1px dashed var(--field-border); border-radius: var(--radius); background: var(--surface); text-align: center; pointer-events: auto;
+    border: 1px dashed var(--field-border); border-radius: var(--radius-soft); background: var(--surface); text-align: center; pointer-events: auto;
   }
   .workflow-canvas-empty-card p { margin: 0; }
 
-  .workflow-canvas .react-flow__node:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); border-radius: var(--radius-control); }
+  .workflow-canvas .react-flow__node:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); border-radius: var(--radius-soft); }
   .workflow-node {
     position: relative;
-    inline-size: 12rem;
+    inline-size: 13rem;
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon title side" "body body body";
     align-items: center; gap: var(--space-2);
     padding: var(--space-2);
-    border: 1px solid var(--field-border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-soft);
+    /* An agent step is tinted plum and a gate sage; the kind is also written in the step's name, never colour alone. */
+    background: var(--accent-tint);
     color: var(--ink);
-    box-shadow: var(--elevation-control);
-    transition: border-color var(--motion-fast), background-color var(--motion-fast);
+    box-shadow: var(--shadow-node);
+    transition: border-color var(--motion-fast), box-shadow var(--motion-fast), translate var(--motion-lift) var(--motion-ease);
   }
-  .react-flow__node:hover .workflow-node, .react-flow__node.selected .workflow-node { border-color: var(--accent); background: var(--accent-tint); }
-  /* The step the details drawer is open on: a Review Ink outline and an "Editing" tag above it, whether or not it's selected. */
+  .workflow-node[data-type="gate"] { background: var(--sage-tint); }
+  .workflow-node[data-type="check"] { background: var(--surface); }
+  .react-flow__node:hover .workflow-node { translate: 0 -2px; }
+  .react-flow__node.selected .workflow-node { border-color: var(--accent); box-shadow: var(--shadow-sel); }
+  /* The step the details drawer is open on: a plum outline and an "Editing" tag above it, whether or not it's selected. */
   .workflow-node[data-editing] { border-color: var(--accent); }
   .workflow-node-editing {
     position: absolute; inset-block-end: calc(100% + var(--space-1)); inset-inline-start: 0;
     display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2);
     border-radius: var(--radius-control); background: var(--accent-tint); color: var(--accent-hover);
-    font-size: var(--text-small); font-weight: var(--weight-emphasis); line-height: var(--leading-heading); white-space: nowrap; pointer-events: none;
+    font-size: var(--text-label); font-weight: var(--weight-emphasis); line-height: var(--leading-heading); white-space: nowrap; pointer-events: none;
   }
   .workflow-node-icon {
     grid-area: icon; display: grid; place-items: center; inline-size: var(--control-height); block-size: var(--control-height);
-    border-radius: var(--radius-control); background: var(--surface-muted); color: var(--accent);
+    border-radius: var(--radius-control); background: var(--surface); color: var(--accent-ink);
   }
+  .workflow-node[data-type="gate"] .workflow-node-icon { color: var(--sage-ink); }
   /* Two lines fit beside the icon square, so a label like "Open pull request" shows whole before it truncates. */
   .workflow-node-title {
     grid-area: title; min-width: 0; font-size: var(--text-label); line-height: var(--leading-heading);
@@ -159,18 +190,18 @@
   .react-flow__node:is(:hover, :focus-within, .selected) .workflow-node-add, .workflow-node-add:is(:focus-visible, [data-popup-open]) {
     opacity: 1; pointer-events: auto; transition-delay: 0s;
   }
+  /* After the last step the button rests as a quiet ghost, so the way to continue the flow is always in view. */
+  .workflow-canvas .workflow-node[data-last] .workflow-node-add { opacity: 1; pointer-events: auto; color: var(--edge); border-style: dashed; }
   .workflow-canvas[data-dragging] .workflow-node-add { opacity: 0; }
   @media (pointer: coarse) { .workflow-canvas .workflow-node-add { opacity: 1; pointer-events: auto; } }
   .workflow-node-body {
     grid-area: body; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0;
-    color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-heading);
+    color: var(--ink-2); font-size: var(--text-label); line-height: var(--leading-heading);
   }
-  .workflow-node-body code { max-inline-size: 100%; font-size: var(--text-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Card text is 14px everywhere, mono included, so it still reads at the 85% opening zoom. */
+  .workflow-node-body code { max-inline-size: 100%; font-size: var(--text-label); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .workflow-node-meta { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
   .workflow-node-output { display: flex; flex-basis: 100%; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
-  .workflow-node-effort, .workflow-node-kind {
-    flex: none; padding: 0 var(--space-1); border-radius: var(--radius-control);
-    background: var(--surface-muted); color: var(--muted); font-size: var(--text-small); font-weight: var(--weight-emphasis);
-  }
   .workflow-node-uses { flex-basis: 100%; min-width: 0; }
   .workflow-node-side { grid-area: side; display: flex; align-items: center; gap: var(--space-1); }
   .workflow-node-issue { display: grid; place-items: center; }
@@ -181,7 +212,7 @@
     /* Level with the icon square, so a step and a shorter gate line up when they share a row. */
     inset-block-start: calc(var(--space-2) + var(--control-height) / 2);
     inline-size: var(--space-3); block-size: var(--space-3); min-width: 0; min-height: 0; padding: 0;
-    border: var(--rule-emphasis) solid var(--field-border); border-radius: 50%; background: var(--surface);
+    border: var(--rule-emphasis) solid var(--edge); border-radius: 50%; background: var(--surface);
   }
   .workflow-canvas .workflow-node .react-flow__handle:hover, .workflow-canvas .workflow-node .react-flow__handle.connectingfrom { border-color: var(--accent); background: var(--accent-tint); }
   /* A bigger target than the dot, so a connection is easy to start and to drop. */
@@ -214,7 +245,7 @@
     position: absolute; inset-block: 0; inset-inline-end: 0;
     display: grid; grid-template-rows: auto minmax(0, 1fr);
     inline-size: clamp(20rem, var(--workflow-drawer-width), 100% - 4rem);
-    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--ink);
+    border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--surface); color: var(--ink);
     box-shadow: var(--elevation-overlay); pointer-events: auto;
     /* Closed: out past the editor's edge and faded, then hidden once the exit has run. */
     translate: 100% 0; opacity: 0; visibility: hidden;
@@ -230,8 +261,10 @@
     padding: var(--space-2) var(--space-2) var(--space-2) var(--panel-padding); border-block-end: 1px solid var(--border-quiet);
   }
   .workflow-drawer-head h2 { min-width: 0; overflow-wrap: anywhere; }
+  .workflow-drawer-head h2:focus { outline: none; }
+  .workflow-canvas-hint { position: absolute; inset-block-start: var(--space-3); inset-inline-start: 50%; translate: -50% 0; margin: 0; pointer-events: none; z-index: 5; }
   .workflow-drawer-body { min-block-size: 0; padding: var(--panel-padding); overflow: auto; overscroll-behavior: contain; }
-  /* The resize handle straddles the drawer's left border; its grip darkens to Review Ink on hover, focus and drag. */
+  /* The resize handle straddles the drawer's left border; its grip darkens to plum on hover, focus and drag. */
   .workflow-drawer-resize {
     position: absolute; z-index: 1; inset-block: var(--radius); inset-inline-start: calc(-1 * var(--space-2));
     display: grid; place-items: center; inline-size: var(--space-4);
@@ -323,8 +356,22 @@
   .workflow-choices-list .checkbox input { flex: none; }
   .workflow-choices-list .checkbox span { min-width: 0; overflow-wrap: anywhere; }
   .workflow-choices > small { color: var(--muted); }
+  /* The step drawer's folds: a quiet trigger whose text starts on the fields' edge and says, muted, what is set inside. */
+  .workflow-fold > button[data-slot="button"] { margin-inline-start: calc(-1 * var(--space-4)); max-inline-size: calc(100% + var(--space-4)); }
+  .workflow-fold-summary {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums;
+  }
 
-  /* The validation panel follows the canvas, under it at every width. */
+  /* The validation panel follows the canvas, under it at every width. With nothing found it is one quiet line. */
+  .workflow-validation-clean {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-block-size: 2.25rem; padding-inline: var(--space-3);
+    color: var(--ink-2); font-size: var(--text-label);
+  }
+  .workflow-validation-clean > svg { flex: none; inline-size: 1rem; block-size: 1rem; color: var(--success); }
+  .workflow-validation-clean > .workflow-validation-busy { color: var(--muted); animation: save-status-spin .8s linear infinite; }
+  .workflow-validation-clean p { margin: 0; }
+  .workflow-validation-clean:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 0; border-radius: var(--radius-control); }
   .workflow-validation { display: grid; gap: var(--space-2); align-content: start; max-block-size: 16rem; overflow: auto; overscroll-behavior: contain; }
   .workflow-validation-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
   .workflow-validation h2 { font-size: var(--text-section); }
@@ -361,22 +408,42 @@
     .workflow-palette { display: block; }
     .workflow-add-step { display: none; }
   }
-  /* On phones the layout and view commands keep their names for assistive technology but show only icons. */
-  @container workspace (max-width: 36rem) {
-    .workflow-key-hint, .workflow-shortcuts-button { display: none; }
+  /* With Submit for review in the row as well, the palette's key hint and the details label stay in their tooltips. */
+  @container workspace (max-width: 72rem) {
+    .workflow-actions:has([data-submit]) .workflow-key-hint { display: none; }
+    .workflow-actions:has([data-submit]) .workflow-details-label {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+  }
+  /* Narrower, the less used labels give way to icons; each keeps its name for assistive technology and in its tooltip. */
+  @container workspace (max-width: 60rem) {
+    .workflow-key-hint { display: none; }
+    .workflow-action-label[data-early] {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+  }
+  /* With Submit for review as well, Add step shows only its icon too. */
+  @container workspace (max-width: 48rem) {
+    .workflow-actions:has([data-submit]) .workflow-add-step .workflow-action-label {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+  }
+  /* On phones every action shows only its icon, in the same order. */
+  @container workspace (max-width: 40rem) {
     /*
      * The editing commands flow as one row of their own items, so they wrap evenly instead of as a block, and the save
      * group keeps together at the row's end, where the primary action sits.
      */
     .workflow-actions { justify-content: flex-start; }
     .workflow-actions-edit { display: contents; }
-    .workflow-actions-save { margin-inline-start: auto; }
-    .workflow-action-label {
+    .workflow-action-label, .workflow-actions .save-status-label {
       position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .workflow-node, .workflow-canvas .workflow-node-add, .workflow-command-palette, .workflow-drawer, .workflow-drawer[data-open],
+    .workflow-node, .react-flow__node:hover .workflow-node, .workflow-canvas .workflow-node-add, .workflow-command-palette, .workflow-drawer, .workflow-drawer[data-open],
     .workflow-drawer-resize::after { transition: none; }
+    .workflow-validation-clean > .workflow-validation-busy { animation: none; }
+    .react-flow__node:hover .workflow-node { translate: none; }
   }
 }

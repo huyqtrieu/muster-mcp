@@ -4,7 +4,7 @@
  * a title that rolls over, the list of failed checks that folds away, a re-run action, and the new tone wiping in
  * across the old one from the start edge as things pass. Adapted: the caller owns the checks and the re-run (no
  * simulated retries, deploy step or dismiss); console notice tones (Rejected Red for errors, Draft Amber for warnings,
- * the Review Ink tint once everything passes); 12px panel radius; classes in style.css.
+ * the success tint once everything passes); soft-surface radius; classes in style.css.
  */
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";

@@ -32,7 +32,7 @@ export const ClassificationControls = ({ value, onChange, disabled }: {
 }) => {
   const { state, reload } = useResource<{ labels: ClassificationLabel[] }>(labelsPath);
   const id = useId();
-  if ("loading" in state) return <p className="muted text-sm" role="status">Loading labels...</p>;
+  if ("loading" in state) return <p className="muted text-sm" role="status">Loading labels…</p>;
   if ("error" in state) return <Failure error={state.error} retry={reload} />;
   if (!state.data.labels.length && !classificationCount(value)) {
     return <p className="muted text-sm">No labels yet. An admin can add them in Classification.</p>;

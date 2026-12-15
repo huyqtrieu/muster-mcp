@@ -2,6 +2,7 @@ import type { AuthoredItem } from "@std/core";
 import { z } from "zod";
 import { activeActor, actorStatement, type Actor } from "./auth.ts";
 import { itemKey } from "./authored.ts";
+import { countChanges, parseChangeQuery } from "@std/core/authoring";
 import { ApiError, readJson } from "./http.ts";
 
 const changeTitle = z.string().trim().min(1).max(200);
@@ -20,10 +21,12 @@ type Summary = {
   reviewer: string | null;
   note: string | null;
   createdAt: string;
+  /** When the Change was approved or rejected; null while it is open. */
+  reviewedAt: string | null;
 };
-type ChangeRow = Summary & { key: string; version: number; before: string | null; after: string };
-const summaryFields = "c.id, c.title, c.status, c.author, c.reviewer, c.note, c.created_at AS createdAt";
-const detailFields = `${summaryFields}, ci.item_key AS key, ci.to_version AS version, bv.body AS before, av.body AS after`;
+type ChangeRow = Summary & { key: string; version: number; beforeVersion: number | null; before: string | null; after: string };
+const summaryFields = "c.id, c.title, c.status, c.author, c.reviewer, c.note, c.created_at AS createdAt, c.reviewed_at AS reviewedAt";
+const detailFields = `${summaryFields}, ci.item_key AS key, ci.to_version AS version, ci.before_version AS beforeVersion, bv.body AS before, av.body AS after`;
 const versionJoins = `
   LEFT JOIN item_version av ON av.item_key = ci.item_key AND av.version = ci.to_version
   LEFT JOIN item_version bv ON bv.item_key = ci.item_key AND bv.version = ci.before_version
@@ -33,11 +36,24 @@ export const basisIsCurrent = `NOT EXISTS (
   WHERE basis.change_id = c.id AND current_item.approved_version IS NOT basis.before_version
 )`;
 
-export async function listChanges(db: D1Database) {
-  const { results } = await db.prepare(`
-    SELECT ${summaryFields} FROM change_record c ORDER BY c.created_at DESC, c.id DESC
-  `).all<Summary>();
-  return { changes: results };
+export async function listChanges(db: D1Database, actor: Actor, query: URLSearchParams) {
+  const { limit, offset, status, mine, paged } = parseChangeQuery(query);
+  const author = mine ? actor.email : null;
+  // The unpaged list stays newest first. A paged list of every status leads with the open Changes, which need action,
+  // and the open list itself is a review queue, so it starts with the oldest.
+  const direction = status === "open" ? "ASC" : "DESC";
+  const openFirst = paged && !status ? "(c.status = 'open') DESC, " : "";
+  const page = db.prepare(`
+    SELECT ${summaryFields} FROM change_record c WHERE (?1 IS NULL OR c.status = ?1) AND (?4 IS NULL OR c.author = ?4)
+    ORDER BY ${openFirst}c.created_at ${direction}, c.id ${direction} LIMIT ?2 OFFSET ?3
+  `).bind(status ?? null, limit ?? -1, offset, author);
+  if (!paged) return { changes: ((await page.all<Summary>()).results) };
+  const [rows, grouped] = await db.batch<Summary | { status: string; n: number }>([
+    page, db.prepare("SELECT status, COUNT(*) AS n FROM change_record WHERE (?1 IS NULL OR author = ?1) GROUP BY status").bind(author),
+  ]);
+  const changes = (rows?.results ?? []) as Summary[];
+  const counts = countChanges((grouped?.results ?? []) as { status: string; n: number }[]);
+  return { changes, total: status ? counts[status] : counts.all, counts };
 }
 
 export async function getChange(db: D1Database, id: string) {
@@ -51,11 +67,11 @@ export async function getChange(db: D1Database, id: string) {
   return changeDetail(first, results);
 }
 
-function changeDetail({ id, title, status, author, reviewer, note, createdAt }: Summary, rows: ChangeRow[]) {
+function changeDetail({ id, title, status, author, reviewer, note, createdAt, reviewedAt }: Summary, rows: ChangeRow[]) {
   return {
-    id, title, status, author, reviewer, note, createdAt,
-    items: rows.map(({ key, version, before, after }) => ({
-      key, version,
+    id, title, status, author, reviewer, note, createdAt, reviewedAt,
+    items: rows.map(({ key, version, beforeVersion, before, after }) => ({
+      key, version, beforeVersion,
       before: before === null ? null : JSON.parse(before) as AuthoredItem,
       after: JSON.parse(after) as AuthoredItem,
     })),

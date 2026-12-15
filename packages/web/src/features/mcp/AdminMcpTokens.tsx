@@ -25,7 +25,7 @@ const leaveIssuing = {
 };
 
 export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGuard: RegisterDepartureGuard }) => {
-  const { state, reload } = useResource<{ tokens: McpToken[] }>(tokenPath);
+  const { state, reload, stale } = useResource<{ tokens: McpToken[] }>(tokenPath);
   const members = useResource<{ members: (Identity & { disabled: boolean })[] }>("/members");
   const [name, setName] = useState("");
   const [recipient, setRecipient] = useState("");
@@ -49,7 +49,10 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
   const statusElement = useRef<HTMLParagraphElement>(null);
   const stayButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<() => HTMLElement | null>(null);
-  const tokens = "data" in state ? state.data.tokens : [];
+  // After an issue or a revoke, the list stays in place, busy, until the reloaded one lands.
+  const listed = "data" in state ? state.data : stale;
+  const refreshing = !("data" in state) && listed !== undefined;
+  const tokens = listed?.tokens ?? [];
   const people = "data" in members.state ? members.state.data.members.filter(({ disabled }) => !disabled) : [];
   const atLimit = tokens.filter(({ recipientEmail }) => recipientEmail === recipient).length >= 3;
 
@@ -182,7 +185,7 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
   };
 
   return <section className="panel flow" aria-labelledby="token-heading">
-      <h2 id="token-heading" className="section-heading"><KeyRound size={17} aria-hidden="true" />Issue an MCP token</h2>
+      <h2 id="token-heading" className="section-heading">Issue an MCP token</h2>
       <p className="muted">Each member can have up to 3 read-only tokens. Tokens expire after 90 days.</p>
       {"error" in members.state && <Failure error={members.state.error} retry={members.reload} />}
       <form className="token-form" onSubmit={(event) => { event.preventDefault(); void generate(); }}>
@@ -190,7 +193,7 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
           <span>Recipient</span>
           <ChoiceSelect id={recipientId} label="Recipient" value={recipient} onValueChange={setRecipient} disabled={busy || people.length === 0} required
             options={[
-              { value: "", label: "loading" in members.state ? "Loading members..." : "Select an active member" },
+              { value: "", label: "loading" in members.state ? "Loading members…" : "Select an active member" },
               ...people.map(({ email }) => ({ value: email, label: visibleText(email) })),
             ]} />
         </label>
@@ -199,7 +202,7 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
           <Input ref={nameInput} value={name} onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Laptop" maxLength={64} required />
         </label>
-        <Button type="submit" disabled={busy || !!revealed || atLimit || !recipient || !name.trim() || !("data" in state)}>
+        <Button type="submit" disabled={busy || !!revealed || atLimit || !recipient || !name.trim() || listed === undefined}>
           <KeyRound aria-hidden="true" />Generate token
         </Button>
       </form>
@@ -247,14 +250,12 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
           </AlertDialog.Popup>
         </AlertDialog.Portal>
       </AlertDialog.Root>
-      {"loading" in state ? <Loading what="active tokens" /> : "error" in state ?
-        <Failure error={state.error} retry={reload} /> : tokens.length === 0
-          ? <EmptyState framed={false} icon={KeyRound} title="No active tokens."
-            description="Issue one above for a member whose MCP client needs read access."
-            action={<Button type="button" variant="outline" disabled={busy || people.length === 0}
-              onClick={() => document.getElementById(recipientId)?.focus()}>Choose a recipient</Button>} /> : <>
+      {"error" in state ? <Failure error={state.error} retry={reload} /> :
+        listed === undefined ? <Loading what="active tokens" framed={false} /> : tokens.length === 0
+          ? <EmptyState framed={false} title="No active tokens."
+            description="Issue one above for a member whose MCP client needs read access." /> : <>
             <p id={revokeWarningId} className="muted">Revoking a token cuts off the MCP clients using it at once. It can’t be undone.</p>
-            <ul className="records" aria-label="Active MCP tokens">
+            <ul className="records" aria-label="Active MCP tokens" aria-busy={refreshing || undefined}>
               {tokens.map((token) => <li className="record" key={token.id}>
                 <div className="record-primary">
                   <strong>{visibleText(token.name)}</strong>

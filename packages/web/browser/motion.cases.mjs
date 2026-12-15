@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reply, openConsole, identityFixture } from "./harness.mjs";
+import { changePage, reply, openConsole, identityFixture } from "./harness.mjs";
 
 const catalogFixture = () => identityFixture({
   route(_req, res, url) {
     if (url.pathname === "/api/changes") {
-      reply(res, 200, { changes: [] });
+      reply(res, 200, changePage([], url));
       return true;
     }
     return false;
@@ -230,8 +230,8 @@ test("a list that replaces its loading state fades in once, and appears at once 
   const fixture = () => identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/changes") return false;
-      reply(res, 200, { changes: [{ id: "c1", title: "Clarify tag matching", status: "open", author: "member@example.test",
-        reviewer: null, createdAt: "2026-08-03T08:30:00Z" }] });
+      reply(res, 200, changePage([{ id: "c1", title: "Clarify tag matching", status: "open", author: "member@example.test",
+        reviewer: null, createdAt: "2026-08-03T08:30:00Z" }], url));
       return true;
     },
   });

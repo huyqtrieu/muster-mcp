@@ -1,11 +1,38 @@
-import type { Edge, ReactFlowInstance } from "@xyflow/react";
+import { useMemo } from "react";
+import { useStore, type Edge, type ReactFlowInstance } from "@xyflow/react";
+import type { WorkflowItem } from "@std/core";
+import { NODE_SIZE } from "./graph.ts";
 import type { StepNodeType } from "./StepNode.tsx";
 
 type Flow = ReactFlowInstance<StepNodeType, Edge>;
 type Area = { top: number; bottom: number; left: number; right: number };
 type Box = Area;
 
-/** The lowest zoom at which a step card's text, down to its small tags, stays readable. */
+/**
+ * How tall the laid-out workflow is at 100%, from the saved step positions and each card's measured height, so the canvas
+ * can be sized to it. A step being dragged counts where it was, so the canvas doesn't resize under the pointer.
+ */
+export const useContentHeight = (item: WorkflowItem) => {
+  // One string, so the editor re-renders only when a card's height changes, not on every viewport move.
+  const heights = useStore((store) => [...store.nodeLookup.values()].map((node) => `${node.id}:${node.measured.height ?? ""}`).join("\n"));
+  return useMemo(() => {
+    if (!item.steps.length) return 0;
+    const measured = new Map(heights.split("\n").map((entry) => {
+      const at = entry.lastIndexOf(":");
+      return [entry.slice(0, at), Number(entry.slice(at + 1)) || NODE_SIZE.height] as const;
+    }));
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const step of item.steps) {
+      const y = item.layout?.[step.id]?.y ?? 0;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + (measured.get(step.id) ?? NODE_SIZE.height));
+    }
+    return bottom - top;
+  }, [item.steps, item.layout, heights]);
+};
+
+/** The lowest zoom at which a step card's text stays readable: 14px card text reads at 11.9px. */
 export const READABLE_ZOOM = 0.85;
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 2;
@@ -106,7 +133,7 @@ export const openDrawer = () => document.querySelector<HTMLElement>(".workflow-d
  * layout rather than its box, so the answer holds while it is still sliding in. A drawer that leaves less than a step's
  * width (full width on a phone) is ignored, since nothing could be kept clear of it.
  */
-export const openArea = (canvas: HTMLElement, margin = 20, room = 192): Area => {
+export const openArea = (canvas: HTMLElement, margin = 20, room = NODE_SIZE.width): Area => {
   const area = insetArea(canvas.getBoundingClientRect(), margin);
   const drawer = openDrawer();
   const parent = drawer?.offsetParent;

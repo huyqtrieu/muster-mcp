@@ -23,6 +23,13 @@ _Avoid_: asset (the reviewed external planning, TDD, verification and review ass
 The approved format of an output an agent writes, such as a pull request description. An agent step names its Templates, and the agent writes the step's output in that format. Nothing fills in or checks a Template automatically.
 _Avoid_: example (a starter workflow in the workflow editor)
 
+**Project**:
+How Muster recognises one codebase, by Git remote or checkout folder, and the commands, paths and Git workflow that apply there. A Rule can be scoped to a Project, and a Brief is composed for one.
+
+**Brief preview**:
+A console page (`#/preview`) that shows which approved Rules a **Brief** would select for a **Role**, **Project**, optional file path and task. It reads approved standards, plus one draft only when you ask for it (`with=<key>`), and is advisory like the Brief itself.
+_Avoid_: policy enforcement
+
 **Git workflow**:
 A Project's declaration of the branch pull requests target (`base_branch`) and the branches an agent must never push to (`protected_branches`, names or patterns). A workflow run pins it and checks the pull request's branch against it. These checks catch mistakes and drift; they do not replace branch protection on the Git host.
 _Avoid_: branch policy, policy enforcement

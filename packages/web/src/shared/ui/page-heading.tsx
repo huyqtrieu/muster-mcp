@@ -9,22 +9,21 @@ export const PageHeading = ({ title, action }: { title: string; action?: ReactNo
 );
 
 /**
- * One heading pattern for every detail view: an icon, then the title with its badges (led by the kind) on one line,
- * then one meta line that starts with the literal identity. Anything else the view needs sits in `children` below.
+ * One heading pattern for every detail view: an icon, then the title with its badges on one line,
+ * then one meta line that starts with the literal identity. A kicker above the title says which part of the item this is
+ * (such as "Version 1"). Anything else the view needs sits in `children` below.
  */
-export const DetailHeading = ({ title, label, icon: Icon, identity, badges, meta, children }: {
-  title: string; label?: string; icon: LucideIcon; identity?: string; badges?: ReactNode; meta?: ReactNode;
+export const DetailHeading = ({ title, icon: Icon, identity, kicker, badges, meta, children }: {
+  title: string; icon: LucideIcon; identity?: string; kicker?: ReactNode; badges?: ReactNode; meta?: ReactNode;
   children?: ReactNode;
 }) => (
   <header className="detail-heading">
-    <span className="detail-icon" title={label}><Icon size={18} aria-hidden="true" /></span>
+    <span className="detail-icon"><Icon size={18} aria-hidden="true" /></span>
     <div className="detail-title">
+      {kicker}
       <div className="detail-title-row">
         <h1>{title}</h1>
-        {(label || badges) && <div className="detail-badges">
-          {label && <span className="kind-badge">{label}</span>}
-          {badges}
-        </div>}
+        {badges && <div className="detail-badges">{badges}</div>}
       </div>
       {(identity || meta) && <div className="detail-meta">
         {identity && <code className="detail-identity">{identity}</code>}

@@ -1,12 +1,13 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog } from "@base-ui/react/dialog";
+import { Menu } from "@base-ui/react/menu";
 import { readLegacyInput, type WorkflowItem } from "@std/core";
 import { ReactFlowProvider, useReactFlow, type Edge } from "@xyflow/react";
 import {
-  ArrowLeft, Bot, ClipboardPaste, Command as CommandIcon, Copy, Download, Info, Keyboard, ListChecks, Map as MapIcon, Maximize, Network, Pencil, Redo2,
+  ArrowLeft, Bot, ClipboardPaste, Command as CommandIcon, Copy, Download, Ellipsis, Info, Keyboard, ListChecks, Map as MapIcon, Maximize, Network, Pencil, Redo2,
   Save, Send, Trash2, Undo2, UserCheck, X, ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, canAuthor, isActor, itemPath, request } from "../../shared/api/authoring.ts";
 import type { Identity, ItemDetail, SavedDraft } from "../../shared/api/authoring.ts";
 import { links, routePath } from "../../app/routes.ts";
@@ -15,9 +16,12 @@ import { useResource } from "../../shared/hooks/use-resource.ts";
 import { Diagnostics, errorDiagnostics } from "../../shared/standards/diagnostics.tsx";
 import { kindIcons } from "../../shared/standards/kind-icons.ts";
 import { visibleText } from "../../shared/text.ts";
-import { Empty, Failure, isNotFound, Loading, NotFound } from "../../shared/ui/feedback.tsx";
+import { Empty, Failure, isNotFound, NotFound } from "../../shared/ui/feedback.tsx";
+import { WorkflowSkeleton } from "../../shared/ui/skeletons.tsx";
 import { DetailHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button, buttonVariants, cn } from "../../shared/ui/primitives.tsx";
+import { versionCopy } from "../../shared/standards/version-copy.ts";
+import { VersionState } from "../../shared/standards/version-state.tsx";
 import { SaveStatus, useSaveStatus } from "../../shared/ui/kokonut/save-status.tsx";
 import { DockButton, ToolDock } from "../../shared/ui/kokonut/tool-dock.tsx";
 import { useToast } from "../../shared/ui/kokonut/promise-toast.tsx";
@@ -29,13 +33,13 @@ import {
   autoLayout, COLUMN_STEP, copySteps, edgeId, freeSpot, GRID, newConnection, NODE_SIZE, pasteClip, selectedSteps, snapPoint,
   useGraphHistory, type Clip, type Point,
 } from "./graph.ts";
-import { clampWidth, drawerWidth, Inspector } from "./Inspector.tsx";
+import { clampWidth, drawerWidth, Inspector, type FieldRequest } from "./Inspector.tsx";
 import { approvedIds, useApprovedItemsCheck } from "./ItemChoice.tsx";
 import { AddStepMenu, newStep, Palette } from "./Palette.tsx";
 import { mod, ShortcutSheet } from "./Shortcuts.tsx";
 import { stepTypes, type StepNodeType, type StepType } from "./StepNode.tsx";
 import { stepIssues, ValidationPanel, workflowDiagnostics, type IssueTarget } from "./ValidationPanel.tsx";
-import { centreOn, fitAll, fitWorkflow, motion, panIntoView, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
+import { centreOn, fitAll, fitWorkflow, motion, panIntoView, useContentHeight, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
 
 type EditorProps = { identity: Identity; registerDepartureGuard: RegisterDepartureGuard };
 
@@ -58,7 +62,7 @@ export const WorkflowEditor = (props: EditorProps & ({ itemKey: string } | NewWo
 
 const SavedWorkflow = ({ itemKey, ...props }: EditorProps & { itemKey: string }) => {
   const { state, reload } = useResource<ItemDetail>(itemPath(itemKey));
-  if ("loading" in state) return <Loading what="workflow" />;
+  if ("loading" in state) return <WorkflowSkeleton />;
   if ("error" in state) return isNotFound(state.error)
     ? <NotFound what={<>No workflow has the key <code>{visibleText(itemKey)}</code>.</>}>
       <p><a href={links.workflows}>Browse workflows</a> or check the link you followed.</p>
@@ -141,6 +145,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
   const flow = useReactFlow<StepNodeType, Edge>();
   const { screenToFlowPosition } = flow;
   const canvasRef = useRef<HTMLDivElement>(null);
+  const contentHeight = useContentHeight(item);
   const [announcement, setAnnouncement] = useState("");
   const [focusStep, setFocusStep] = useState<string>();
   const [viewRequest, setViewRequest] = useState<{ fit: "start" | "all" }>();
@@ -187,10 +192,13 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
   const [inspected, setInspected] = useState<Inspected>();
   /** The drawer opens only after an explicit action, and keeps its target while closed so it can slide out unchanged. */
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** The step field the last chosen finding names, which the drawer brings into view (opening its fold) and focuses. */
+  const [fieldRequest, setFieldRequest] = useState<FieldRequest>();
   /** What had focus when the drawer opened on the workflow's details, to return to when it closes. */
   const opener = useRef<HTMLElement | null>(null);
   const hasSelection = selected.step !== undefined || selected.edge !== undefined || selected.steps !== undefined;
-  const downloadButton = useRef<HTMLButtonElement>(null);
+  /** The More actions menu's button, where focus returns when the download dialog it opened closes. */
+  const moreButton = useRef<HTMLButtonElement>(null);
   const saveState = useSaveStatus({ dirty, saving: busy, edits: item });
   const toast = useToast();
   const labelOf = (id: string) => visibleText(item.steps.find((step) => step.id === id)?.label ?? id);
@@ -221,25 +229,32 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
 
   /** Opens a step in the details drawer with its label field focused, panning the step clear of the drawer. */
   const edit = (id: string) => {
+    // A finding's field request is spent once shown; left in place, reopening its step would reopen the fold and scroll to it.
+    setFieldRequest(undefined);
     dispatch({ type: "select", step: id });
     setInspected({ step: id });
     setDrawerOpen(true);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       keepVisible(id);
+      // The drawer stays mounted from step to step, so it starts again at the top, where Label is.
+      document.querySelector(".workflow-drawer .workflow-drawer-body")?.scrollTo({ top: 0 });
       document.querySelector<HTMLInputElement>(".workflow-drawer .workflow-step-fields input")?.focus({ preventScroll: true });
     }));
   };
 
   const showDetails = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFieldRequest(undefined);
     setInspected(undefined);
     setDrawerOpen(true);
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.workflow-drawer input[name="workflow-name"]')?.focus({ preventScroll: true }));
+    // Focus lands on the heading, so the drawer is announced without a ring on its first field.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".workflow-drawer-head h2")?.focus({ preventScroll: true }));
   };
 
   /** Closes the drawer and returns focus to what it showed: the step or connection on the canvas, or what opened it. */
   const closeDetails = () => {
     setDrawerOpen(false);
+    setFieldRequest(undefined);
     const step = inspected && "step" in inspected ? inspected.step : undefined;
     const edge = inspected && "edgeIndex" in inspected ? item.edges[inspected.edgeIndex] : undefined;
     if (step !== undefined && item.steps.some((entry) => entry.id === step)) return setFocusStep(step);
@@ -354,12 +369,15 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
   });
 
   /** Selects a step or connection a finding points at, brings it into view and focuses it. */
-  const reveal = (target: IssueTarget) => {
+  const reveal = (target: IssueTarget, field?: string) => {
     dispatch({ type: "select", ...target });
     // A connection is followed by its position, since setting its condition changes its ID.
     setInspected("step" in target ? target : { edgeIndex: item.edges.findIndex((entry) => edgeId(entry) === target.edge) });
     // A full-width drawer would hide the finding it opens on, so on a phone the details wait for Edit details.
-    if (!fullWidth()) setDrawerOpen(true);
+    const opensDrawer = !fullWidth();
+    if (opensDrawer) setDrawerOpen(true);
+    // A finding about a step field hands focus on to that field once the drawer shows it; otherwise the canvas keeps it.
+    setFieldRequest(opensDrawer && "step" in target && field !== undefined ? { step: target.step, field, at: Date.now() } : undefined);
     const edge = "edge" in target ? item.edges.find((entry) => edgeId(entry) === target.edge) : undefined;
     const ids = "step" in target ? [target.step] : edge ? [edge.from, edge.to] : [];
     // Centred on the whole canvas first, then moved clear of the drawer if it lands under it.
@@ -607,14 +625,14 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
     ];
   };
 
-  return <div className="workflow-editor">
-    <DetailHeading title={visibleText(item.name)} label="Workflow" icon={kindIcons.workflow}
-      identity={visibleText(key)} badges={<>
-        {pending && <Badge variant="draft">Draft v{pending.version}</Badge>}
-        {detail ? <Badge variant={approved ? "approved" : "secondary"}>{approved ? `Approved v${approved.version}` : "Not approved"}</Badge>
-          : <Badge variant="secondary">Not saved</Badge>}
-        {activeReview && <a className="detail-link" href={links.change(activeReview.changeId)}>In review</a>}
-      </>} meta={<span>This screen doesn’t start agent sessions.</span>} />
+  return <div className="workflow-editor" style={{ "--workflow-content-height": `${contentHeight}px` } as CSSProperties}>
+    <DetailHeading title={visibleText(item.name)} icon={kindIcons.workflow}
+      identity={visibleText(key)} badges={detail
+        ? <VersionState approvedVersion={approved?.version} draftVersion={pending?.version} inReview={!!activeReview} />
+        : <Badge variant="secondary">Not saved</Badge>}
+      meta={<span>{!approved ? versionCopy.agentsGetNothing
+        : activeReview && pending ? versionCopy.agentsGetWhileReview(approved.version, pending.version)
+        : versionCopy.agentsGet(approved.version)}</span>} />
     {activeReview && pending && <div className="notice warning" role="note">
       Draft v{pending.version} is in review. <a href={links.change(activeReview.changeId)}>Open the Change</a>.
       {" "}Saving edits here creates v{pending.version + 1}, which isn’t part of that review.
@@ -645,27 +663,34 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
           aria-keyshortcuts="Meta+Z Control+Z" disabled={!canUndo} onClick={undo}><Undo2 aria-hidden="true" /></DockButton>
         <DockButton type="button" size="icon" aria-label="Redo" tip="Redo" shortcut={mod() === "⌘" ? ["⇧", "⌘", "Z"] : ["Ctrl", "Y"]}
           aria-keyshortcuts="Meta+Shift+Z Control+Y" disabled={!canRedo} onClick={redo}><Redo2 aria-hidden="true" /></DockButton>
-        <DockButton type="button" tip="Auto-layout" onClick={layOut}>
-          <Network aria-hidden="true" /><span className="workflow-action-label">Auto-layout</span>
-        </DockButton>
         <DockButton type="button" tip="Workflow details" aria-expanded={drawerOpen && inspected === undefined} onClick={showDetails}>
-          <Info aria-hidden="true" /><span className="workflow-action-label">Workflow details</span>
+          <Info aria-hidden="true" /><span className="workflow-action-label workflow-details-label" data-early="">Workflow details</span>
         </DockButton>
-        <DockButton type="button" className="workflow-commands-button" tip="Command palette" shortcut={[mod(), "K"]}
-          aria-keyshortcuts="Meta+K Control+K" onClick={() => setPaletteOpen(true)}>
-          <CommandIcon aria-hidden="true" /><span className="workflow-action-label">Commands</span>
-          <kbd className="workflow-key-hint" aria-hidden="true">{mod() === "⌘" ? "⌘K" : "Ctrl+K"}</kbd>
-        </DockButton>
-        <span className="workflow-shortcuts-button"><DockButton type="button" size="icon" aria-label="Keyboard shortcuts" tip="Keyboard shortcuts"
-          shortcut={["?"]} aria-keyshortcuts="Shift+?" onClick={() => setShortcutsOpen(true)}><Keyboard aria-hidden="true" /></DockButton></span>
+        {/* The rare actions; each is in the command palette too. */}
+        <Menu.Root modal={false}>
+          <Menu.Trigger ref={moreButton} className={buttonVariants({ variant: "ghost", size: "icon" })} data-dock-item="" data-dock-tip="More actions"
+            aria-label="More actions"><Ellipsis aria-hidden="true" /></Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner className="choice-positioner" positionMethod="fixed" align="start" side="bottom" sideOffset={6} collisionPadding={8}>
+              <Menu.Popup className="choice-popup">
+                <Menu.Item className="choice-option workflow-menu-item" onClick={layOut}><Network size={15} aria-hidden="true" />Auto-layout</Menu.Item>
+                {detail && <Menu.Item className="choice-option workflow-menu-item" onClick={() => setDownloading(true)}>
+                  <Download size={15} aria-hidden="true" />Download configuration
+                </Menu.Item>}
+                <Menu.Item className="choice-option workflow-menu-item" onClick={() => setShortcutsOpen(true)}>
+                  <Keyboard size={15} aria-hidden="true" />Keyboard shortcuts<kbd className="workflow-menu-key" aria-hidden="true">?</kbd>
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
       </div>
       <div className="workflow-actions-group workflow-actions-save">
         <SaveStatus state={saveState} />
-        {detail && <DockButton ref={downloadButton} type="button" tip="Download configuration" onClick={() => setDownloading(true)}>
-          <Download aria-hidden="true" /><span className="workflow-action-label">Download configuration</span>
-        </DockButton>}
         {canSubmit && pending && <Dialog.Root open={submitOpen} onOpenChange={setSubmitOpen}>
-          <Dialog.Trigger render={<DockButton type="button" variant="outline" tip="Submit for review" />}><Send aria-hidden="true" />Submit for review</Dialog.Trigger>
+          <Dialog.Trigger render={<DockButton type="button" variant="outline" tip="Submit for review" data-submit="" />}>
+            <Send aria-hidden="true" /><span className="workflow-action-label" data-early="">Submit for review</span>
+          </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Backdrop className="review-backdrop" />
             <Dialog.Popup className="review-dialog workflow-submit-dialog" aria-labelledby="submit-heading">
@@ -678,9 +703,14 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
             </Dialog.Popup>
           </Dialog.Portal>
         </Dialog.Root>}
+        <DockButton type="button" className="workflow-commands-button" tip="Command palette" shortcut={[mod(), "K"]}
+          aria-keyshortcuts="Meta+K Control+K" onClick={() => setPaletteOpen(true)}>
+          <CommandIcon aria-hidden="true" /><span className="workflow-action-label" data-early="">Commands</span>
+          <kbd className="workflow-key-hint" aria-hidden="true">{mod() === "⌘" ? "⌘K" : "Ctrl+K"}</kbd>
+        </DockButton>
         <DockButton type="button" variant={dirty || !detail ? "default" : "outline"} disabled={busy || blocked} aria-keyshortcuts="Meta+S Control+S"
           tip="Save draft" shortcut={[mod(), "S"]} aria-describedby={blocked ? blockedHint : undefined}
-          onClick={() => void save()}><Save aria-hidden="true" />{busy ? "Saving…" : "Save draft"}</DockButton>
+          onClick={() => void save()}><Save aria-hidden="true" /><span className="workflow-action-label">{busy ? "Saving…" : "Save draft"}</span></DockButton>
       </div>
     </ToolDock>
     <p className="sr-only" role="status">{announcement}</p>
@@ -692,9 +722,9 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       <ValidationPanel diagnostics={diagnostics} hintId={blockedHint} onReveal={reveal} validating={validating}
         onRevalidate={() => setRecheck((n) => n + 1)} />
       <Inspector item={item} target={inspected} dispatch={dispatch} open={drawerOpen} onClose={closeDetails} width={width} onResize={resize}
-        approved={{ skill: skills, template: templates }} />
+        approved={{ skill: skills, template: templates }} fieldRequest={fieldRequest} />
     </div>
-    {detail && <DownloadDialog open={downloading} onOpenChange={setDownloading} unsaved={dirty} finalFocus={downloadButton}
+    {detail && <DownloadDialog open={downloading} onOpenChange={setDownloading} unsaved={dirty} finalFocus={moreButton}
       source={{ key, approved, draft }} />}
     <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={paletteOpen ? paletteCommands() : []} />
     <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

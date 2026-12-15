@@ -100,7 +100,7 @@ export const ChangeReview = ({ id, title, submittedVersions, mcpConnect, onRevie
           <div className="actions review-dialog-actions">
             <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>Cancel</AlertDialog.Close>
             <Button type="button" variant={decision === "approve" ? "default" : "danger"} disabled={busy} onClick={() => void confirm()}>
-              {busy ? "Recording..." : decision === "approve" ? "Confirm approval" : "Confirm rejection"}
+              {busy ? "Recording…" : decision === "approve" ? "Confirm approval" : "Confirm rejection"}
             </Button>
           </div>
         </AlertDialog.Popup>

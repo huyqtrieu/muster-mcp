@@ -6,6 +6,12 @@ import { ChoiceSelect } from "../../../shared/ui/primitives.tsx";
 type Rule = Extract<AuthoredItem, { kind: "rule" }>;
 export const ruleSections = ["content", "details", "scope"] as const;
 export type RuleSection = typeof ruleSections[number];
+/** The tab that holds a field of a Rule, so a changed field can mark its tab. */
+export const ruleSectionOf = (path: string[]): RuleSection => {
+  const field = path[0] ?? "";
+  if (["when", "tasks", "keywords", "slot"].includes(field)) return "scope";
+  return ["summary", "body", "id", "kind"].includes(field) ? "content" : "details";
+};
 export const ruleLimits = { summary: 200, body: 1200 } as const;
 
 export const RuleFields = ({ rule, setRule, locked, section }: {
@@ -16,19 +22,19 @@ export const RuleFields = ({ rule, setRule, locked, section }: {
   const length = (text: string) => Array.from(text).length;
   const count = (text: string, limit: number) => `${length(text)} / ${limit} characters`;
   if (section === "content") return <section className="flow" aria-label="Rule content">
-      <div className="form-section-title"><h2>Rule content</h2><p>Write the guidance agents should follow.</p></div>
+      <p className="section-help">Write the guidance agents should follow.</p>
       {!locked && <TextField label="ID" value={rule.id} onChange={(id) => setRule({ ...rule, id })}
-        placeholder="backend/pagination" hint="A relative path that names this Rule. It can’t change after the first save." />}
+        placeholder="e.g. backend/pagination" hint="A relative path that names this Rule. It can’t change after the first save." />}
       <TextField label="Summary" value={rule.summary} rows={2} grow onChange={(summary) => { setSummaryTouched(true); setRule({ ...rule, summary }); }}
-        placeholder="Use cursors for collection endpoints."
+        placeholder="e.g. Use cursors for collection endpoints."
         error={summaryTouched && rule.summary.trim() === "" ? "Enter a summary. Reviewers and agents read it first." : undefined}
         hint={count(rule.summary, ruleLimits.summary)} hintOver={length(rule.summary) > ruleLimits.summary} />
-      <TextField label="Body" value={rule.body} rows={3} grow onChange={(body) => setRule({ ...rule, body })}
-        placeholder="Return an opaque next cursor. Cover empty pages and the final page."
+      <TextField label="Body" value={rule.body} rows={4} grow onChange={(body) => setRule({ ...rule, body })}
+        placeholder="e.g. Return an opaque next cursor. Cover empty pages and the final page."
         hint={count(rule.body, ruleLimits.body)} hintOver={length(rule.body) > ruleLimits.body} />
     </section>;
   if (section === "details") return <section className="flow" aria-label="Rule attributes">
-      <div className="form-section-title"><h2>Rule details</h2><p>Set the rule level, owner, and review date.</p></div>
+      <p className="section-help">Set the rule level, owner, and review date.</p>
       <div className="configuration-grid">
         <label className="field"><span>Level</span>
           <ChoiceSelect label="Level" value={rule.level} onValueChange={(level) => setRule({ ...rule, level })}
@@ -42,29 +48,28 @@ export const RuleFields = ({ rule, setRule, locked, section }: {
       </div>
     </section>;
   return <section className="flow" aria-label="Rule scope">
-      <div className="form-section-title"><h2>Rule scope</h2>
-        <p>Decide when agents receive this Rule. Leave every field blank to apply it everywhere.</p></div>
+      <p className="section-help">Decide when agents receive this Rule. Leave every field blank to apply it everywhere.</p>
       <div className="rule-scope-grid">
         <fieldset className="scope-group" aria-describedby="scope-entry-hint">
           <legend>Applicability</legend>
           <div className="configuration-grid">
-            <ListField label="Path globs" hint="Applies when a target file matches." placeholder="src/api/**" values={rule.when.paths}
+            <ListField label="Path globs" hint="Applies when a target file matches." placeholder="e.g. src/api/**" values={rule.when.paths}
               onChange={(paths) => setRule({ ...rule, when: { ...rule.when, paths: paths.length ? paths : undefined } })} />
-            <TextField label="Slot" value={rule.slot ?? ""} placeholder={rule.id || "api/pagination"}
+            <TextField label="Slot" value={rule.slot ?? ""} placeholder={rule.id || "e.g. api/pagination"}
               hint="Rules sharing a slot replace each other. Blank uses the Rule ID."
               onChange={(slot) => setRule({ ...rule, slot: slot || undefined })} />
-            <ListField label="Stacks" hint="Applies when the repository has one of these Stacks." placeholder="typescript" values={rule.when.stacks}
+            <ListField label="Stacks" hint="Applies when the repository has one of these Stacks." placeholder="e.g. typescript" values={rule.when.stacks}
               onChange={(stacks) => setRule({ ...rule, when: { ...rule.when, stacks: stacks.length ? stacks : undefined } })} />
-            <ListField label="Projects" hint="Applies only in these Projects." placeholder="example-app" values={rule.when.projects}
+            <ListField label="Projects" hint="Applies only in these Projects." placeholder="e.g. example-app" values={rule.when.projects}
               onChange={(projects) => setRule({ ...rule, when: { ...rule.when, projects: projects.length ? projects : undefined } })} />
           </div>
         </fieldset>
         <fieldset className="scope-group" aria-describedby="scope-entry-hint">
           <legend>Task matching</legend>
           <div className="flow">
-            <ListField label="Task tags" hint="Applies when the task has one of these tags from Settings." placeholder="bugfix" values={rule.tasks}
+            <ListField label="Task tags" hint="Applies when the task has one of these tags from Settings." placeholder="e.g. bugfix" values={rule.tasks}
               onChange={(tasks) => setRule({ ...rule, tasks: tasks.length ? tasks : undefined })} />
-            <ListField label="Keywords" hint="Applies when the task text contains one of these words or phrases." placeholder="pagination"
+            <ListField label="Keywords" hint="Applies when the task text contains one of these words or phrases." placeholder="e.g. pagination"
               values={rule.keywords}
               onChange={(keywords) => setRule({ ...rule, keywords: keywords.length ? keywords : undefined })} />
           </div>

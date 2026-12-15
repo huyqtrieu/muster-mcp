@@ -1,13 +1,41 @@
 import { Popover } from "@base-ui/react/popover";
 import { classificationFacets, classificationSelectionLimit, type Classification, type ClassificationFacet, type ClassificationLabel } from "@std/core/classification";
 import { Plus, X } from "lucide-react";
-import { useState, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { visibleText } from "../../shared/text.ts";
 import { Failure } from "../../shared/ui/feedback.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
 import { facetNames, labelsPath } from "../classification/classification.ts";
 import { ClassificationLabelText } from "../classification/StackIcon.tsx";
+
+/**
+ * The "Add filter" button and its popover, shared by the lists that keep their less used filters behind it. The popover
+ * holds `children`: a filter list, and on Standards its Apply footer.
+ */
+export const FilterPopover = ({ triggerRef, open, onOpenChange, children }: {
+  triggerRef?: Ref<HTMLButtonElement>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+}) => <Popover.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+  <Popover.Trigger ref={triggerRef} render={<Button type="button" variant="outline" className="catalog-add-filter" />}>
+    <Plus aria-hidden="true" /><span className="catalog-add-filter-label">Add filter</span>
+  </Popover.Trigger>
+  <Popover.Portal>
+    <Popover.Positioner positionMethod="fixed" align="end" sideOffset={6} collisionPadding={8} className="filter-positioner">
+      <Popover.Popup className="filter-popup">
+        <div className="filter-popup-header">
+          <Popover.Title>Add filter</Popover.Title>
+          <Popover.Close render={<Button type="button" variant="ghost" size="icon" aria-label="Close filters" />}>
+            <X aria-hidden="true" />
+          </Popover.Close>
+        </div>
+        {children}
+      </Popover.Popup>
+    </Popover.Positioner>
+  </Popover.Portal>
+</Popover.Root>;
 
 export const ClassificationFilter = ({ value, triggerRef, onApply }: {
   value?: Classification;
@@ -16,38 +44,25 @@ export const ClassificationFilter = ({ value, triggerRef, onApply }: {
 }) => {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<Classification>({});
-  return <Popover.Root open={open} onOpenChange={(next) => {
+  return <FilterPopover triggerRef={triggerRef} open={open} onOpenChange={(next) => {
     if (next) setSelection(value ?? {});
     setOpen(next);
   }}>
-    <Popover.Trigger ref={triggerRef} render={<Button type="button" variant="outline" className="catalog-add-filter" />}>
-      <Plus aria-hidden="true" />Add filter
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Positioner positionMethod="fixed" align="end" sideOffset={6} collisionPadding={8} className="filter-positioner">
-        <Popover.Popup className="filter-popup">
-          <div className="filter-popup-header">
-            <Popover.Title>Add filter</Popover.Title>
-            <Popover.Close render={<Button type="button" variant="ghost" size="icon" aria-label="Close filters" />}>
-              <X aria-hidden="true" />
-            </Popover.Close>
-          </div>
-          <FilterOptions value={selection} onChange={setSelection} />
-          <div className="filter-popup-footer">
-            <Popover.Close render={<Button type="button" variant="ghost" />}>Cancel</Popover.Close>
-            <Button type="button" onClick={() => { setOpen(false); onApply(selection); }}>Apply filters</Button>
-          </div>
-        </Popover.Popup>
-      </Popover.Positioner>
-    </Popover.Portal>
-  </Popover.Root>;
+    <FilterOptions value={selection} onChange={setSelection} onApply={() => { setOpen(false); onApply(selection); }} />
+  </FilterPopover>;
 };
 
-const FilterOptions = ({ value, onChange }: { value: Classification; onChange: (value: Classification) => void }) => {
+/** The labels to choose from, and Apply once there is something to apply. With no labels at all, it says who adds them. */
+const FilterOptions = ({ value, onChange, onApply }: {
+  value: Classification; onChange: (value: Classification) => void; onApply: () => void;
+}) => {
   const { state, reload } = useResource<{ labels: ClassificationLabel[] }>(labelsPath);
-  return <div className="filter-options">
-    {"loading" in state ? <p className="muted" role="status">Loading labels...</p> :
+  const none = "data" in state && state.data.labels.length === 0 && classificationFacets.every((facet) => !value[facet]?.length);
+  return <>
+  <div className="filter-options">
+    {"loading" in state ? <p className="muted" role="status">Loading labels…</p> :
       "error" in state ? <Failure error={state.error} retry={reload} /> :
+        none ? <p className="muted">No labels yet. An admin can add them in Classification.</p> :
         classificationFacets.map((facet) => {
           const current = value[facet] ?? [];
           const labels = [...new Set([...state.data.labels.filter((entry) => entry.facet === facet).map((entry) => entry.value), ...current])].sort();
@@ -65,7 +80,12 @@ const FilterOptions = ({ value, onChange }: { value: Classification; onChange: (
             })}</div> : <small className="muted">No labels</small>}
           </fieldset>;
         })}
-  </div>;
+  </div>
+  {"data" in state && !none && <div className="filter-popup-footer">
+    <Popover.Close render={<Button type="button" variant="ghost" />}>Cancel</Popover.Close>
+    <Button type="button" onClick={onApply}>Apply filters</Button>
+  </div>}
+  </>;
 };
 
 export const AppliedFilters = ({ value, onRemove }: {

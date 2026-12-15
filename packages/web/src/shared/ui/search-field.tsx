@@ -9,11 +9,16 @@ export const searchDelay = 300;
  * A labelled search box that searches as you type: the query applies after a short pause, Enter applies it at once
  * (through the surrounding form), and the clear button empties and applies it. "/" focuses it from anywhere on the page.
  */
-export const SearchField = ({ label, value, onValueChange, applied, onSearch, placeholder, pending = false, inputRef }: {
-  label: string; value: string; onValueChange: (value: string) => void;
+export const SearchField = ({ label, hideLabel = false, value, onValueChange, applied, onSearch, placeholder, pending = false, inputRef, clearable = true }: {
+  label: string;
+  /** The label names the field for assistive tech only, when the page heading already says what is searched. */
+  hideLabel?: boolean;
+  value: string; onValueChange: (value: string) => void;
   /** The query the results currently reflect. */
   applied: string; onSearch: (query: string) => void;
   placeholder: string; pending?: boolean; inputRef?: RefObject<HTMLInputElement | null>;
+  /** False hides the clear button, when the page already offers the one way to clear (an empty result's action). */
+  clearable?: boolean;
 }) => {
   const id = useId();
   const ownInput = useRef<HTMLInputElement>(null);
@@ -41,19 +46,19 @@ export const SearchField = ({ label, value, onValueChange, applied, onSearch, pl
   }, [input]);
   const busy = pending || waiting;
   return <div className="search-field">
-    <label htmlFor={id}>{label}</label>
+    <label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>{label}</label>
     <div className="search-box" data-pending={busy || undefined}>
       {busy ? <LoaderCircle className="search-icon search-spinner" size={16} aria-hidden="true" />
         : <Search className="search-icon" size={16} aria-hidden="true" />}
       <Input id={id} ref={input} type="search" value={value} placeholder={placeholder} aria-keyshortcuts="/"
         autoComplete="off" spellCheck={false} onChange={(event) => onValueChange(event.target.value)} />
-      {value ? <Button type="button" variant="ghost" size="icon" className="search-clear" aria-label="Clear search" title="Clear search"
+      {value && clearable ? <Button type="button" variant="ghost" size="icon" className="search-clear" aria-label="Clear search" title="Clear search"
         onClick={() => {
           onValueChange("");
           if (applied) search.current("");
           input.current?.focus();
         }}><X aria-hidden="true" /></Button>
-        : <kbd className="search-key" aria-hidden="true">/</kbd>}
+        : !value && <kbd className="search-key" aria-hidden="true">/</kbd>}
     </div>
   </div>;
 };

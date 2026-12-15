@@ -1,5 +1,4 @@
 import type { AuthoredItem } from "@std/core";
-import { GitBranch } from "lucide-react";
 import { useId, useState } from "react";
 import type { Diagnostic } from "../../../shared/standards/diagnostics.tsx";
 import { ListField, TextField } from "../../../shared/ui/fields.tsx";
@@ -66,11 +65,9 @@ export const GitWorkflowFields = ({ git, setGit, problems = [] }: {
     }
   };
 
-  return <section className="flow editor-section" aria-labelledby={`${field}-heading`}>
-    <div className="form-section-title">
-      <h3 id={`${field}-heading`} className="section-heading"><GitBranch size={16} aria-hidden="true" />Git workflow</h3>
-      <p>The branch pull requests target and the branches agents must never push to. The console doesn’t read or change your repository.</p>
-    </div>
+  // The Git workflow tab names this section, so it carries no heading of its own.
+  return <section className="flow project-section" aria-label="Git workflow">
+    <p className="section-help">The branch pull requests target and the branches agents must never push to. The console doesn’t read or change your repository.</p>
     <div className="field-grid">
       <div className="field">
         <label htmlFor={`${field}-model`}>Git model</label>

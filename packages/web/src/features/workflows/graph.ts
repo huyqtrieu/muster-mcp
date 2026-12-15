@@ -72,7 +72,7 @@ export function autoLayout(item: WorkflowItem): Layout {
 }
 
 /** A step card's footprint in flow coordinates, used to keep new steps from landing on others. */
-export const NODE_SIZE = { width: 192, height: 64 };
+export const NODE_SIZE = { width: 208, height: 64 };
 export const GRID = 20;
 
 export const snapPoint = ({ x, y }: Point): Point => ({ x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID });

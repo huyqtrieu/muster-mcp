@@ -12,6 +12,8 @@ type Summary = {
   draftVersion: number | null;
   approvedVersion: number | null;
   etag: string | null;
+  draftAuthor: string | null;
+  inReview: number | boolean;
 };
 type CatalogRow = Summary & { summaryJson: string | null };
 type History = { version: number; digest: string; author: string; createdAt: string };
@@ -37,14 +39,18 @@ export async function listItems(db: D1Database, query: URLSearchParams) {
       ...(cursor === null ? [] : ["i.key > ?"]),
     ];
     const { results } = await db.prepare(`
-      SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion, v.etag,
+      SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion, v.etag, v.author AS draftAuthor,
+        EXISTS (
+          SELECT 1 FROM change_item ci JOIN change_record c ON c.id = ci.change_id
+          WHERE ci.item_key = i.key AND ci.to_version = i.draft_version AND c.status = 'open' AND ${basisIsCurrent}
+        ) AS inReview,
         CASE WHEN i.kind = 'rule' THEN v.body -> '$.summary' END AS summaryJson
       FROM item i LEFT JOIN item_version v ON v.item_key = i.key AND v.version = i.draft_version
       ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
       ORDER BY i.key LIMIT ?
     `).bind(...[kind, cursor].filter((value) => value !== null), limit).all<CatalogRow>();
-    return results.map(({ summaryJson, ...row }) => ({
-      ...row, summary: decodeCatalogSummary({ kind: row.kind, summaryJson }),
+    return results.map(({ summaryJson, inReview, ...row }) => ({
+      ...row, inReview: Boolean(inReview), summary: decodeCatalogSummary({ kind: row.kind, summaryJson }),
     }));
   });
 }

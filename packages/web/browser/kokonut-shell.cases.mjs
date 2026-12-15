@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reply, openConsole, identityFixture, holdButton, toasts } from "./harness.mjs";
+import { changePage, reply, openConsole, identityFixture, holdButton, toasts } from "./harness.mjs";
 import { createdAt } from "./fixtures.mjs";
 
 // The app shell's Kokonut UI components: theme switch, account menu, workspace search (⌘K), toasts, hold to confirm
@@ -47,7 +47,7 @@ test("⌘K opens workspace search, finds approved standards and goes to Changes"
   const searches = [];
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
-      if (url.pathname === "/api/changes") return reply(res, 200, { changes: [] }), true;
+      if (url.pathname === "/api/changes") return reply(res, 200, changePage([], url)), true;
       if (url.pathname === "/api/items" && url.searchParams.get("q")) {
         searches.push(url.searchParams.get("q"));
         reply(res, 200, { next: null, items: [
@@ -114,15 +114,15 @@ test("a toast follows a save to its outcome and is announced", async (t) => {
   const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "teammate@example.test" }) });
   await row.getByRole("combobox", { name: "Role", exact: true }).click();
   await page.getByRole("listbox").getByRole("option", { name: "Maintainer", exact: true }).click();
-  await row.getByRole("button", { name: "Save permissions", exact: true }).click();
+  await row.getByRole("button", { name: "Save role", exact: true }).click();
   const region = toasts(page);
-  await region.getByText("Saving permissions", { exact: true }).waitFor();
+  await region.getByText("Saving role", { exact: true }).waitFor();
   release();
-  await region.getByText("Permissions saved", { exact: true }).waitFor();
+  await region.getByText("Role changed", { exact: true }).waitFor();
   await region.getByText("teammate@example.test", { exact: true }).first().waitFor();
   assert.equal(await region.getAttribute("aria-label"), "Notifications");
   await region.getByRole("button", { name: "Dismiss notification", exact: true }).click();
-  await region.getByText("Permissions saved", { exact: true }).waitFor({ state: "detached" });
+  await region.getByText("Role changed", { exact: true }).waitFor({ state: "detached" });
 });
 
 test("hold to revoke needs a full hold and has a keyboard path", async (t) => {
@@ -155,15 +155,13 @@ test("hold to revoke needs a full hold and has a keyboard path", async (t) => {
   await toasts(page).getByText("Token revoked", { exact: true }).waitFor();
   assert.equal(deletes, 1);
   await page.getByText("No active tokens.", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Choose a recipient", exact: true }).click();
-  await page.getByRole("combobox", { name: "Recipient", exact: true }).and(page.locator(":focus")).waitFor();
 });
 
 test("empty Changes shows the empty state with a working action", async (t) => {
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/changes") return false;
-      reply(res, 200, { changes: [] });
+      reply(res, 200, changePage([], url));
       return true;
     },
   }), { initialHash: "#/changes?status=open", viewport: { width: 320, height: 640 } });

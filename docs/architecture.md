@@ -8,6 +8,8 @@ Muster has two separate workflows: a web workspace for authoring and reviewing t
 
 An item has a stable `kind:id` key and separate pointers to its draft and approved versions. A Change submits specific versions for review. Approval updates the approved pointers; editing a draft does not. The NestJS MCP endpoint reads approved versions only and uses admin-issued bearer tokens. Catalog classification is versioned alongside content but is not part of offline rule selection.
 
+`GET /api/standards/approved?after=` returns approved versions only, in the page shape of the MCP `export_standards` tool, to any signed-in member. The console's Brief preview (`#/preview`) and the Project page's "Used by this Project" section read it. `GET /api/items` rows also carry `draftAuthor` (who wrote the current draft) and `inReview` (an open Change still includes the current draft version), which the dashboard and the batch submit page use.
+
 The authoring catalog searches IDs and latest draft Rule Summaries as literal substrings using NFC and Unicode simple case folding. Both backends scan bounded chunks in key order for text search; Kind and, in Nest, classification narrow those chunks before matching. The next cursor is the last returned key, and the list does not include version bodies.
 
 ## Offline runtime

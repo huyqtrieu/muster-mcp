@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { catalogDigest } from "../src/catalog/catalog-digest.ts";
+import { catalogDigest } from "@std/core/catalog";
 import { createStandardsServer } from "../src/mcp/standards-tools.ts";
 
 const pageSize = 50;
@@ -31,7 +31,7 @@ export async function startStubMcp({ items, token, onExport }) {
     async exportApproved(after) {
       onExport?.(exportPage++);
       const { items: rows, next } = page(items, after);
-      return { items: rows.map(({ key, version, digest, item }) => ({ key, version, digest, item })), next, catalog: catalogDigest(items) };
+      return { items: rows.map(({ key, version, digest, item }) => ({ key, version, digest, item })), next, catalog: await catalogDigest(items) };
     },
   };
   const logger = { log() {}, error() {}, warn() {} };

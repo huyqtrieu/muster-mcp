@@ -48,7 +48,7 @@ export const Palette = ({ onAdd }: { onAdd: (type: StepType) => void }) => (
 export const AddStepMenu = ({ onAdd }: { onAdd: (type: StepType) => void }) => (
   <span className="workflow-add-step"><Menu.Root modal={false}>
     <Menu.Trigger className={buttonVariants({ variant: "outline" })} data-dock-item="">
-      <Plus aria-hidden="true" />Add step
+      <Plus aria-hidden="true" /><span className="workflow-action-label">Add step</span>
     </Menu.Trigger>
     <Menu.Portal>
       <Menu.Positioner className="choice-positioner" positionMethod="fixed" align="start" side="bottom" sideOffset={6} collisionPadding={8}>

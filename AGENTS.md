@@ -71,6 +71,7 @@ Run the app locally:
 - `pnpm dev:app` builds the console, migrates the local D1 and runs the Worker on **http://127.0.0.1:8787** with demo sign-in. The D1 starts empty, so seed it if you need sample data (see below).
 - `pnpm preview:nest` runs Nest + Postgres in Docker on **http://127.0.0.1:8789**, seeded, with MCP at `/mcp`.
 - `pnpm preview:worker` runs the Worker in Docker on **http://127.0.0.1:8788**.
+- The console's Brief preview lives at `#/preview` (for example `http://127.0.0.1:8787/#/preview`, with `role`, `project`, `path`, `task`, `stacks` and `with` query parameters). It reads approved standards from `GET /api/standards/approved?after=`, a signed-in endpoint on both backends that never returns drafts.
 - `node scripts/seed-workflows.mjs --origin http://127.0.0.1:8787` adds the sample Skill and Template (approved) and then the sample workflows (approved, in review, draft) to a running local console through the demo personas; it skips keys that exist and refuses non-loopback origins.
 - Offline CLI: `STD_HOME="$(mktemp -d)" node plugin/dist/std.mjs build fixtures/corpus-acme`
 - Pull a workflow: `MUSTER_MCP_TOKEN=… node plugin/dist/std.mjs workflow pull <key> --server http://127.0.0.1:8789 --dest <new-dir> --task-file <file>` (paths are optional; none means any repository file) reads the approved workflow and standards from the Nest preview's MCP endpoint into a bundle. The Worker preview has no MCP.
@@ -109,13 +110,16 @@ Other config files:
 
 ## UI and design
 
-- **Design system:** [DESIGN.md](DESIGN.md) (North Star "The Field Manual") and `.impeccable/design.json` describe the console's design system. Follow its named rules:
-  - One accent color (Review Ink, `--accent`).
+- **Design system:** [DESIGN.md](DESIGN.md) (North Star "The Atelier") and `.impeccable/design.json` describe the console's design system. Follow its named rules:
+  - One accent color (Atelier Plum, `--accent`). Tint only by meaning: plum tint for drafts and agent steps, sage tint for the catalog and gates.
   - Status colors only for review state, always with a text label.
   - Sentence case; no uppercase or tracked labels.
   - IDs and source shown literally, in mono when shown as code.
-  - Two radii (12px panels, 8px controls).
-  - No shadows on nested elements.
+  - Radii by role: 22px cards, 16px soft surfaces (trays, notices, menus, workflow nodes), 12px controls, 8px chips, pills for badges.
+  - Soft green-tinted shadows, none on nested elements or tinted panels. The plum glow belongs only to the primary button; the nav marker and the chosen segment are flat plum fills.
+  - One type scale (12, 14, 16, 20, page title) and two weights (400, 600; 650 for Bricolage titles only).
+  - Bricolage Grotesque for titles, Figtree for UI text, Fragment Mono for IDs.
+  - Gentle spring motion, removed under `prefers-reduced-motion`.
 - **Copy:** plain, sentence case, and explicit about what an action does and doesn't do. Keep one name per action through a flow (button "Submit for review" → heading "Submit for review").
 - **Accessibility floor**, enforced by tests: visible keyboard focus, 4.5:1 text contrast and 3:1 UI contrast in both themes, `prefers-reduced-motion`, and no horizontal scroll at 320px.
 - **Impeccable:** the skill is installed (`/impeccable`, `.claude/skills/impeccable`). Its hooks run on Edit/Write. `/impeccable critique` snapshots go to `.impeccable/critique/`.

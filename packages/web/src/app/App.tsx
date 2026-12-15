@@ -7,7 +7,7 @@ import { links, readRoute, routePath } from "./routes.ts";
 import type { Route } from "./routes.ts";
 import { Empty, Failure, Loading } from "../shared/ui/feedback.tsx";
 import { PageHeading } from "../shared/ui/page-heading.tsx";
-import { Brand, locationLabel, WorkspaceShell } from "./WorkspaceShell.tsx";
+import { Brand, locationLabel, ShellSkeleton, WorkspaceShell } from "./WorkspaceShell.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { useSession } from "./use-session.ts";
 
@@ -16,7 +16,9 @@ const Dashboard = lazy(() => import("../features/dashboard/Dashboard.tsx").then(
 const NewDraft = lazy(() => import("../features/catalog/NewDraft.tsx").then(({ NewDraft }) => ({ default: NewDraft })));
 const Changes = lazy(() => import("../features/changes/Changes.tsx").then(({ Changes }) => ({ default: Changes })));
 const Change = lazy(() => import("../features/changes/Changes.tsx").then(({ Change }) => ({ default: Change })));
+const SubmitDrafts = lazy(() => import("../features/changes/SubmitDrafts.tsx").then(({ SubmitDrafts }) => ({ default: SubmitDrafts })));
 const ConnectMcp = lazy(() => import("../features/mcp/ConnectMcp.tsx").then(({ ConnectMcp }) => ({ default: ConnectMcp })));
+const BriefPreview = lazy(() => import("../features/preview/BriefPreview.tsx").then(({ BriefPreview }) => ({ default: BriefPreview })));
 const WorkflowList = lazy(() => import("../features/workflows/WorkflowList.tsx").then(({ WorkflowList }) => ({ default: WorkflowList })));
 const WorkflowEditor = lazy(() => import("../features/workflows/WorkflowEditor.tsx").then(({ WorkflowEditor }) => ({ default: WorkflowEditor })));
 const NewWorkflow = lazy(() => import("../features/workflows/NewWorkflow.tsx").then(({ NewWorkflow }) => ({ default: NewWorkflow })));
@@ -29,10 +31,16 @@ export const App = () => {
   const path = routePath(hash);
   const previousPath = useRef(path);
   const previousSession = useRef(session.state);
+  const refocus = useRef(false);
   useLayoutEffect(() => {
     if (previousPath.current !== path || (previousSession.current === "ready" && session.state !== "ready")) {
       window.scrollTo(0, 0);
+      refocus.current = true;
+    }
+    if (refocus.current) {
       document.getElementById("content")?.focus({ preventScroll: true });
+      // The session skeleton's main holds focus only until the page that replaces it brings its own.
+      refocus.current = session.state === "loading";
     }
     previousPath.current = path;
     previousSession.current = session.state;
@@ -63,9 +71,8 @@ export const App = () => {
           </div>
         </Suspense>
       </WorkspaceShell>
-    </ClassificationEnabled> : <main id="content" className="sign-in-frame" tabIndex={-1}>
+    </ClassificationEnabled> : session.state === "loading" ? <ShellSkeleton /> : <main id="content" className="sign-in-frame" tabIndex={-1}>
       <Brand />
-      {session.state === "loading" && <Loading what="your session" />}
       {session.state === "error" && <Failure error={session.error} retry={checkSession} />}
       {session.state === "signed-out" && <SignIn devSignIn={session.devSignIn} checkSession={checkSession} />}
     </main>}
@@ -92,8 +99,12 @@ const Workspace = ({ route, identity, mcpConnect, registerDepartureGuard }: {
     case "new-draft": return canAuthor(identity) ? <NewDraft identity={identity} /> : <>
       <PageHeading title="Access restricted" /><Empty>Only team members can author a draft.</Empty>
     </>;
-    case "changes": return <Changes queueStatus={route.queueStatus} identity={identity} />;
-    case "workflows": return <WorkflowList key={identity.email} identity={identity} />;
+    case "submit-drafts": return canAuthor(identity) ? <SubmitDrafts identity={identity} /> : <>
+      <PageHeading title="Access restricted" /><Empty>Only team members can submit drafts.</Empty>
+    </>;
+    case "changes": return <Changes queueStatus={route.queueStatus} page={route.page} identity={identity} />;
+    case "preview": return <BriefPreview key={route.params.with} params={route.params} />;
+    case "workflows": return <WorkflowList key={identity.email} identity={identity} page={route.page} status={route.status} />;
     case "workflow": return <WorkflowEditor key={route.key} itemKey={route.key} identity={identity}
       registerDepartureGuard={registerDepartureGuard} />;
     case "new-workflow": return canAuthor(identity) ? <NewWorkflow key={`${route.importBrowser}:${route.duplicate ?? ""}`}
@@ -101,7 +112,7 @@ const Workspace = ({ route, identity, mcpConnect, registerDepartureGuard }: {
       identity={identity} registerDepartureGuard={registerDepartureGuard} /> : <>
       <PageHeading title="Access restricted" /><Empty>Only team members can start a workflow.</Empty>
     </>;
-    case "change": return <Change key={route.id} id={route.id} queueStatus={route.queueStatus} identity={identity} mcpConnect={mcpConnect} />;
+    case "change": return <Change key={route.id} id={route.id} queueStatus={route.queueStatus} page={route.page} identity={identity} mcpConnect={mcpConnect} />;
     case "members": return identity.role === "admin" ? <Members /> : <>
       <PageHeading title="Access restricted" /><Empty>Only admins can manage membership.</Empty>
     </>;

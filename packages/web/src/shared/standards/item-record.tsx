@@ -2,7 +2,7 @@ import type { AuthoredItem } from "@std/core";
 import { catalogSummaryText } from "@std/core/catalog";
 import { kindNames } from "../api/authoring.ts";
 import { SourceBlock } from "../ui/source.tsx";
-import { jsonSource, visibleText } from "../text.ts";
+import { displayDate, jsonSource, visibleText } from "../text.ts";
 
 type Rule = Extract<AuthoredItem, { kind: "rule" }>;
 export type FieldEntry = { path: string[]; value: unknown };
@@ -63,6 +63,8 @@ const ruleScopeFields = new Set(["when", "tasks", "keywords"]);
 const FieldValue = ({ path, value }: FieldEntry) => {
   // IDs and branch names are shown literally, as code.
   const literal = path.at(-1) === "id" || path[0] === "git";
+  // A review date reads like every other date in the console.
+  if (path[0] === "review_by" && typeof value === "string") return <>{displayDate(value)}</>;
   if (typeof value === "string") return literal ? <code>{visibleText(value)}</code> : <>{visibleText(value, true)}</>;
   if (typeof value === "boolean") return <>{value ? "Yes" : "No"}</>;
   if (typeof value === "number") return <>{value}</>;
@@ -77,7 +79,11 @@ const FieldValue = ({ path, value }: FieldEntry) => {
  * A whole item as one record: the summary as a heading, prose as reading text, and every other authored
  * field in a compact definition grid. Used wherever a complete version is read rather than compared.
  */
-export const ItemRecord = ({ item, heading: Heading = "h3" }: { item: AuthoredItem; heading?: "h2" | "h3" }) => {
+export const ItemRecord = ({ item, heading: Heading = "h3", titled = false }: {
+  item: AuthoredItem; heading?: "h2" | "h3";
+  /** The page title already shows the summary or name, so the record doesn't repeat it. */
+  titled?: boolean;
+}) => {
   const record = item as unknown as Record<string, unknown>;
   const named = isNamedBody(item);
   const summary = named ? item.name.trim() || undefined
@@ -98,7 +104,7 @@ export const ItemRecord = ({ item, heading: Heading = "h3" }: { item: AuthoredIt
     return typeof value === "object";
   };
   return <div className="item-record">
-    {summary && <Heading className="item-record-summary">{visibleText(summary)}</Heading>}
+    {summary && !titled && <Heading className="item-record-summary">{visibleText(summary)}</Heading>}
     {reading.map((key) => <div className="item-record-reading" key={key}>
       {(key !== "body" || !summary || named) && <p className="item-record-label">{fieldLabel([key])}</p>}
       {/* A Skill or Template body is Markdown the agent reads as written, so it keeps its line breaks and indents. */}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contrastAgainstSurface } from "./contrast.mjs";
-import { reply, body, openConsole, identityFixture, endDemoSession } from "./harness.mjs";
+import { changePage, reply, body, openConsole, identityFixture, endDemoSession } from "./harness.mjs";
 import { ruleKey, ruleItem, createdAt, changeId, changeUrl, openChange } from "./fixtures.mjs";
 
 test("the review diff marks text changes by field and keeps the full escaped source available", async (t) => {
@@ -11,7 +11,7 @@ test("the review diff marks text changes by field and keeps the full escaped sou
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname === "/api/changes") {
-        reply(res, 200, { changes: [summary] });
+        reply(res, 200, changePage([summary], url));
       } else if (url.pathname === changeUrl) {
         reply(res, 200, { ...summary, items: [{ ...proposal, after: { ...proposal.after, body: unsafe } }] });
       } else return false;
@@ -23,8 +23,9 @@ test("the review diff marks text changes by field and keeps the full escaped sou
   const summaryDiff = page.getByRole("region", { name: "Summary", exact: true });
   const bodyDiff = page.getByRole("region", { name: "Body", exact: true });
   await summaryDiff.getByText("Added", { exact: true }).waitFor();
-  assert.match(await summaryDiff.innerText(), /Check Added missing page bounds/);
-  assert.match(await bodyDiff.innerText(), /Removed Test missing and empty pages\./);
+  // The Removed and Added labels are read aloud only, so they sit between the words without a visible gap.
+  assert.match(await summaryDiff.innerText(), /Check\s+Added\s+missing page bounds/);
+  assert.match(await bodyDiff.innerText(), /Removed\s+Test missing and empty pages\./);
   assert.match(await bodyDiff.innerText(), /<em>New text\\u202E\\u0600<\/em>/);
   assert.equal(await bodyDiff.locator("em").count(), 0);
   assert.doesNotMatch(await bodyDiff.innerText(), /\u202e|\u0600/u);
@@ -58,7 +59,7 @@ test("the review diff distinguishes a tab from a literal escape", async (t) => {
   }));
   await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
   const bodyDiff = page.getByRole("region", { name: "Body", exact: true });
-  const displayed = await bodyDiff.innerText();
+  const displayed = (await bodyDiff.innerText()).replace(/\s+/g, " ");
   assert.ok(displayed.includes(String.raw`Removed Before\u0009After`));
   assert.ok(displayed.includes(String.raw`Added Before\\u0009After`), "a literal backslash stays distinguishable");
   await page.getByText("Show full source", { exact: true }).click();
@@ -159,11 +160,11 @@ test("the review diff distinguishes new and unchanged items and offers full sour
   await newItem.getByText(newRule.body, { exact: true }).waitFor();
   const fields = await newItem.locator("dl").innerText();
   for (const [term, value] of [["Level", "Should"], ["Applies to", "every task and file"], ["Owner", newRule.owner],
-    ["Review by", newRule.review_by], ["ID", newRule.id]]) {
+    ["Review by", "Dec 1, 2099"], ["ID", newRule.id]]) {
     assert.ok(fields.includes(`${term}\n${value}`), `the new item shows ${term}`);
   }
   assert.equal(await newItem.getByText("Added", { exact: true }).count(), 0, "a new item is marked once, not per field");
-  assert.equal(await newItem.getByRole("heading", { name: "After · proposed", exact: true }).count(), 0);
+  assert.equal(await newItem.getByRole("heading", { name: /^Proposed v/ }).count(), 0);
   await unchanged.getByText("No authored fields changed.", { exact: true }).waitFor();
   assert.equal(await unchanged.getByRole("region", { name: "Summary", exact: true }).count(), 0);
 
@@ -187,8 +188,8 @@ test("review diffs keep each field's before and after together at narrow and des
   await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
   const summary = page.getByRole("region", { name: "Summary", exact: true });
   const bodyDiff = page.getByRole("region", { name: "Body", exact: true });
-  const before = summary.getByRole("heading", { name: "Before · approved", exact: true });
-  const after = summary.getByRole("heading", { name: "After · proposed", exact: true });
+  const before = summary.getByRole("heading", { name: "Approved v1", exact: true });
+  const after = summary.getByRole("heading", { name: "Proposed v2", exact: true });
   // Each side keeps its own heading; measure the value pane that heading names.
   const beforePane = before.locator("xpath=..");
   const afterPane = after.locator("xpath=..");
@@ -255,7 +256,7 @@ test("the author cannot approve their change, but a different reviewer can appro
       if (!role) return false;
       if (url.pathname === "/api/changes") {
         const { items: _items, ...summary } = change;
-        reply(res, 200, { changes: [summary] });
+        reply(res, 200, changePage([summary], url));
       } else if (url.pathname === changeUrl) {
         reply(res, 200, change);
       } else if (url.pathname === `${changeUrl}/review` && req.method === "POST") {
@@ -274,7 +275,7 @@ test("the author cannot approve their change, but a different reviewer can appro
   await page.getByRole("button", { name: "Continue as maintainer" }).click();
   await page.getByRole("link", { name: "Changes", exact: true }).click();
   await page.getByRole("link", { name: openChange.title }).click();
-  await page.getByText("You cannot review a change you submitted.", { exact: true }).waitFor();
+  await page.getByText("You cannot review a change you submitted. Ask another maintainer or admin to review it.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Approve", exact: true }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Reject", exact: true }).count(), 0);
   await endDemoSession(page);
@@ -320,7 +321,7 @@ test("the author cannot approve their change, but a different reviewer can appro
   const confirmation = page.getByRole("alertdialog", { name: "Approve this change?", exact: true });
   await approve.click();
   await confirmation.getByRole("button", { name: "Confirm approval", exact: true }).click();
-  await review.getByText("Approved", { exact: true }).waitFor();
+  await page.locator("[data-slot='badge']").filter({ hasText: /^Approved$/ }).waitFor();
   // The outcome is announced once, by the toast; the lasting note in the review panel takes focus.
   await page.getByRole("status", { name: "Notifications" }).getByText("Approval recorded", { exact: true }).waitFor();
   await page.getByRole("note").filter({ hasText: "Approval recorded." }).and(page.locator(":focus")).waitFor();
@@ -329,18 +330,51 @@ test("the author cannot approve their change, but a different reviewer can appro
   await page.getByText(/It does not deploy or update agent configuration/).waitFor();
 });
 
+test("after a decision the reviewer can go on to the oldest open Change they can review", async (t) => {
+  const summary = ({ items: _items, ...rest }) => rest;
+  const later = (id, title, author, status, day) => ({ ...summary(openChange), id, title, author, status,
+    createdAt: new Date(Date.UTC(2026, 7, day)).toISOString() });
+  let list = [
+    summary(openChange),
+    later("own-open", "Mine, waiting on someone else", "admin@example.test", "open", 2),
+    later("next-open", "Next in the queue", "member@example.test", "open", 5),
+    later("last-open", "Last in the queue", "member@example.test", "open", 9),
+    later("done", "Already decided", "member@example.test", "approved", 1),
+  ];
+  const page = await openConsole(t, identityFixture({
+    persona: "admin",
+    async route(req, res, url) {
+      if (url.pathname === "/api/changes") return reply(res, 200, changePage(list, url)), true;
+      if (url.pathname === changeUrl) return reply(res, 200, { ...openChange, status: list[0].status }), true;
+      if (url.pathname === `${changeUrl}/review` && req.method === "POST") {
+        list = [{ ...list[0], status: "approved", reviewer: "admin@example.test" }, ...list.slice(1)];
+        return reply(res, 200, { ...openChange, status: "approved", reviewer: "admin@example.test" }), true;
+      }
+      return false;
+    },
+  }));
+  await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
+  assert.equal(await page.getByRole("link", { name: "Next open change", exact: true }).count(), 0, "not before a decision");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Approve this change?", exact: true })
+    .getByRole("button", { name: "Confirm approval", exact: true }).click();
+  const next = page.getByRole("link", { name: "Next open change", exact: true });
+  await next.waitFor();
+  assert.equal(await next.getAttribute("href"), "#/changes/next-open?status=open", "the oldest open Change that is not their own");
+});
+
 test("the Changes table filters by status and fits the narrow viewport", async (t) => {
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/changes") return false;
       const author = "member@example.test";
-      reply(res, 200, { changes: [
+      reply(res, 200, changePage([
         { id: "approved-demo", title: "Publish project and role guidance", status: "approved", author, reviewer: "admin@example.test", createdAt },
         { id: "approved-api", title: "Establish shared API conventions", status: "approved", author, reviewer: "admin@example.test", createdAt },
         { id: "open-demo", title: "Clarify tag matching", status: "open", author, reviewer: null, createdAt },
         { id: "open-ui", title: "Document UI loading states", status: "open", author, reviewer: null, createdAt },
         { id: "rejected-demo", title: "Add examples for review guidance", status: "rejected", author, reviewer: "admin@example.test", createdAt },
-      ] });
+      ], url));
       return true;
     },
   }));
@@ -390,13 +424,101 @@ test("the Changes table filters by status and fits the narrow viewport", async (
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
+const manyChanges = (count, status = "open") => Array.from({ length: count }, (_, index) => ({
+  id: `change-${index + 1}`, title: `Change number ${index + 1}`, status, author: "member@example.test",
+  reviewer: status === "open" ? null : "admin@example.test", note: null, createdAt,
+}));
+
+test("the Changes queue pages 25 at a time and keeps status counts", async (t) => {
+  const changes = [...manyChanges(40), ...manyChanges(5, "approved").map((change) => ({ ...change, id: `done-${change.id}`, title: `Done ${change.title}` }))];
+  const requests = [];
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/changes") return false;
+      requests.push(url.search);
+      reply(res, 200, changePage(changes, url));
+      return true;
+    },
+  }));
+  const base = page.url().split("#")[0];
+  await page.getByRole("link", { name: "Changes", exact: true }).click();
+  const table = page.getByRole("table", { name: "Submitted changes" });
+  await table.getByRole("link", { name: "Change number 1", exact: true }).waitFor();
+  assert.equal(await table.getByRole("row").count(), 26, "a header and 25 rows");
+  assert.ok(requests.includes("?limit=25&offset=0"), requests.join(" "));
+  const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
+  await pagination.getByText("1–25 of 45", { exact: true }).waitFor();
+  for (const name of ["All 45", "Open 40", "Approved 5", "Rejected 0"]) {
+    assert.equal(await page.getByRole("radio", { name, exact: true }).count(), 1, name);
+  }
+  await pagination.getByRole("link", { name: "Page 2", exact: true }).click();
+  await page.waitForURL(`${base}#/changes?page=2`);
+  await pagination.getByText("26–45 of 45", { exact: true }).waitFor();
+  await table.getByRole("link", { name: "Change number 26", exact: true }).waitFor();
+  assert.ok(requests.includes("?limit=25&offset=25"), requests.join(" "));
+  assert.equal(await table.getByRole("row").count(), 21);
+  assert.equal(await page.getByRole("radio", { name: "Open 40", exact: true }).count(), 1, "counts stay for the whole queue");
+  await page.getByRole("radio", { name: "Open 40", exact: true }).click();
+  await page.waitForURL(`${base}#/changes?status=open`);
+  await pagination.getByText("1–25 of 40", { exact: true }).waitFor();
+  assert.ok(requests.includes("?limit=25&offset=0&status=open"), requests.join(" "));
+  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await page.waitForURL(`${base}#/changes?status=open&page=2`);
+  await table.getByRole("link", { name: "Change number 26", exact: true }).click();
+  await page.waitForURL(`${base}#/changes/change-26?status=open&page=2`);
+  assert.equal(await page.getByRole("link", { name: "Back to changes", exact: true }).getAttribute("href"), "#/changes?status=open&page=2");
+});
+
+test("the All tab lists open Changes first even when reviewed ones are newer", async (t) => {
+  const reviewed = manyChanges(5, "approved").map((change) => ({ ...change, id: `done-${change.id}`, title: `Done ${change.title}` }));
+  const changes = [...reviewed, ...manyChanges(25)];
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/changes") return false;
+      reply(res, 200, changePage(changes, url));
+      return true;
+    },
+  }), { initialHash: "#/changes" });
+  const table = page.getByRole("table", { name: "Submitted changes" });
+  await table.getByRole("link", { name: "Change number 1", exact: true }).waitFor();
+  assert.equal(await table.getByRole("link", { name: "Change number 25", exact: true }).count(), 1, "every open Change is on page 1");
+  assert.equal(await table.getByRole("link", { name: "Done Change number 1", exact: true }).count(), 0, "reviewed Changes follow on page 2");
+  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByRole("link", { name: "Next", exact: true }).click();
+  await table.getByRole("link", { name: "Done Change number 1", exact: true }).waitFor();
+});
+
+test("approving the last Change on a page moves back a page", async (t) => {
+  let changes = manyChanges(26);
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname === "/api/changes") reply(res, 200, changePage(changes, url));
+      else if (url.pathname === "/api/changes/change-26") reply(res, 200, { ...changes[25], items: openChange.items });
+      else return false;
+      return true;
+    },
+  }), { initialHash: "#/changes?status=open&page=2" });
+  const base = page.url().split("#")[0];
+  const table = page.getByRole("table", { name: "Submitted changes" });
+  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByText("26–26 of 26", { exact: true }).waitFor();
+  await table.getByRole("link", { name: "Change number 26", exact: true }).click();
+  await page.waitForURL(`${base}#/changes/change-26?status=open&page=2`);
+  const back = page.getByRole("link", { name: "Back to changes", exact: true });
+  await back.waitFor();
+  // Approving it leaves 25 open Changes, so page 2 no longer exists.
+  changes = changes.map((change) => change.id === "change-26" ? { ...change, status: "approved", reviewer: "admin@example.test" } : change);
+  await back.click();
+  await table.getByRole("link", { name: "Change number 25", exact: true }).waitFor();
+  await page.waitForURL(`${base}#/changes?status=open`);
+  assert.equal(await page.getByRole("navigation", { name: "Pagination", exact: true }).count(), 0, "one page needs no control");
+});
+
 test("the Changes queue keeps its status through detail links, workspace navigation and browser history", async (t) => {
   const { items: _items, ...openSummary } = openChange;
   const approved = { ...openSummary, id: "approved-demo", title: "Publish the Rule", status: "approved" };
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname === "/api/changes") {
-        reply(res, 200, { changes: [openSummary, approved] });
+        reply(res, 200, changePage([openSummary, approved], url));
       } else if (url.pathname === changeUrl) {
         reply(res, 200, openChange);
       } else return false;
@@ -456,4 +578,178 @@ test("the Changes queue keeps its status through detail links, workspace navigat
     assert.equal(new URL(page.url()).hash, "#/changes");
     await approvedChange.waitFor();
   }
+});
+
+const tokenColor = (page, token) => page.evaluate((token) => {
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.style.color = `var(${token})`;
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}, token);
+
+test("tab counts are plain text and only open counts take the accent", async (t) => {
+  const author = "member@example.test";
+  const page = await openConsole(t, identityFixture({
+    route(_req, res, url) {
+      if (url.pathname !== "/api/changes") return false;
+      reply(res, 200, changePage([
+        { id: "approved-demo", title: "Publish guidance", status: "approved", author, reviewer: "admin@example.test", note: null, createdAt },
+        { id: "open-demo", title: "Clarify tag matching", status: "open", author, reviewer: null, note: null, createdAt },
+      ], url));
+      return true;
+    },
+  }), { initialHash: "#/changes" });
+  const filters = page.getByRole("radiogroup", { name: "Filter changes by status", exact: true });
+  await filters.getByRole("radio", { name: "Open 1", exact: true }).waitFor();
+  const count = (name) => filters.getByRole("radio", { name, exact: true }).locator(".change-count");
+  const style = (locator) => locator.evaluate((element) => {
+    const { backgroundColor, color } = getComputedStyle(element);
+    return { backgroundColor, color };
+  });
+  const accent = await tokenColor(page, "--accent");
+  assert.equal((await style(count("Approved 1"))).backgroundColor, "rgba(0, 0, 0, 0)", "counts have no fill");
+  assert.equal((await style(count("Open 1"))).backgroundColor, "rgba(0, 0, 0, 0)");
+  assert.equal((await style(count("Open 1"))).color, accent, "an open count above zero takes the accent");
+  assert.notEqual((await style(count("Approved 1"))).color, accent, "other counts stay quiet");
+});
+
+const queueChanges = [
+  { id: "newer", title: "Newer open", status: "open", author: "member@example.test", reviewer: null, note: null, createdAt: "2026-08-05T08:30:00Z" },
+  { id: "older", title: "Older open", status: "open", author: "member@example.test", reviewer: null, note: null, createdAt: "2026-08-03T08:30:00Z" },
+  { id: "done", title: "Done change", status: "approved", author: "member@example.test", reviewer: "admin@example.test", note: null, createdAt: "2026-08-04T08:30:00Z" },
+];
+const queueConsole = (t, persona) => openConsole(t, identityFixture({
+  persona,
+  route(_req, res, url) {
+    if (url.pathname !== "/api/changes") return false;
+    reply(res, 200, changePage(queueChanges, url));
+    return true;
+  },
+}), { initialHash: "#/changes" });
+
+test("a reviewer with open Changes lands on Open, oldest first, and can still choose All", async (t) => {
+  const page = await queueConsole(t, "maintainer");
+  const table = page.getByRole("table", { name: "Submitted changes" });
+  await table.getByRole("link", { name: "Older open", exact: true }).waitFor();
+  await page.getByRole("radio", { name: "Open 2", exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await table.getByRole("columnheader", { name: "Submitted, oldest first", exact: true }).waitFor();
+  assert.deepEqual(await table.getByRole("rowheader").locator("a").allTextContents(), ["Older open", "Newer open"]);
+  assert.equal(await table.getByRole("link", { name: "Done change", exact: true }).count(), 0);
+  await page.getByRole("radio", { name: "All 3", exact: true }).click();
+  await table.getByRole("link", { name: "Done change", exact: true }).waitFor();
+  assert.match(page.url(), /#\/changes\?status=all$/);
+  await page.getByRole("radio", { name: "All 3", exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await table.getByRole("columnheader", { name: "Submitted", exact: true }).waitFor();
+});
+
+test("a member keeps the All tab, newest first, and a reviewer with nothing open does too", async (t) => {
+  const member = await queueConsole(t, "member");
+  await member.getByRole("table", { name: "Submitted changes" }).getByRole("link", { name: "Done change", exact: true }).waitFor();
+  await member.getByRole("radio", { name: "All 3", exact: true }).and(member.locator('[aria-checked="true"]')).waitFor();
+  assert.match(member.url(), /#\/changes$/);
+  assert.equal(await member.getByRole("columnheader", { name: "Submitted, oldest first" }).count(), 0);
+
+  const idle = await openConsole(t, identityFixture({
+    persona: "admin",
+    route(_req, res, url) {
+      if (url.pathname !== "/api/changes") return false;
+      reply(res, 200, changePage(queueChanges.filter(({ status }) => status !== "open"), url));
+      return true;
+    },
+  }), { initialHash: "#/changes" });
+  await idle.getByRole("table", { name: "Submitted changes" }).getByRole("link", { name: "Done change", exact: true }).waitFor();
+  assert.match(idle.url(), /#\/changes$/);
+});
+
+test("a reviewer whose only open Change is their own keeps the All tab", async (t) => {
+  const own = queueChanges.map((change) => change.status === "open" ? { ...change, author: "maintainer@example.test" } : change);
+  const page = await openConsole(t, identityFixture({
+    persona: "maintainer",
+    route(_req, res, url) {
+      if (url.pathname !== "/api/changes") return false;
+      reply(res, 200, changePage(own, url, "maintainer@example.test"));
+      return true;
+    },
+  }), { initialHash: "#/changes" });
+  await page.getByRole("table", { name: "Submitted changes" }).getByRole("link", { name: "Done change", exact: true }).waitFor();
+  await page.getByRole("radio", { name: "All 3", exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+  assert.match(page.url(), /#\/changes$/, "nothing waits for this reviewer, so the list stays on All");
+});
+
+test("an approved Change names its versions as approved and previously approved", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    persona: "maintainer",
+    route(_req, res, url) {
+      if (url.pathname !== changeUrl) return false;
+      reply(res, 200, { ...openChange, status: "approved", reviewer: "admin@example.test", reviewedAt: createdAt });
+      return true;
+    },
+  }));
+  await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
+  const diff = page.getByRole("region", { name: "rule:paging/orders · v2", exact: true });
+  await diff.getByRole("heading", { name: "Approved v2", exact: true }).first().waitFor();
+  assert.ok(await diff.getByRole("heading", { name: "Previously approved v1", exact: true }).count() > 0);
+  assert.equal(await diff.getByRole("heading", { name: /^Proposed v/ }).count(), 0, "an approved Change no longer proposes");
+});
+
+test("a Change reads approved against proposed by side, with one legend and one status", async (t) => {
+  const second = { ...openChange.items[0], key: "rule:paging/second", after: { ...ruleItem, id: "paging/second", summary: "Check page limits" },
+    before: { ...ruleItem, id: "paging/second" } };
+  const page = await openConsole(t, identityFixture({
+    persona: "maintainer",
+    route(_req, res, url) {
+      if (url.pathname !== changeUrl) return false;
+      reply(res, 200, { ...openChange, items: [openChange.items[0], second] });
+      return true;
+    },
+  }));
+  await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
+  const first = page.getByRole("region", { name: "rule:paging/orders · v2", exact: true });
+  await first.waitFor();
+  assert.equal(await page.getByText("Removed text is struck through. Added text is underlined.", { exact: true }).count(), 1);
+  assert.equal(await first.getByText(/1 field differs/).count(), 1);
+  // The key is code, and the status is said once, in the heading.
+  assert.equal(await first.getByRole("heading", { level: 2 }).locator("a code").count(), 1);
+  assert.equal(await page.locator("[data-slot='badge']").filter({ hasText: /^Open$/ }).count(), 1);
+  assert.equal(await page.getByText("Submitted on", { exact: true }).count(), 1);
+  await page.getByRole("heading", { name: "Items in this Change" }).waitFor();
+  const colors = await first.evaluate((section) => {
+    const resolve = (token) => {
+      const probe = document.createElement("div");
+      probe.style.background = `var(${token})`;
+      section.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
+    };
+    const side = (name) => section.querySelector(`.diff-value[data-side="${name}"]`);
+    return {
+      before: getComputedStyle(side("before")).backgroundColor, after: getComputedStyle(side("after")).backgroundColor,
+      beforeHeading: getComputedStyle(side("before").querySelector("h4")).color, afterHeading: getComputedStyle(side("after").querySelector("h4")).color,
+      shadow: getComputedStyle(side("after")).boxShadow, radius: getComputedStyle(side("after")).borderRadius,
+      sage: resolve("--sage-tint"), plum: resolve("--accent-tint"),
+    };
+  });
+  assert.equal(colors.before, colors.sage, "the approved side is sage");
+  assert.equal(colors.after, colors.plum, "the proposed side is plum");
+  assert.notEqual(colors.before, colors.after);
+  assert.equal(colors.shadow, "none");
+  assert.equal(colors.radius, "12px");
+  await first.getByRole("heading", { name: "Approved v1", exact: true }).waitFor();
+  await first.getByRole("heading", { name: "Proposed v2", exact: true }).waitFor();
+});
+
+test("a Change with one item has no list of its items", async (t) => {
+  const page = await openConsole(t, identityFixture({
+    persona: "maintainer",
+    route(_req, res, url) {
+      if (url.pathname !== changeUrl) return false;
+      reply(res, 200, openChange);
+      return true;
+    },
+  }));
+  await page.goto(`${page.url().split("#")[0]}#/changes/${changeId}`);
+  await page.getByRole("region", { name: "rule:paging/orders · v2", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Items in this Change" }).count(), 0);
 });

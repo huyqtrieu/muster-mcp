@@ -12,7 +12,7 @@ import { classificationFromQuery, filterClassification, omitEmptyClassification 
 import { Versions, type Version } from "./item-version.entity.ts";
 import { Items, type Item } from "./item.entity.ts";
 
-type CatalogRow = Item & { etag: string | null; classification: Version["classification"]; summaryJson: string | null };
+type CatalogRow = Item & { etag: string | null; draftAuthor: string | null; inReview: boolean; classification: Version["classification"]; summaryJson: string | null };
 type History = Pick<Version, "version" | "digest" | "author" | "createdAt">;
 
 // Stored Rules are serialized from the strict schema, where only the top-level Summary has this key.
@@ -34,12 +34,15 @@ export class CatalogService {
 
   async list(query: URLSearchParams) {
     const { kind, q, after } = parseCatalogQuery(query);
+    const inReview = liveReviewItems(this.db.manager)
+      .andWhere("ci.itemKey = i.key AND ci.toVersion = i.draftVersion").select("1");
     const list = this.db.getRepository(Items).createQueryBuilder("i")
       .leftJoin(Versions.options.name, "v", "v.itemKey = i.key AND v.version = i.draftVersion")
       .select("i.key", "key").addSelect("i.kind", "kind").addSelect("i.id", "id")
       .addSelect("i.draftVersion", "draftVersion").addSelect("i.approvedVersion", "approvedVersion")
       .addSelect("v.classification", "classification").addSelect(ruleSummaryToken, "summaryJson")
-      .addSelect("v.etag", "etag").orderBy("i.key");
+      .addSelect("v.etag", "etag").addSelect("v.author", "draftAuthor")
+      .addSelect(`EXISTS (${inReview.getQuery()})`, "inReview").orderBy("i.key");
     if (kind) list.andWhere("i.kind = :kind", { kind });
     filterClassification(list, classificationFromQuery(query));
     return readCatalogPage({ q, after }, async (cursor, limit) => {

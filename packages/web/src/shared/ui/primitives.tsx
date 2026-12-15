@@ -15,13 +15,13 @@ export const cn = (...values: ClassValue[]) => {
 
 // Adapted from the shadcn/ui Base Vega registry. See SHADCN-LICENSE.
 export const buttonVariants = cva(
-  "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-(--radius-control) border border-solid px-3 text-sm font-semibold no-underline transition-[background-color,border-color,color,box-shadow] duration-(--motion-fast) motion-reduce:transition-none disabled:pointer-events-none disabled:border-border disabled:bg-disabled disabled:text-disabled-foreground disabled:shadow-none data-disabled:cursor-not-allowed data-disabled:border-border data-disabled:bg-disabled data-disabled:text-disabled-foreground data-disabled:shadow-none aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-disabled aria-disabled:text-disabled-foreground aria-disabled:shadow-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-(--radius-control) border border-solid px-4 text-sm font-semibold no-underline transition-[background-color,border-color,color,box-shadow,translate] [transition-duration:var(--motion-fast),var(--motion-fast),var(--motion-fast),var(--motion-fast),var(--motion-lift)] [transition-timing-function:var(--motion-ease-out),var(--motion-ease-out),var(--motion-ease-out),var(--motion-ease-out),var(--motion-ease)] motion-reduce:transition-none disabled:pointer-events-none disabled:border-border disabled:bg-disabled disabled:text-disabled-foreground disabled:shadow-none data-disabled:cursor-not-allowed data-disabled:border-border data-disabled:bg-disabled data-disabled:text-disabled-foreground data-disabled:shadow-none aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-disabled aria-disabled:text-disabled-foreground aria-disabled:shadow-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground shadow-control hover:bg-primary-hover hover:text-primary-foreground active:bg-primary-pressed active:shadow-none",
-        outline: "border-input bg-surface text-foreground shadow-none hover:bg-muted hover:text-foreground active:bg-pressed active:shadow-recessed",
-        ghost: "border-transparent bg-transparent text-foreground shadow-none hover:bg-muted hover:text-foreground active:bg-pressed active:shadow-recessed",
+        default: "border-transparent bg-primary text-primary-foreground shadow-(--shadow-primary) hover:-translate-y-px hover:bg-primary-hover hover:text-primary-foreground active:translate-y-0 active:bg-primary-pressed active:shadow-none motion-reduce:hover:translate-y-0",
+        outline: "border-(--field-line) bg-surface text-foreground shadow-control hover:bg-(--surface-2) hover:text-foreground active:bg-pressed active:shadow-recessed",
+        ghost: "border-transparent bg-transparent text-foreground shadow-none hover:bg-(--surface-3) hover:text-foreground active:bg-pressed active:shadow-recessed",
         danger: "border-destructive-border bg-surface text-destructive shadow-none hover:bg-destructive-surface hover:text-destructive active:border-destructive active:shadow-recessed",
       },
       size: {
@@ -115,14 +115,15 @@ export const ChoiceMultiSelect = ({ value, onValueChange, disabled, ...menu }: C
 );
 
 const badgeVariants = cva(
-  "inline-flex w-fit max-w-full items-center gap-1 rounded-(--radius-control) border border-solid border-transparent px-2 py-0.5 text-xs leading-tight font-semibold",
+  "inline-flex w-fit max-w-full items-center gap-1 rounded-(--radius-pill) border border-solid border-transparent px-2 py-0.5 text-xs leading-tight font-semibold tabular-nums",
   { variants: {
     variant: {
       secondary: "bg-muted text-secondary-foreground",
       outline: "border-border bg-surface text-secondary-foreground",
-      approved: "bg-success-surface text-success",
-      draft: "bg-warning-surface text-warning",
-      rejected: "bg-destructive-surface text-destructive",
+      success: "bg-success-surface text-success",
+      warning: "bg-warning-surface text-warning",
+      review: "bg-warning-surface text-warning",
+      danger: "bg-destructive-surface text-destructive",
     },
   }, defaultVariants: { variant: "secondary" } },
 );

@@ -38,6 +38,42 @@ export function parseCatalogQuery(query: URLSearchParams) {
   return { kind, q, after: after.data };
 }
 
+export const changeStatuses = ["open", "approved", "rejected"] as const;
+export type ChangeCounts = { all: number; open: number; approved: number; rejected: number };
+
+/**
+ * The optional paging of `GET /api/changes`: `limit` (1-100), `offset` (>= 0) and a `status` filter. Without any of them the
+ * list is every Change, and the response has no totals.
+ */
+export function parseChangeQuery(query: URLSearchParams) {
+  const integer = (name: string, min: number, max: number) => {
+    const raw = query.get(name);
+    if (raw === null) return undefined;
+    const value = /^\d{1,9}$/u.test(raw) ? Number(raw) : NaN;
+    if (!(value >= min && value <= max)) throw new ApiError(422, "invalid_query");
+    return value;
+  };
+  const limit = integer("limit", 1, 100);
+  const offset = integer("offset", 0, 1_000_000_000);
+  const raw = query.get("status");
+  const status = raw === null || raw === "" ? undefined : changeStatuses.find((known) => known === raw);
+  if (raw && !status) throw new ApiError(422, "invalid_query");
+  if (offset !== undefined && limit === undefined) throw new ApiError(422, "invalid_query");
+  // `author=me` limits the list, and its counts, to the caller's own Changes; no other author is accepted.
+  const author = query.get("author");
+  if (author !== null && author !== "" && author !== "me") throw new ApiError(422, "invalid_query");
+  return { limit, offset: offset ?? 0, status, mine: author === "me", paged: limit !== undefined || status !== undefined };
+}
+
+export function countChanges(rows: readonly { status: string; n: number | string }[]): ChangeCounts {
+  const counts: ChangeCounts = { all: 0, open: 0, approved: 0, rejected: 0 };
+  for (const { status, n } of rows) {
+    if (status === "open" || status === "approved" || status === "rejected") counts[status] = Number(n);
+  }
+  counts.all = counts.open + counts.approved + counts.rejected;
+  return counts;
+}
+
 export function parseItem(raw: unknown) {
   const parsed = authoredItemSchema.safeParse(raw);
   if (parsed.success) {

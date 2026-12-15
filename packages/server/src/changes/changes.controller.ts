@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { ApiError } from "@std/core/authoring";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { ActorGuard } from "../auth/actor.guard.ts";
 import { currentActor, type AuthenticatedRequest } from "../auth/actor.ts";
 import { readJson } from "../common/http.ts";
@@ -12,8 +12,8 @@ export class ChangesController {
   constructor(private readonly changes: ChangesService) {}
 
   @Get()
-  list() {
-    return this.changes.list();
+  list(@Req() req: AuthenticatedRequest) {
+    return this.changes.list(currentActor(req), new URL(req.originalUrl, "http://localhost").searchParams);
   }
 
   @Get(":id")

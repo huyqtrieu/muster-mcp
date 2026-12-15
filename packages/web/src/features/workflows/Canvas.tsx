@@ -139,6 +139,13 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
     return () => cancelAnimationFrame(frame);
   }, [initialized]);
   const narrow = useSyncExternalStore(subscribeNarrow, isNarrow);
+  // Steps past the right edge of the view, which the edge fade then marks.
+  const overflowEnd = useStore((store) => {
+    const [x, , zoom] = store.transform;
+    let right = -Infinity;
+    for (const node of store.nodeLookup.values()) right = Math.max(right, node.internals.positionAbsolute.x + (node.measured.width ?? 0));
+    return right * zoom + x > store.width + 1;
+  });
   // React Flow measures nodes and reports their size as changes; a controlled flow has to hand the sizes back.
   const [measured, setMeasured] = useState<Measured>(() => new Map());
   // Selection changes arrive as several callbacks in a row (select one, then unselect the rest), so track the latest here.
@@ -162,7 +169,13 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
   const hovering = useRef(false);
 
   const chosen = useMemo(() => new Set(selectedSteps(selected)), [selected]);
+  const hasSelected = chosen.size > 0 || selected.edge !== undefined;
   const cache = useRef(new Map<string, StepNodeType>());
+  /** Steps nothing follows: the end of the flow, where the next step is most likely to be added. */
+  const lastSteps = useMemo(() => {
+    const from = new Set(item.edges.map((edge) => edge.from));
+    return new Set(item.steps.filter((step) => !from.has(step.id)).map((step) => step.id));
+  }, [item.steps, item.edges]);
   const nodes = useMemo<StepNodeType[]>(() => {
     const next = new Map<string, StepNodeType>();
     const list = item.steps.map((step) => {
@@ -172,9 +185,10 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
       const stepIssues = issues.get(step.id);
       const isRenaming = renaming === step.id;
       const isEditing = editing === step.id;
+      const isLast = lastSteps.has(step.id);
       const before = cache.current.get(step.id);
       const sameData = before?.data.step === step && before.data.issues === stepIssues && Boolean(before.data.renaming) === isRenaming
-        && Boolean(before.data.editing) === isEditing;
+        && Boolean(before.data.editing) === isEditing && Boolean(before.data.last) === isLast;
       // Unchanged steps keep their node object, so React Flow and the memoised card skip them while another step moves.
       const node: StepNodeType = before && sameData && before.position === position && before.selected === isSelected && before.measured === size
         ? before
@@ -184,14 +198,14 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
           // The step the drawer edits is the current one of the set, for assistive technology as well as on its card.
           ...(isEditing ? { domAttributes: { "aria-current": "true" as const } } : {}),
           data: sameData && before ? before.data
-            : { step, issues: stepIssues, ...(isRenaming ? { renaming: true } : {}), ...(isEditing ? { editing: true } : {}) },
+            : { step, issues: stepIssues, ...(isRenaming ? { renaming: true } : {}), ...(isEditing ? { editing: true } : {}), ...(isLast ? { last: true } : {}) },
         };
       next.set(step.id, node);
       return node;
     });
     cache.current = next;
     return list;
-  }, [item, chosen, measured, issues, renaming, editing, dragging]);
+  }, [item, chosen, measured, issues, renaming, editing, dragging, lastSteps]);
 
   /** The connections, and for those that show a label, what LabelLayout needs to place it clear of the steps. */
   const { edges, labelSpecs } = useMemo(() => {
@@ -382,7 +396,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
   const returnFocus = () => (returnTo.current?.isConnected ? returnTo.current : canvasRef.current);
 
   return <div ref={canvasRef} className="workflow-canvas" role="region" aria-label="Workflow canvas" tabIndex={-1}
-    data-panning={panning ? "" : undefined} data-dragging={dragging ? "" : undefined}
+    data-panning={panning ? "" : undefined} data-dragging={dragging ? "" : undefined} data-overflow-end={overflowEnd ? "" : undefined}
     onPointerEnter={() => { hovering.current = true; }} onPointerLeave={() => { hovering.current = false; }}
     onContextMenu={openMenu}
     // A step that takes focus (Tab, or after it's added) is brought fully into view, so its card and menu can be reached.
@@ -424,6 +438,11 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
         onConnect={({ source, target }) => commands.connect(source, target)}
         onConnectEnd={onConnectEnd}
+        // A click on the body of a step that was already the only selection opens its details; its menus and title keep their own clicks.
+        onNodeClick={(event, clicked) => {
+          if (clicked.selected && chosen.size === 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey
+            && !(event.target as Element).closest("button, input, a, .workflow-node-title, [role='menu']")) onEdit(clicked.id);
+        }}
         onNodeDragStart={() => { keepSelection.current = true; }}
         onNodeDragStop={() => { keepSelection.current = false; }}
         onEdgeClick={(event, clicked) => {
@@ -444,7 +463,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
         <Background gap={GRID} />
         <ViewControls minimap={minimap} onToggleMinimap={onToggleMinimap} onFit={() => onFit()} />
         {minimap && <MiniMap pannable zoomable position="bottom-right" className="workflow-minimap" ariaLabel="Minimap"
-          nodeBorderRadius={8} nodeStrokeWidth={2} style={narrow ? { width: 128, height: 96 } : undefined} />}
+          nodeBorderRadius={8} nodeStrokeWidth={0} style={narrow ? { width: 128, height: 80 } : { width: 160, height: 100 }} />}
         {/* Where each dragged step will land: the step follows the pointer, and snaps to this outline on release. */}
         {dragging && <ViewportPortal>
           {[...dragging].map(([id, point]) => {
@@ -456,6 +475,7 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
         </ViewportPortal>}
       </ReactFlow>
     </LabelLayout></StepActions>
+    {item.steps.length > 0 && !hasSelected && !editing && <p className="workflow-canvas-hint muted" aria-hidden="true">Select a step to edit it</p>}
     {item.steps.length === 0 && <div className="workflow-canvas-empty">
       <div className="workflow-canvas-empty-card">
         <p><strong>No steps yet.</strong></p>

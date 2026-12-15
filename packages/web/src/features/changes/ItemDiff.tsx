@@ -1,36 +1,17 @@
 import { useId, type ReactNode } from "react";
 import { lintStandards } from "@std/core";
-import { FileDiff } from "lucide-react";
 import { links } from "../../app/routes.ts";
-import type { ChangeItem } from "../../shared/api/authoring.ts";
+import type { ChangeItem, ChangeStatus } from "../../shared/api/authoring.ts";
+import { changedFields, fingerprint, type Field } from "../../shared/standards/changed-fields.ts";
 import { Diagnostics } from "../../shared/standards/diagnostics.tsx";
-import { asRecord, fieldLabel, fieldRank, ItemRecord, levelName, scopeSummary } from "../../shared/standards/item-record.tsx";
+import { fieldLabel, fieldRank, ItemRecord, levelName, scopeSummary } from "../../shared/standards/item-record.tsx";
 import { jsonSource, visibleText } from "../../shared/text.ts";
 import { Badge } from "../../shared/ui/primitives.tsx";
 import { JsonSource, SourceDisclosure } from "../../shared/ui/source.tsx";
 import { alignSequence } from "./diff-alignment.ts";
 import { compareText } from "./diff-text.ts";
 
-const sortedKeys = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(sortedKeys);
-  const record = asRecord(value);
-  return record ? Object.fromEntries(Object.keys(record).sort().map((key) => [key, sortedKeys(record[key])])) : value;
-};
-
 type Side = "before" | "after";
-type Field = { path: string[]; before: unknown; after: unknown };
-const fingerprint = (value: unknown) => JSON.stringify(sortedKeys(value));
-
-const changedFields = (before: Record<string, unknown>, after: Record<string, unknown>, parent: string[] = []): Field[] =>
-  [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) => {
-    const previous = Object.hasOwn(before, key) ? before[key] : undefined;
-    const proposed = Object.hasOwn(after, key) ? after[key] : undefined;
-    const path = [...parent, key];
-    const left = previous === undefined ? {} : asRecord(previous);
-    const right = proposed === undefined ? {} : asRecord(proposed);
-    if (left && right && (Object.keys(left).length || Object.keys(right).length)) return changedFields(left, right, path);
-    return fingerprint(previous) === fingerprint(proposed) ? [] : [{ path, before: previous, after: proposed }];
-  });
 
 const listEntries = (values: unknown[], opposite: unknown[]) => {
   const remaining = new Map<string, number>();
@@ -87,7 +68,7 @@ const compareLists = (previous: unknown[], proposed: unknown[]) => {
 };
 
 const DiffMark = ({ side, children }: { side: Side; children: ReactNode }) => (
-  <mark className={`diff-mark ${side}`}><span>{side === "before" ? "Removed" : "Added"}</span>{" "}{children}</mark>
+  <mark className={`diff-mark ${side}`}><span className="sr-only">{side === "before" ? "Removed" : "Added"}</span>{" "}{children}</mark>
 );
 
 const diffText = (text: string) => visibleText(text.replaceAll("\\", "\\\\"), true);
@@ -128,7 +109,7 @@ const RuleContext = ({ rule, summaryChanged }: { rule: Extract<ChangeItem["after
  * One changed field as a dense row: its label, then the approved and proposed values. Each side keeps its own
  * heading for screen readers; when the sides sit in columns, one shared column header names them visually.
  */
-const FieldDiff = ({ path, before, after }: Field) => {
+const FieldDiff = ({ path, before, after, approved, proposed }: Field & { approved: string; proposed: string }) => {
   const heading = useId();
   const text = typeof before === "string" && typeof after === "string" ? compareText(before, after) : undefined;
   const list = Array.isArray(before) || Array.isArray(after) ?
@@ -139,13 +120,13 @@ const FieldDiff = ({ path, before, after }: Field) => {
       {list?.reordered && <p className="muted">Order changed.</p>}
     </div>
     <div className="diff">
-      <div className="diff-value">
-        <h4>Before · approved</h4>
+      <div className="diff-value" data-side="before">
+        <h4>{approved}</h4>
         <DiffValue value={before} side="before" spans={text?.before} entries={Array.isArray(before) ? list?.before : undefined}
           listPresenceChanged={!Array.isArray(after)} />
       </div>
-      <div className="diff-value">
-        <h4>After · proposed</h4>
+      <div className="diff-value" data-side="after">
+        <h4>{proposed}</h4>
         <DiffValue value={after} side="after" spans={text?.after} entries={Array.isArray(after) ? list?.after : undefined}
           listPresenceChanged={!Array.isArray(before)} />
       </div>
@@ -153,31 +134,34 @@ const FieldDiff = ({ path, before, after }: Field) => {
   </section>;
 };
 
-export const ItemDiff = ({ item, id }: { item: ChangeItem; id?: string }) => {
+export const ItemDiff = ({ item, id, status = "open" }: { item: ChangeItem; id?: string; status?: ChangeStatus }) => {
   const heading = useId();
   const { before, after } = item;
   const changed = before === null ? [] : changedFields(before, after).sort((a, b) => fieldRank(a.path) - fieldRank(b.path));
   const summaryChanged = changed.some((field) => field.path[0] === "summary");
   const diagnostics = lintStandards([item.after]);
+  // Each side is named by the version it is: the approved one the Change replaces, and the draft it proposes. Once a
+  // Change is approved, its version is the approved one and the one before it was replaced.
+  const merged = status === "approved";
+  const approved = merged ? item.beforeVersion ? `Previously approved v${item.beforeVersion}` : "Previously approved"
+    : item.beforeVersion ? `Approved v${item.beforeVersion}` : "Approved";
+  const proposed = merged ? `Approved v${item.version}` : `Proposed v${item.version}`;
   return <section id={id} tabIndex={id ? -1 : undefined} className="panel change-diff" aria-labelledby={heading}>
     <div className="change-diff-head">
-      <h2 id={heading} className="section-heading"><FileDiff size={16} aria-hidden="true" />
-        <a href={links.item(item.key)}>{visibleText(item.key)}</a> · v{item.version}</h2>
+      <h2 id={heading} className="section-heading">
+        <a href={links.item(item.key)}><code>{visibleText(item.key)}</code></a> · v{item.version}</h2>
       {before === null && <Badge variant="outline">New in this Change</Badge>}
     </div>
     <p className="change-diff-meta">
       <span>{before === null ? "No approved version yet. Everything below is proposed." : changed.length === 0 ?
         "No authored fields changed." :
         `${changed.length} ${changed.length === 1 ? "field differs" : "fields differ"} from the approved version.`}</span>
-      {before !== null && changed.length > 0 && <>
-        <span>Removed text is struck through.</span><span>Added text is underlined.</span>
-      </>}
     </p>
-    {before === null ? <ItemRecord item={after} /> : <>
+    {before === null ? <div className="diff-record"><ItemRecord item={after} /></div> : <>
       {after.kind === "rule" && <RuleContext rule={after} summaryChanged={summaryChanged} />}
       {changed.length > 0 && <div className="diff-fields">
-        <div className="diff-columns" aria-hidden="true"><span /><span>Before · approved</span><span>After · proposed</span></div>
-        {changed.map((field) => <FieldDiff key={JSON.stringify(field.path)} {...field} />)}
+        <div className="diff-columns" aria-hidden="true"><span /><span>{approved}</span><span>{proposed}</span></div>
+        {changed.map((field) => <FieldDiff key={JSON.stringify(field.path)} {...field} approved={approved} proposed={proposed} />)}
       </div>}
     </>}
     <SourceDisclosure label="Show full source">

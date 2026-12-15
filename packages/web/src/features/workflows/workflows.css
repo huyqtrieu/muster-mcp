@@ -1,14 +1,18 @@
 @layer components {
-  .workflow-toolbar { display: grid; grid-template-columns: minmax(0, var(--catalog-search-limit)) auto; align-items: end; gap: var(--space-2); }
+  /* Same two rows as Standards: search, sort and the count; then the status and provider trays. */
+  .workflow-toolbar { display: grid; grid-template-columns: minmax(0, var(--catalog-search-limit)) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+  .workflow-toolbar > .catalog-result-status { grid-row: 1; grid-column: -2; justify-self: end; margin: 0; }
   .workflow-selects { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .workflow-selects .choice-trigger { inline-size: auto; min-inline-size: 8.5rem; }
   .workflow-records {
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--panel-border); border-radius: var(--radius);
     overflow: clip; box-shadow: var(--elevation-raised);
   }
   .workflow-table-heading, .workflow-row {
     display: grid; align-items: center; gap: var(--space-3); padding: var(--space-3);
-    grid-template-columns: minmax(0, 2fr) minmax(4rem, .6fr) minmax(0, 1.4fr) minmax(7rem, .8fr) minmax(8rem, .9fr) var(--control-height);
+    /* The two version columns match the Standards list's, so Approved and Draft line up across the console. */
+    grid-template-columns: minmax(0, 1.5fr) minmax(3.5rem, .4fr) minmax(0, 1.5fr)
+      calc(var(--catalog-approved-column) + var(--space-3) + var(--catalog-draft-column)) max-content var(--control-height);
   }
   .workflow-table-heading {
     background: var(--sidebar); color: var(--muted); padding-block: var(--space-2);
@@ -24,10 +28,15 @@
   .workflow-name code { color: var(--muted); font-size: var(--text-small); }
   .workflow-steps, .workflow-updated { font-size: var(--text-label); font-variant-numeric: tabular-nums; }
   .workflow-updated { color: var(--muted); }
-  .workflow-providers, .workflow-status { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  /* Chips shrink with an ellipsis before the count would wrap alone under them. */
+  .workflow-providers { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-width: 0; }
+  .workflow-providers [data-slot="badge"] { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .workflow-providers-more { flex: none; color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+  .workflow-status { display: grid; grid-template-columns: var(--catalog-approved-column) var(--catalog-draft-column); gap: var(--space-3); }
+  .workflow-steps { white-space: nowrap; }
   .workflow-menu-item { padding-inline-start: var(--space-3); color: var(--ink); text-decoration: none; }
   .workflow-examples {
-    list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border-quiet);
+    list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--panel-border);
     border-radius: var(--radius); overflow: clip; box-shadow: var(--elevation-raised);
   }
   .workflow-examples li + li { border-top: 1px solid var(--border-quiet); }
@@ -55,11 +64,14 @@
   .workflow-import p { margin: 0; }
   @container workspace (max-width: 48rem) {
     .workflow-toolbar { grid-template-columns: minmax(0, 1fr); }
+    .workflow-toolbar > .catalog-result-status { grid-row: auto; grid-column: 1 / -1; }
     .workflow-table-heading { display: none; }
     .workflow-row {
       grid-template-columns: minmax(0, 1fr) var(--control-height); gap: var(--space-2);
     }
     .workflow-row > :not(.workflow-name):not(button) { grid-column: 1; }
+    .workflow-status { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+    .workflow-status:empty { display: none; }
     .workflow-row > button { grid-column: 2; grid-row: 1; }
   }
 }

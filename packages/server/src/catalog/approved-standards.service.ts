@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { AuthoredItem, Classification } from "@std/core";
+import { catalogDigest } from "@std/core/catalog";
 import { DataSource } from "typeorm";
-import { catalogDigest } from "./catalog-digest.ts";
 import { filterClassification, omitEmptyClassification } from "./classification-query.ts";
 import { Versions } from "./item-version.entity.ts";
 import { Items } from "./item.entity.ts";
@@ -61,7 +61,7 @@ export class ApprovedStandardsService {
         .select("i.key", "key").addSelect("i.approvedVersion", "version").addSelect("v.digest", "digest")
         .where("i.approvedVersion IS NOT NULL")
         .getRawMany<{ key: string; version: number; digest: string }>();
-      return { items, next: rows.length > pageSize ? items.at(-1)?.key ?? null : null, catalog: catalogDigest(all) };
+      return { items, next: rows.length > pageSize ? items.at(-1)?.key ?? null : null, catalog: await catalogDigest(all) };
     });
   }
 
