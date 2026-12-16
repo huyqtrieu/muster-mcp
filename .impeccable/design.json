@@ -241,7 +241,7 @@
       {
         "name": "raised",
         "value": "0 1px 2px rgb(30 52 36 / 5%), 0 14px 30px -18px rgb(30 52 36 / 22%)",
-        "purpose": "Cards (.panel), the floating sidebar, the Standards and Workflows lists."
+        "purpose": "Cards (.panel), the floating sidebar, the Library and Workflows lists."
       },
       {
         "name": "control",
@@ -322,7 +322,7 @@
         "value": "64rem"
       },
       {
-        "name": "catalog-dock (workspace container)",
+        "name": "catalog-dock and two-column pages (workspace container)",
         "value": "75rem"
       },
       {
@@ -447,7 +447,7 @@
       "name": "Catalog Record",
       "kind": "custom",
       "refersTo": "panel",
-      "description": "Signature index row of the Standards list: icon square, ID and kind, the VersionState pair, and a chevron on hover and on the current row.",
+      "description": "Signature index row of the Library list: icon square, ID and kind, the VersionState pair, and a chevron on hover and on the current row.",
       "html": "<ul class=\"ds-records\"><li><a class=\"ds-record\" href=\"#\" aria-current=\"page\"><span class=\"ds-record-icon\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg></span><span class=\"ds-record-text\"><strong>demo/api/cursor-pagination</strong><small>Rule</small></span><span class=\"ds-record-badges\"><span class=\"ds-badge ds-badge-approved\">Approved v1</span><span class=\"ds-badge ds-badge-draft\">Draft v2</span></span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></a></li><li><a class=\"ds-record\" href=\"#\"><span class=\"ds-record-icon\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg></span><span class=\"ds-record-text\"><strong>demo/api/input-validation</strong><small>Rule</small></span><span class=\"ds-record-badges\"><span class=\"ds-badge ds-badge-approved\">Approved v1</span></span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></a></li></ul>",
       "css": ".ds-records{list-style:none;margin:0;padding:0;background:var(--surface,#fcfdfb);border:1px solid rgb(255 255 255 / 70%);border-radius:var(--radius,1.375rem);overflow:clip;box-shadow:0 1px 2px rgb(30 52 36 / 5%),0 14px 30px -18px rgb(30 52 36 / 22%);font-family:\"Figtree Variable\",system-ui,sans-serif;}.ds-records li+li{border-top:1px solid var(--border-quiet,#e8ede6);}.ds-record{display:grid;grid-template-columns:auto minmax(0,1fr) auto 1rem;align-items:center;gap:.75rem;padding:.75rem;color:var(--ink,#1c261f);text-decoration:none;transition:background-color 140ms cubic-bezier(.2,0,0,1);}.ds-record:hover{background:var(--surface-2,#f0f3ee);}.ds-record[aria-current]{background:var(--accent-tint,#f5e7f0);color:var(--accent-hover,#682556);}.ds-record:focus-visible{outline:2px solid var(--focus,#7b2e66);outline-offset:-2px;}.ds-record-icon{display:grid;place-items:center;width:2rem;aspect-ratio:1;border-radius:var(--radius-control,.75rem);background:var(--surface-2,#f0f3ee);color:var(--muted,#536058);}.ds-record[aria-current] .ds-record-icon{background:var(--surface,#fcfdfb);color:var(--accent,#7b2e66);}.ds-record-text strong{display:block;font-size:.875rem;font-weight:600;}.ds-record-text small{display:block;font-size:.75rem;color:var(--muted,#536058);}.ds-record-badges{display:flex;gap:.25rem;flex-wrap:wrap;}.ds-record>svg{color:var(--muted,#536058);}.ds-badge{display:inline-flex;align-items:center;gap:.25rem;max-width:100%;padding:.125rem .5rem;border-radius:var(--radius-pill,999px);border:1px solid transparent;font:600 .75rem/1.25 \"Figtree Variable\",system-ui,sans-serif;background:var(--surface-2,#f0f3ee);color:var(--muted,#536058);}.ds-badge-approved{background:var(--success-surface,#e1f0e3);color:var(--success,#2b683c);}.ds-badge-draft{background:var(--warning-surface,#f7ead0);color:var(--warning,#784907);}.ds-badge-rejected{background:var(--danger-surface,#f8e4e1);color:var(--danger,#9f2b28);}.ds-badge-outline{background:var(--surface,#fcfdfb);color:var(--ink-2,#38443b);border-color:var(--border,#dce3d9);}"
     },
@@ -472,6 +472,7 @@
     "northStar": "The Atelier",
     "overview": "Muster's console is a quiet workshop for a team's standards. The ground is a sage stone, the cards are soft and rounded, and one fig plum marks what you can act on. Everything still reads like a reference you trust: the ID is the ID as stored, a version number means exactly that version, and every action says what it does and doesn't do. The warmth is in the surfaces and the motion, never in the copy.\n\nThe console remains a working tool: a 14px body and labels, 38px controls, a 4px spacing grid and lists that show many items per screen. Color is rationed. One plum accent means action, selection and focus. Three status hues mean approved, draft or rejected, and always carry a text label. A second family, tint, is allowed only when it names a kind of thing (see The Tint By Meaning Rule). Structure comes from rounded cards, tonal surfaces, white hairlines and soft green-tinted shadows.\n\nRejected: the generic SaaS card kit (gradient washes, identical cards with the same shadow everywhere, hero stats), tracked-out ALL-CAPS eyebrows above every heading, and decorative tint that means nothing.",
     "keyCharacteristics": [
+      "Pages use two columns from 75rem of workspace width, the workflow canvas fills the window (with a Full screen mode), and every route has a layout skeleton.",
       "Sage-stone ground, soft cards (22px), 16px soft surfaces, 12px controls, 8px chips, pill badges.",
       "One action color (Atelier Plum). Tint only by meaning: drafts take a plum tint, catalog and gates take sage.",
       "Soft green-tinted shadows. A plum glow appears only on the primary button and only in the light theme; the nav marker and the chosen segment are flat plum fills.",
@@ -513,6 +514,11 @@
         "section": "elevation"
       },
       {
+        "name": "The Layout Skeleton Rule",
+        "body": "Every route has a skeleton drawn from its own layout classes, at the same columns and breakpoints as the page, so a loader never collapses to 0px and nothing jumps when the content lands. A new route or column ships with its skeleton.",
+        "section": "layout"
+      },
+      {
         "name": "The Plum Glow Rule",
         "body": "Plum light is reserved for the one primary button in a view. No other element glows: the current nav item and the chosen segment are flat plum fills, and tinted panels carry no shadow at all. A screen with segmented filters still shows one glow.",
         "section": "elevation"
@@ -520,6 +526,7 @@
     ],
     "dos": [
       "**Do** use the CSS custom properties in `packages/web/src/style.css` (and the canvas tokens in `features/workflows/editor.css`) for every color, size, radius, shadow and duration.",
+      "**Do** give every route a layout skeleton, never a spinner, and add its columns to the skeleton when a page gains them.",
       "**Do** keep controls 38px high (`--control-height`), rising to 44px on coarse pointers.",
       "**Do** show IDs, digests and source literally in monospace, and give truncated text a `title`.",
       "**Do** pair every status color with a text label (\"Draft v2\", \"Rejected\").",

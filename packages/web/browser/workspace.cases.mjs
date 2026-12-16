@@ -4,8 +4,8 @@ import { contrastAgainstSurface } from "./contrast.mjs";
 import { changePage, reply, openConsole, identityFixture, endDemoSession, openAccountMenu } from "./harness.mjs";
 import { ruleKey, ruleUrl, ruleDetail } from "./fixtures.mjs";
 
-test("server-enabled demo sign-in preserves a filtered Standards link", async (t) => {
-  const initialHash = "#/standards?kind=rule";
+test("server-enabled demo sign-in preserves a filtered Library link", async (t) => {
+  const initialHash = "#/library?kind=rule";
   const page = await openConsole(t, identityFixture({ persona: null, devSignIn: true }), { initialHash });
   await page.getByText("Local demo identities are not a login or security configuration for deployment.", { exact: true })
     .waitFor();
@@ -23,7 +23,7 @@ test("server-enabled demo sign-in preserves a filtered Standards link", async (t
   const request = page.waitForRequest((req) => req.url().endsWith("/api/dev/session"));
   await page.getByRole("button", { name: "Continue as member", exact: true }).click();
   assert.deepEqual((await request).postDataJSON(), { persona: "member" });
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor({ timeout: 10000 });
   assert.equal(new URL(page.url()).hash, initialHash);
   await page.getByText("No standards match these filters.", { exact: true }).waitFor();
   await openAccountMenu(page, "member@example.test");
@@ -132,7 +132,7 @@ test("a demo session can be ended from another tab", async (t) => {
 test("the mobile workspace menu opens from the keyboard and restores focus on Escape", async (t) => {
   const page = await openConsole(t, identityFixture());
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
   const menu = page.getByRole("button", { name: "Open workspace menu" });
   assert.equal(await menu.count(), 1);
   await menu.focus();
@@ -212,7 +212,7 @@ test("the section switcher and menu trigger fit a 320px touch viewport", async (
   const menu = page.getByRole("button", { name: "Open workspace menu" });
   const bounds = await menu.boundingBox();
   assert.ok(bounds.width >= 44 && bounds.height >= 44, "the menu keeps an adequate touch target");
-  await page.goto(new URL(`/#/standards/items/${encodeURIComponent(ruleKey)}`, page.url()).href);
+  await page.goto(new URL(`/#/library/items/${encodeURIComponent(ruleKey)}`, page.url()).href);
   const tabs = page.getByRole("tablist", { name: "Editor mode" });
   await tabs.getByRole("tab", { name: "Scope" }).click();
   await page.getByRole("textbox", { name: "Path globs" }).waitFor();
@@ -226,7 +226,7 @@ test("the section switcher and menu trigger fit a 320px touch viewport", async (
 
 test("the console has no import or export and the old export link is unavailable", async (t) => {
   const page = await openConsole(t, identityFixture());
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
   const navigation = page.getByRole("navigation", { name: "Workspace", exact: true });
   assert.equal(await navigation.getByRole("link", { name: /\b(import|export)\b/i }).count(), 0);
   await page.evaluate(() => { window.location.hash = "#/export"; });
@@ -308,7 +308,7 @@ test("the header theme control switches and remembers the theme, and the account
 
 test("the desktop sidebar folds to a remembered icon rail with labelled links", async (t) => {
   const page = await openConsole(t, identityFixture({ persona: "admin" }), { viewport: { width: 1280, height: 800 } });
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
   const sidebar = page.getByRole("complementary");
   const collapse = page.getByRole("button", { name: "Collapse sidebar", exact: true });
   assert.equal(await collapse.getAttribute("aria-expanded"), "true");
@@ -470,12 +470,12 @@ test("no crumb text in the top bar", async (t) => {
   const page = await openConsole(t, identityFixture({ persona: "maintainer" }), { initialHash: "#/dashboard" });
   const banner = page.getByRole("banner");
   await banner.getByRole("button", { name: "Dark theme", exact: true }).waitFor();
-  for (const hash of ["#/dashboard", "#/standards", "#/changes"]) {
+  for (const hash of ["#/dashboard", "#/library", "#/changes"]) {
     await page.evaluate((next) => { location.hash = next; }, hash);
     await page.getByRole("heading", { level: 1 }).waitFor();
     assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), 0, hash + ": no breadcrumb");
     const text = (await banner.innerText()).replace(/\s+/g, " ");
-    assert.equal(/Workspace|Dashboard|Standards|Changes/u.test(text), false, hash + ": top bar text is " + text);
+    assert.equal(/Workspace|Dashboard|Library|Changes/u.test(text), false, hash + ": top bar text is " + text);
   }
   assert.equal(await page.getByText("Standards workspace", { exact: true }).count(), 0, "the sidebar tagline is gone");
   assert.equal(await banner.evaluate((node) => node.getBoundingClientRect().height >= 59), true, "the bar keeps its height");
@@ -601,7 +601,7 @@ test("a member finds their own Changes on the Dashboard and the Yours tab", asyn
   assert.equal(await table.getByRole("link", { name: /^Theirs/u }).count(), 0);
   assert.equal(await table.getByRole("row").count(), 8, "a header and seven of their own Changes");
   await page.getByRole("radio", { name: "Yours", exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
-  assert.ok(requests.some((search) => search.includes("author=me") && search.includes("limit=25")), requests.join(" "));
+  assert.ok(requests.some((search) => search.includes("author=me") && search.includes("limit=10")), requests.join(" "));
   await page.getByRole("radio", { name: "All", exact: true }).click();
   await table.getByRole("link", { name: "Theirs, open", exact: true }).waitFor();
 });
@@ -641,4 +641,27 @@ test("on a phone the reviewer's queue is in the first screen", async (t) => {
   const summary = await page.locator(".summary-item").first().boundingBox();
   assert.ok(Math.abs(summary.height - 56) <= 1, "summary report is a 56px row, was " + summary.height);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+});
+
+test("workspace search finds the Library by the words people used for it", async (t) => {
+  const page = await openConsole(t, identityFixture(), { initialHash: "#/dashboard" });
+  await page.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
+  const search = page.getByRole("combobox", { name: "Search pages and approved standards", exact: true });
+  for (const words of ["standards", "catalog", "rules"]) {
+    await page.keyboard.press("ControlOrMeta+k");
+    await search.and(page.locator(":focus")).waitFor();
+    await page.keyboard.type(words);
+    await page.getByRole("option", { name: /^Library/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await search.waitFor({ state: "hidden" });
+  }
+});
+
+test("an item that doesn't exist links back to the Library", async (t) => {
+  const page = await openConsole(t, identityFixture(), { initialHash: "#/library/items/rule%3Amissing" });
+  await page.getByText("No standard has the key", { exact: false }).waitFor();
+  const link = page.getByRole("link", { name: "Browse library", exact: true });
+  assert.equal(await link.getAttribute("href"), "#/library");
+  await link.click();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
 });

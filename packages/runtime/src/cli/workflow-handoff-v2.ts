@@ -20,7 +20,9 @@ import {
 import {
   bundleGitOf, handoffV2, manifestV2, snapshotPath, submissionV2, type HandoffV2, type ManifestV2,
 } from "../workflow-records-v2.ts";
-import { renderGraphRunbook } from "../workflow-runbook-v2.ts";
+import { profileItems, renderGraphRunbook, type ProfileItems } from "../workflow-runbook-v2.ts";
+import { profileLinks } from "../workflow-stage.ts";
+import type { Snapshot } from "../../../core/src/index.ts";
 
 /**
  * The artifacts a revision 2 bundle adds: each step Brief and its references, from revision 4 each step's staged Skills
@@ -47,8 +49,8 @@ function addedArtifacts(data: ManifestV2): Set<string> {
  * Checks a format 2 bundle as format 1 does (digest, artifacts, assignment) and returns the reviewed workflow it pins.
  * The runbook must be the one this std version renders from that workflow at the bundle's revision, and from revision 2
  * the bundle must hold a Brief for exactly the workflow's agent steps, each for the step's Agent Profile or the
- * assignment Role. From revision 4 it must hold exactly the Skills and Templates each agent step names; before it, the
- * workflow may name none and may not open a pull request. At start, from revision 5 its Git workflow must be the one the
+ * assignment Role. From revision 4 it must hold exactly the Skills and Templates each agent step names, and from revision 6
+ * also those its Agent Profile links; before revision 4 the workflow may name none and may not open a pull request. At start, from revision 5 its Git workflow must be the one the
  * pinned snapshot gives the assignment's project, and before it the project may have none. expected, the registered
  * bundle's digest, is given when validating a run and absent at start.
  */
@@ -71,12 +73,16 @@ async function bundleAt(root: string, expected?: string) {
       throw new Error("bundle.json: step Briefs differ from the workflow's agent steps; prepare a new bundle.");
     }
   }
+  // From revision 6, what bundle.json records for a step beyond what it names came from its Agent Profile.
+  const profile = data.runbook.revision >= 6 ? profileItems(config, data.steps) : {};
   if (data.runbook.revision >= 4) {
     const staged = (recorded: Record<string, unknown> = {}) => Object.keys(recorded).sort();
-    const named = (ids: readonly string[] = []) => [...ids].sort();
-    const differs = config.steps.some((step) => step.type === "agent" && (
-      !isDeepStrictEqual(staged(data.steps?.[step.id]?.skills), named(step.agent?.skills)) ||
-      !isDeepStrictEqual(staged(data.steps?.[step.id]?.templates), named(step.agent?.templates))));
+    const named = (ids: readonly string[]) => [...ids].sort();
+    const differs = config.steps.some((step) => step.type === "agent" && (["skills", "templates"] as const).some((field) => {
+      // A step without an Agent Profile stages only what it names.
+      const brought = step.agent?.profile === undefined ? [] : profile[step.id]?.[field] ?? [];
+      return !isDeepStrictEqual(staged(data.steps?.[step.id]?.[field]), named([...step.agent?.[field] ?? [], ...brought]));
+    }));
     if (differs) throw new Error("bundle.json: step Skills or Templates differ from the workflow's agent steps; prepare a new bundle.");
   } else if (config.steps.some((step) => step.agent?.skills?.length || step.agent?.templates?.length || producedKind(step) === "pull-request")) {
     throw new Error("bundle.json: this workflow uses Skills, Templates or a pull-request step, which need runbook revision 4; prepare a new bundle.");
@@ -89,8 +95,11 @@ async function bundleAt(root: string, expected?: string) {
   if (errors.length) {
     throw new Error(`${workflowConfigurationPath}: workflow has errors (${errors.map(({ code }) => code).join(", ")}); prepare a new bundle.`);
   }
-  await checkGit(root, data, opensPullRequest(graph), expected === undefined);
-  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config, data.runbook.revision, data.git))) {
+  const starting = expected === undefined;
+  const snapshot = starting ? await readPinnedSnapshot(root, data) : undefined;
+  await checkGit(data, opensPullRequest(graph), starting, snapshot);
+  if (snapshot && data.runbook.revision >= 6) checkProfiles(config, profile, snapshot);
+  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config, data.runbook.revision, data.git, profile))) {
     throw new Error("bundle.json: wrong runbook revision or digest; prepare a new bundle with this std version.");
   }
   return { data, digest, graph };
@@ -107,10 +116,9 @@ async function bundleAt(root: string, expected?: string) {
  * mistakes and drift against the pinned snapshot and the enrolled checkout, not a bundle edited on purpose before start.
  * Branch protection on the Git host is what enforces the protected branches.
  */
-async function checkGit(root: string, data: ManifestV2, pullRequest: boolean, starting: boolean) {
+async function checkGit(data: ManifestV2, pullRequest: boolean, starting: boolean, snapshot: Snapshot | undefined) {
   if (!starting) return;
   const guarded = pullRequest && data.git !== undefined;
-  const snapshot = await readPinnedSnapshot(root, data);
   if (!snapshot) {
     if (guarded) {
       throw new Error("bundle.json: the snapshot this bundle pinned is not available to check the Project's Git workflow; " +
@@ -138,6 +146,23 @@ async function checkGit(root: string, data: ManifestV2, pullRequest: boolean, st
   } else if (!isDeepStrictEqual(data.git, pinned)) {
     throw new Error(`bundle.json: git differs from the Git workflow of project ${JSON.stringify(project)} in the pinned snapshot; ` +
       "prepare a new bundle.");
+  }
+}
+
+/**
+ * At start, from revision 6 and while the pinned snapshot is available, refuses a bundle whose steps stage other Skills or
+ * Templates for their Agent Profile than the ones the profile links in that snapshot. Like checkGit, it catches drift, not
+ * a bundle edited on purpose before start.
+ */
+function checkProfiles(config: WorkflowConfigurationV2, profile: ProfileItems, snapshot: Snapshot) {
+  for (const step of config.steps) {
+    if (step.type !== "agent") continue;
+    const expected = profileLinks(snapshot, step);
+    const recorded = profile[step.id] ?? { skills: [], templates: [] };
+    if (!isDeepStrictEqual([...recorded.skills], expected.skills) || !isDeepStrictEqual([...recorded.templates], expected.templates)) {
+      throw new Error(`bundle.json: step ${JSON.stringify(step.id)} stages other Skills or Templates than its Agent Profile links in ` +
+        "the pinned snapshot; prepare a new bundle.");
+    }
   }
 }
 

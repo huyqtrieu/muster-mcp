@@ -4,7 +4,7 @@ import { contrastAgainstSurface } from "./contrast.mjs";
 import { reply, body, openConsole, identityFixture, chooseOption, toasts } from "./harness.mjs";
 import { ruleKey, ruleUrl, ruleItem, version, ruleDetail } from "./fixtures.mjs";
 
-test("searching Standards by kind and text reads every page without losing the filters", async (t) => {
+test("searching the Library by kind and text reads every page without losing the filters", async (t) => {
   const rule = { key: "rule:paging/orders", kind: "rule", id: "paging/orders",
     draftVersion: 2, approvedVersion: 1, etag: '"orders-2"' };
   const nextRule = { key: "rule:paging/shipping", kind: "rule", id: "paging/shipping",
@@ -47,7 +47,7 @@ test("searching Standards by kind and text reads every page without losing the f
   assertInViewport(wide);
   await menu.getByRole("option", { name: "Stacks", exact: true }).click();
   await menu.waitFor({ state: "hidden" });
-  await page.waitForURL(/#\/standards\?kind=stack$/);
+  await page.waitForURL(/#\/library\?kind=stack$/);
   await kind.getByText("Stacks", { exact: true }).waitFor();
   await page.setViewportSize({ width: 320, height: 640 });
   const narrowAnchor = await kind.boundingBox();
@@ -60,7 +60,7 @@ test("searching Standards by kind and text reads every page without losing the f
   assert.ok(narrow.bounds.bottom <= narrow.anchor.top, "the menu should flip above its anchor when space below is tight");
   assertInViewport(narrow);
   await page.keyboard.press("End");
-  const lastOption = menu.getByRole("option", { name: "Templates", exact: true });
+  const lastOption = menu.getByRole("option", { name: "Commands", exact: true });
   await lastOption.and(page.locator(":focus")).waitFor();
   assert.equal(await lastOption.evaluate((option) => {
     const listbox = option.closest('[role="listbox"]');
@@ -69,22 +69,22 @@ test("searching Standards by kind and text reads every page without losing the f
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   assert.equal(await kind.evaluate((element) => element === document.activeElement), true);
-  assert.equal(new URL(page.url()).hash, "#/standards?kind=stack", "closing the menu without a choice keeps the kind");
+  assert.equal(new URL(page.url()).hash, "#/library?kind=stack", "closing the menu without a choice keeps the kind");
   await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).search === "?kind=rule"),
     kinds.getByRole("radio", { name: "Rules", exact: true }).check(),
   ]);
-  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule");
+  assert.equal(new URL(page.url()).hash, "#/library?kind=rule");
   await kind.getByText("More kinds", { exact: true }).waitFor();
-  await page.getByRole("searchbox", { name: "Search standards" }).fill("paging orders");
-  await page.getByRole("searchbox", { name: "Search standards" }).press("Enter");
+  await page.getByRole("searchbox", { name: "Search library" }).fill("paging orders");
+  await page.getByRole("searchbox", { name: "Search library" }).press("Enter");
   await page.getByRole("link", { name: "paging/orders" }).waitFor();
   await page.getByText("Approved v1", { exact: true }).waitFor();
   await page.getByRole("link", { name: "paging/shipping" }).waitFor();
   await page.getByRole("link", { name: "paging/orders" }).waitFor();
 });
 
-test("the Standards catalog shows matching evidence and lets authors recover from empty and failed searches", async (t) => {
+test("the Library catalog shows matching evidence and lets authors recover from empty and failed searches", async (t) => {
   const filters = "kind=rule&stacks=NestJS&roles=reviewer&tags=retry";
   const rule = {
     key: "rule:db/windows", kind: "rule", id: "db/windows", summary: "Check retry windows",
@@ -117,18 +117,18 @@ test("the Standards catalog shows matching evidence and lets authors recover fro
       }
       return true;
     },
-  }), { initialHash: `#/standards?${filters}`, viewport: { width: 320, height: 720 }, hasTouch: true });
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  }), { initialHash: `#/library?${filters}`, viewport: { width: 320, height: 720 }, hasTouch: true });
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   const status = catalog.getByRole("status");
   await status.and(page.getByText("1 standard", { exact: true })).waitFor();
   const statusNode = await status.elementHandle();
-  const search = catalog.getByRole("searchbox", { name: "Search standards", exact: true });
+  const search = catalog.getByRole("searchbox", { name: "Search library", exact: true });
   const matchingRule = catalog.getByRole("link", { name: /^Check retry windows db\/windows / });
   await matchingRule.waitFor();
   const techStack = matchingRule.locator(".catalog-stack");
-  await techStack.getByText("nestjs", { exact: true }).waitFor();
+  await techStack.getByText("NestJS", { exact: true }).waitFor();
   const configuration = matchingRule.locator(".catalog-item");
-  assert.equal(await configuration.getByText("nestjs", { exact: true }).count(), 0, "stack chips belong in their own column");
+  assert.equal(await configuration.getByText("NestJS", { exact: true }).count(), 0, "stack chips belong in their own column");
   assert.equal(await configuration.getByText("reviewer", { exact: true }).count(), 1);
   assert.equal(await configuration.getByText("retry", { exact: true }).count(), 1);
   for (const [width, theme] of [[320, "light"], [360, "light"], [1280, "light"], [1280, "dark"], [360, "dark"], [320, "dark"]]) {
@@ -168,7 +168,7 @@ test("the Standards catalog shows matching evidence and lets authors recover fro
   await catalog.getByRole("button", { name: "Clear filters", exact: true }).filter({ hasText: "Clear filters" }).press("Enter");
   await catalog.getByRole("link", { name: "nestjs Stack Not approved Draft v1", exact: true }).waitFor();
   await catalog.getByRole("button", { name: "Add filter", exact: true }).and(page.locator(":focus")).waitFor();
-  assert.equal(new URL(page.url()).hash, "#/standards");
+  assert.equal(new URL(page.url()).hash, "#/library");
   assert.equal(await search.inputValue(), "");
 });
 
@@ -199,8 +199,8 @@ test("the filtered catalog keeps loaded results for unchanged titles and refresh
       return true;
     },
   }), { viewport: { width: 1440, height: 900 } });
-  await page.goto(new URL(`#/standards?${new URLSearchParams({ kind: "rule", q: search })}`, page.url()).href);
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  await page.goto(new URL(`#/library?${new URLSearchParams({ kind: "rule", q: search })}`, page.url()).href);
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   const secondPage = catalog.getByRole("link", { name: /^Check shipping page bounds/ });
   await secondPage.waitFor();
   await catalog.getByRole("link", { name: /^Check page bounds/ }).click();
@@ -217,7 +217,7 @@ test("the filtered catalog keeps loaded results for unchanged titles and refresh
   await catalog.getByRole("status").getByText("1 standard", { exact: true }).waitFor();
   assert.equal(await catalog.getByRole("link", { name: /paging\/orders/ }).count(), 0);
   assert.equal(await secondPage.isVisible(), true);
-  assert.equal(await catalog.getByRole("searchbox", { name: "Search standards" }).inputValue(), search);
+  assert.equal(await catalog.getByRole("searchbox", { name: "Search library" }).inputValue(), search);
   assert.equal(page.url(), detailUrl);
 });
 
@@ -237,9 +237,9 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("radiogroup", { name: "Kind", exact: true }).getByRole("radio", { name: "Rules", exact: true }).check();
-  await page.waitForURL(/#\/standards\?kind=rule$/);
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
-  const search = page.getByRole("searchbox", { name: "Search standards" });
+  await page.waitForURL(/#\/library\?kind=rule$/);
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
+  const search = page.getByRole("searchbox", { name: "Search library" });
   assert.equal(await search.evaluate((input) => {
     const icon = input.parentElement.querySelector("svg");
     const start = input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingInlineStart);
@@ -247,9 +247,9 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
   }), true, "the search text must not overlap its icon");
   // Typing searches on its own after a short pause; there is no search button.
   assert.equal(await page.getByRole("button", { name: "Search", exact: true }).count(), 0);
-  await page.getByRole("searchbox", { name: "Search standards" }).fill("paging");
-  await page.waitForURL(/#\/standards\?kind=rule&q=paging$/);
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  await page.getByRole("searchbox", { name: "Search library" }).fill("paging");
+  await page.waitForURL(/#\/library\?kind=rule&q=paging$/);
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   const orderRule = catalog.getByRole("link", { name: "paging/orders Rule Approved v1 Draft v2", exact: true });
   await orderRule.waitFor();
   await orderRule.click();
@@ -292,14 +292,14 @@ test("the filtered Rules catalog stays beside the selected draft on wide screens
 
   await page.setViewportSize({ width: 390, height: 844 });
   await catalog.waitFor({ state: "hidden" });
-  await page.getByRole("link", { name: "Back to standards", exact: true }).click();
+  await page.getByRole("link", { name: "Back to the Library", exact: true }).click();
   await catalog.getByRole("link", { name: "paging/shipping Rule Not approved Draft v1", exact: true }).waitFor();
   assert.equal(await catalog.getByRole("searchbox").inputValue(), "paging");
   assert.equal(await catalog.getByRole("radio", { name: "Rules", exact: true }).isChecked(), true);
-  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule&q=paging");
+  assert.equal(new URL(page.url()).hash, "#/library?kind=rule&q=paging");
 });
 
-test("Standards is one catalog page whose kind filter applies and clears in place", async (t) => {
+test("Library is one catalog page whose kind filter applies and clears in place", async (t) => {
   const project = { key: "project:checkout", kind: "project", id: "checkout", draftVersion: 1, approvedVersion: null };
   const settings = { key: "settings:team", kind: "settings", id: "team", draftVersion: 1, approvedVersion: null };
   const rule = { key: ruleKey, kind: "rule", id: ruleItem.id, draftVersion: 2, approvedVersion: 1 };
@@ -316,16 +316,16 @@ test("Standards is one catalog page whose kind filter applies and clears in plac
     },
   }), { viewport: { width: 1440, height: 900 } });
   const navigation = page.getByRole("navigation", { name: "Workspace" });
-  const standardsLink = navigation.getByRole("link", { name: "Standards", exact: true });
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
-  const toolbar = catalog.getByRole("search", { name: "Standards filters" });
+  const standardsLink = navigation.getByRole("link", { name: "Library", exact: true });
+  const catalog = page.getByRole("region", { name: "Library catalog" });
+  const toolbar = catalog.getByRole("search", { name: "Library filters" });
   const kinds = toolbar.getByRole("radiogroup", { name: "Kind", exact: true });
   const radio = (name) => kinds.getByRole("radio", { name, exact: true });
   const hash = () => new URL(page.url()).hash;
   const assertSamePage = async () => {
-    await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
     assert.equal(await standardsLink.getAttribute("aria-current"), "page");
-    assert.equal(await page.title(), "Standards | Muster");
+    assert.equal(await page.title(), "Library | Muster");
     assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), 0, "the top bar carries no crumb");
   };
 
@@ -337,50 +337,50 @@ test("Standards is one catalog page whose kind filter applies and clears in plac
 
   await radio("All").focus();
   await page.keyboard.press("ArrowRight");
-  await page.waitForURL(/#\/standards\?kind=rule$/);
+  await page.waitForURL(/#\/library\?kind=rule$/);
   await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor({ state: "detached" });
   await catalog.getByRole("link", { name: /^paging\/orders Rule/ }).waitFor();
   await radio("Rules").and(page.locator(":focus")).waitFor();
   assert.equal(await radio("Rules").isChecked(), true);
   await assertSamePage();
 
-  await toolbar.getByRole("searchbox", { name: "Search standards" }).fill("checkout");
+  await toolbar.getByRole("searchbox", { name: "Search library" }).fill("checkout");
   await radio("Projects").check();
-  await page.waitForURL(/#\/standards\?kind=project&q=checkout$/);
+  await page.waitForURL(/#\/library\?kind=project&q=checkout$/);
   await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor();
   await chooseOption(toolbar.getByRole("combobox", { name: "More kinds", exact: true }), "Settings");
-  await page.waitForURL(/#\/standards\?kind=settings&q=checkout$/);
+  await page.waitForURL(/#\/library\?kind=settings&q=checkout$/);
   await catalog.getByRole("link", { name: /^team Settings/ }).waitFor();
   assert.equal(await kinds.getByRole("radio", { checked: true }).count(), 0);
   await assertSamePage();
 
   await toolbar.getByRole("button", { name: "Clear filters", exact: true }).press("Enter");
-  await page.waitForURL(/#\/standards$/);
+  await page.waitForURL(/#\/library$/);
   await catalog.getByRole("link", { name: /^checkout Project/ }).waitFor();
   assert.equal(await radio("All").isChecked(), true);
-  assert.equal(await toolbar.getByRole("searchbox", { name: "Search standards" }).inputValue(), "");
+  assert.equal(await toolbar.getByRole("searchbox", { name: "Search library" }).inputValue(), "");
   assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="search"]')), true,
     "focus stays in the filter toolbar after clearing");
   await assertSamePage();
 
-  await page.goto(new URL("#/standards?kind=rule", page.url()).href);
+  await page.goto(new URL("#/library?kind=rule", page.url()).href);
   await catalog.getByRole("link", { name: /^paging\/orders Rule/ }).waitFor();
   assert.equal(await radio("Rules").isChecked(), true);
   await assertSamePage();
 
-  await page.goto(new URL(`#/standards/items/${encodeURIComponent(ruleKey)}?kind=rule&q=orders`, page.url()).href);
+  await page.goto(new URL(`#/library/items/${encodeURIComponent(ruleKey)}?kind=rule&q=orders`, page.url()).href);
   await page.getByLabel("Body", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "Back to standards", exact: true }).getAttribute("href"),
-    "#/standards?kind=rule&q=orders");
+  assert.equal(await page.getByRole("link", { name: "Back to the Library", exact: true }).getAttribute("href"),
+    "#/library?kind=rule&q=orders");
   assert.equal(await standardsLink.getAttribute("aria-current"), "page");
   await toolbar.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await page.waitForURL(new RegExp(`#/standards/items/${encodeURIComponent(ruleKey)}$`));
+  await page.waitForURL(new RegExp(`#/library/items/${encodeURIComponent(ruleKey)}$`));
   await page.getByLabel("Body", { exact: true }).waitFor();
   assert.equal(await radio("All").isChecked(), true);
-  await page.getByRole("link", { name: "Back to standards", exact: true }).and(page.locator('[href="#/standards"]')).waitFor();
+  await page.getByRole("link", { name: "Back to the Library", exact: true }).and(page.locator('[href="#/library"]')).waitFor();
 
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto(new URL("#/standards?kind=agent", page.url()).href);
+  await page.goto(new URL("#/library?kind=agent", page.url()).href);
   assert.equal(await radio("Agent Profiles").isChecked(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "320px reflow");
 });
@@ -403,7 +403,7 @@ test("narrow catalog rows give long IDs room above their version badges", async 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test("admin labels can be selected in a draft and reused when filtering Standards", async (t) => {
+test("admin labels can be selected in a draft and reused when filtering the Library", async (t) => {
   const labels = [{ facet: "tags", value: "testing" }, { facet: "stacks", value: "nestjs" }];
   const classification = { stacks: ["nestjs"], tags: ["logging", "testing"] };
   let saved;
@@ -444,14 +444,14 @@ test("admin labels can be selected in a draft and reused when filtering Standard
   await page.getByRole("textbox", { name: "Label", exact: true }).fill("logging");
   await page.getByRole("button", { name: "Add label" }).click();
   await page.getByRole("status").getByText("Label added.", { exact: true }).waitFor();
-  await navigation.getByRole("link", { name: "Standards", exact: true }).click();
+  await navigation.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "New draft" }).click();
   await page.getByRole("textbox", { name: "ID", exact: true }).fill("team/check-boundaries");
   await page.getByRole("textbox", { name: "Summary", exact: true }).fill("Check boundary cases");
   await page.getByRole("tab", { name: "Details", exact: true }).click();
   const chooseClassification = async (container) => {
     const stack = container.getByRole("combobox", { name: "Tech stack" });
-    await chooseOption(stack, "nestjs");
+    await chooseOption(stack, "NestJS");
     await page.keyboard.press("Escape");
     const tags = container.getByRole("combobox", { name: "Tags" });
     await tags.click();
@@ -463,18 +463,18 @@ test("admin labels can be selected in a draft and reused when filtering Standard
   await chooseClassification(page.getByRole("region", { name: "Classification", exact: true }));
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
-  await navigation.getByRole("link", { name: "Standards", exact: true }).click();
+  await navigation.getByRole("link", { name: "Library", exact: true }).click();
   const addFilter = page.getByRole("button", { name: "Add filter", exact: true });
   const picker = page.getByRole("dialog", { name: "Add filter", exact: true });
   await addFilter.focus();
   await page.keyboard.press("Enter");
-  await picker.getByRole("checkbox", { name: "nestjs", exact: true }).check();
+  await picker.getByRole("checkbox", { name: "NestJS", exact: true }).check();
   await page.keyboard.press("Escape");
   await picker.waitFor({ state: "hidden" });
   assert.equal(await addFilter.evaluate((button) => button === document.activeElement), true);
   await addFilter.click();
-  assert.equal(await picker.getByRole("checkbox", { name: "nestjs", exact: true }).isChecked(), false);
-  await picker.getByRole("checkbox", { name: "nestjs", exact: true }).check();
+  assert.equal(await picker.getByRole("checkbox", { name: "NestJS", exact: true }).isChecked(), false);
+  await picker.getByRole("checkbox", { name: "NestJS", exact: true }).check();
   await picker.getByRole("checkbox", { name: "logging", exact: true }).check();
   await picker.getByRole("checkbox", { name: "testing", exact: true }).check();
   await picker.getByRole("button", { name: "Apply filters", exact: true }).press("Enter");
@@ -495,7 +495,7 @@ test("admin labels can be selected in a draft and reused when filtering Standard
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test("Standards search runs as you type, clears in place and keeps the / shortcut", async (t) => {
+test("Library search runs as you type, clears in place and keeps the / shortcut", async (t) => {
   const queries = [];
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
@@ -505,21 +505,21 @@ test("Standards search runs as you type, clears in place and keeps the / shortcu
       return true;
     },
   }));
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
-  const search = page.getByRole("searchbox", { name: "Search standards", exact: true });
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
+  const search = page.getByRole("searchbox", { name: "Search library", exact: true });
   await page.keyboard.press("/");
   await search.and(page.locator(":focus")).waitFor();
   await page.keyboard.type("orders", { delay: 20 });
-  await page.waitForURL(/#\/standards\?q=orders$/);
+  await page.waitForURL(/#\/library\?q=orders$/);
   await page.getByText("No standards match “orders”.", { exact: true }).waitFor();
   assert.deepEqual(queries.filter(Boolean), ["orders"], "typing searches once it pauses, not on every key");
   await page.locator(".empty-state").getByRole("button", { name: "Clear search", exact: true }).click();
-  await page.waitForURL(/#\/standards$/);
+  await page.waitForURL(/#\/library$/);
   await search.and(page.locator(":focus")).waitFor();
   await page.waitForFunction(() => document.querySelector('input[type="search"]')?.value === "");
   await search.fill("bounds");
   await search.press("Enter");
-  await page.waitForURL(/#\/standards\?q=bounds$/);
+  await page.waitForURL(/#\/library\?q=bounds$/);
   await page.getByText("No standards match “bounds”.", { exact: true }).waitFor();
   assert.equal(queries.filter((query) => query === "bounds").length, 1, "Enter searches at once and the pause adds nothing");
 });
@@ -600,6 +600,60 @@ test("a member drafts a skill and submits it for review", async (t) => {
   assert.equal(await shownBody.textContent(), skill.body);
 });
 
+test("a member drafts a Command with an argument hint", async (t) => {
+  const key = "command:review-pr";
+  const path = "/api/items/command%3Areview-pr";
+  const command = {
+    kind: "command", id: "review-pr", name: "Review a pull request",
+    description: "Review a pull request against the approved Rules.", argument_hint: "[pr-number]",
+    body: "Review pull request $ARGUMENTS and list what to change.",
+  };
+  let saved;
+  const page = await openConsole(t, identityFixture({
+    async route(req, res, url) {
+      if (url.pathname === `${path}/draft` && req.method === "PUT") {
+        const item = await body(req);
+        if (req.headers["if-match"] !== "*" || JSON.stringify(item) !== JSON.stringify(command)) {
+          reply(res, 400, { error: "bad_draft_request" });
+        } else {
+          saved = { ...version(1, item), etag: '"review-pr-1"' };
+          reply(res, 200, { key, draft: saved, warnings: [] });
+        }
+      } else if (url.pathname === path && saved) {
+        const { item: _item, etag: _etag, ...info } = saved;
+        reply(res, 200, { key, kind: "command", id: command.id, draft: saved, approved: null, review: null, versions: [info] });
+      } else if (url.pathname === "/api/items" && saved) {
+        const kind = url.searchParams.get("kind");
+        const row = { key, kind: "command", id: command.id, summary: null, draftVersion: 1, approvedVersion: null };
+        reply(res, 200, { items: !kind || kind === "command" ? [row] : [], next: null });
+      } else return false;
+      return true;
+    },
+  }), { viewport: { width: 1440, height: 900 } });
+  await page.getByRole("link", { name: "New draft" }).click();
+  await chooseOption(page.getByRole("combobox", { name: "More kinds", exact: true }), "Command");
+  const editor = page.getByRole("form", { name: "Command editor", exact: true });
+  await editor.waitFor();
+  await editor.getByRole("textbox", { name: "Name", exact: true }).fill(command.name);
+  assert.equal(await editor.getByRole("textbox", { name: "ID", exact: true }).inputValue(), "review-a-pull-request");
+  await editor.getByRole("textbox", { name: "ID", exact: true }).fill(command.id);
+  await editor.getByRole("textbox", { name: "Description", exact: true }).fill(command.description);
+  const hint = editor.getByRole("textbox", { name: "Argument hint", exact: true });
+  assert.equal(await hint.getAttribute("placeholder"), "e.g. [pr-number]");
+  await hint.fill(command.argument_hint);
+  await editor.getByRole("textbox", { name: "Prompt", exact: true }).fill(command.body);
+  await editor.getByRole("button", { name: "Save draft" }).click();
+  await toasts(page).getByText("Draft v1 saved", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Open draft", exact: true }).click();
+  await page.getByRole("heading", { name: command.name, exact: true }).waitFor();
+  await page.getByText(key, { exact: true }).first().waitFor();
+  await page.getByText("Command", { exact: true }).first().waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "Argument hint", exact: true }).inputValue(), "[pr-number]");
+  await page.goto(new URL("#/library?kind=command", page.url()).href);
+  const catalog = page.getByRole("region", { name: "Library catalog" });
+  await catalog.getByRole("link", { name: /^review-pr Command/ }).waitFor();
+});
+
 test("the standards list filters templates", async (t) => {
   const skill = { key: "skill:create-pr", kind: "skill", id: "create-pr", summary: null, draftVersion: 1, approvedVersion: 1 };
   const template = {
@@ -614,7 +668,7 @@ test("the standards list filters templates", async (t) => {
       return true;
     },
   }), { viewport: { width: 1440, height: 900 } });
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   const skillRow = catalog.getByRole("link", { name: /^create-pr Skill/ });
   const templateRow = catalog.getByRole("link", { name: /^pr-description Template/ });
   await skillRow.waitFor();
@@ -625,14 +679,14 @@ test("the standards list filters templates", async (t) => {
   await more.click();
   await page.getByRole("listbox").waitFor();
   const options = page.getByRole("listbox").getByRole("option");
-  assert.deepEqual(await options.allTextContents(), ["Stacks", "Kits", "Settings", "Fixtures", "Skills", "Templates"]);
+  assert.deepEqual(await options.allTextContents(), ["Stacks", "Kits", "Settings", "Fixtures", "Skills", "Templates", "Commands"]);
   await page.getByRole("listbox").getByRole("option", { name: "Templates", exact: true }).click();
-  await page.waitForURL(/#\/standards\?kind=template$/);
+  await page.waitForURL(/#\/library\?kind=template$/);
   await skillRow.waitFor({ state: "detached" });
   await templateRow.waitFor();
   await catalog.getByRole("link", { name: /^Check page bounds/ }).waitFor({ state: "detached" });
   await more.getByText("Templates", { exact: true }).waitFor();
-  await page.goto(new URL("#/standards?kind=skill", page.url()).href);
+  await page.goto(new URL("#/library?kind=skill", page.url()).href);
   await skillRow.waitFor();
   await templateRow.waitFor({ state: "detached" });
   await more.getByText("Skills", { exact: true }).waitFor();
@@ -777,7 +831,7 @@ test("None removes the Git workflow", async (t) => {
       } else return false;
       return true;
     },
-  }), { viewport: { width: 1440, height: 900 }, initialHash: "#/standards/items/project%3Acheckout" });
+  }), { viewport: { width: 1440, height: 900 }, initialHash: "#/library/items/project%3Acheckout" });
   const editor = page.getByRole("form", { name: "Project editor", exact: true });
   const gitTab = editor.getByRole("tab", { name: "Git workflow", exact: true });
   const model = editor.getByRole("combobox", { name: "Git model", exact: true });
@@ -854,8 +908,8 @@ test("the Tech stack column appears only when a listed item has a Tech stack lab
       reply(res, 200, { items: rows.current, next: null });
       return true;
     },
-  }), { initialHash: "#/standards" });
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  }), { initialHash: "#/library" });
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   await catalog.getByRole("link", { name: /^Rule a / }).waitFor();
   assert.equal(await catalog.getByText("Tech stack", { exact: true }).count(), 0);
   rows.current = [row("c", { stacks: ["nestjs"] }), row("d", {})];
@@ -877,7 +931,7 @@ const bulkRoute = (rows, size = 50) => (_req, res, url) => {
   return true;
 };
 const paginationOf = (page) => page.getByRole("navigation", { name: "Pagination", exact: true });
-const listedRows = (page) => page.getByRole("list", { name: "Standards items", exact: true }).getByRole("listitem");
+const listedRows = (page) => page.getByRole("list", { name: "Library items", exact: true }).getByRole("listitem");
 
 // Task 10 (U1, U2): a review-state filter in the address, and Previous / Next on item pages.
 const statusRows = [
@@ -894,14 +948,14 @@ const statusRoute = (_req, res, url) => {
   return true;
 };
 
-test("Standards filters by review state, keeps it in the address and clears it", async (t) => {
-  const page = await openConsole(t, identityFixture({ route: statusRoute }), { initialHash: "#/standards", reducedMotion: "reduce" });
-  const list = page.getByRole("list", { name: "Standards items", exact: true });
+test("Library filters by review state, keeps it in the address and clears it", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: statusRoute }), { initialHash: "#/library", reducedMotion: "reduce" });
+  const list = page.getByRole("list", { name: "Library items", exact: true });
   await list.getByRole("listitem").nth(2).waitFor();
   const status = page.getByRole("radiogroup", { name: "Status", exact: true });
   assert.equal(await status.getByRole("radio", { name: "All", exact: true }).isChecked(), true);
   await status.getByRole("radio", { name: "In review", exact: true }).click();
-  await page.waitForURL(/#\/standards\?status=review$/);
+  await page.waitForURL(/#\/library\?status=review$/);
   await list.getByText("Draft rule").waitFor({ state: "detached" });
   await list.getByText("Review rule").waitFor();
   assert.equal(await list.getByRole("listitem").count(), 1);
@@ -916,11 +970,11 @@ test("Standards filters by review state, keeps it in the address and clears it",
   await list.getByText("Approved rule").waitFor();
   assert.equal(await list.getByRole("listitem").count(), 1);
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await page.waitForURL(/#\/standards$/);
+  await page.waitForURL(/#\/library$/);
   await list.getByRole("listitem").nth(2).waitFor();
   assert.equal(await status.getByRole("radio", { name: "All", exact: true }).isChecked(), true);
   // A deep link starts filtered.
-  await page.goto(new URL("#/standards?status=draft", page.url()).href);
+  await page.goto(new URL("#/library?status=draft", page.url()).href);
   await page.reload();
   await list.getByText("Draft rule").waitFor();
   await list.getByText("Review rule").waitFor({ state: "detached" });
@@ -929,7 +983,7 @@ test("Standards filters by review state, keeps it in the address and clears it",
 
 test("an item steps to the previous and next standard in the filtered list", async (t) => {
   const page = await openConsole(t, identityFixture({ route: statusRoute }),
-    { initialHash: "#/standards/items/rule%3As%2Fdraft", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    { initialHash: "#/library/items/rule%3As%2Fdraft", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const detail = page.getByRole("region", { name: "Item detail", exact: true });
   await detail.getByRole("link", { name: "Next", exact: true }).waitFor();
   await detail.getByRole("link", { name: "Previous", exact: true }).waitFor();
@@ -938,112 +992,112 @@ test("an item steps to the previous and next standard in the filtered list", asy
   await detail.getByRole("link", { name: "Next", exact: true }).waitFor({ state: "detached" });
   await detail.getByRole("link", { name: "Previous", exact: true }).waitFor();
   // With a filter, neighbours come from the filtered list and the hash keeps it.
-  await page.goto(new URL("#/standards/items/rule%3As%2Fdraft?status=approved", page.url()).href);
+  await page.goto(new URL("#/library/items/rule%3As%2Fdraft?status=approved", page.url()).href);
   await page.reload();
   await detail.getByRole("heading", { level: 1 }).waitFor();
   assert.equal(await detail.getByRole("link", { name: "Previous", exact: true }).count(), 0, "a filtered-out item has no neighbours");
-  await page.goto(new URL("#/standards/items/rule%3As%2Fapproved?status=approved", page.url()).href);
+  await page.goto(new URL("#/library/items/rule%3As%2Fapproved?status=approved", page.url()).href);
   await page.reload();
   await page.getByRole("link", { name: /^Approved rule/ }).waitFor();
   assert.equal(await detail.getByRole("link", { name: /^(Previous|Next)$/ }).count(), 0, "one match has no neighbours");
 });
 
-test("Standards pages 25 at a time with numbered pages and a range", async (t) => {
+test("Library pages 10 at a time with numbered pages and a range", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }), { viewport: { width: 1280, height: 900 } });
   const pagination = paginationOf(page);
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
-  assert.equal(await listedRows(page).count(), 25);
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
+  assert.equal(await listedRows(page).count(), 10);
   assert.equal(await pagination.getByRole("link", { name: "Page 1", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), null);
 
   await pagination.getByRole("link", { name: "Next", exact: true }).click();
-  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
-  assert.equal(new URL(page.url()).hash, "#/standards?page=2");
+  await pagination.getByText("11–20 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/library?page=2");
   assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), "page");
-  await page.getByRole("link", { name: /^Bulk rule 0026/ }).waitFor();
+  await page.getByRole("link", { name: /^Bulk rule 0011/ }).waitFor();
 
-  await pagination.getByRole("link", { name: "Page 3", exact: true }).click();
+  await pagination.getByRole("link", { name: "Page 6", exact: true }).click();
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
   assert.equal(await listedRows(page).count(), 10);
-  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).getAttribute("aria-current"), "page");
+  assert.equal(await pagination.getByRole("link", { name: "Page 6", exact: true }).getAttribute("aria-current"), "page");
 
   await pagination.getByRole("link", { name: "Previous", exact: true }).click();
-  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  await pagination.getByText("41–50 of 60", { exact: true }).waitFor();
   await page.goBack();
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
 });
 
 test("a filter change returns to page 1", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
-    { initialHash: "#/standards?page=2", viewport: { width: 1280, height: 900 } });
+    { initialHash: "#/library?page=2", viewport: { width: 1280, height: 900 } });
   const pagination = paginationOf(page);
-  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  await pagination.getByText("11–20 of 60", { exact: true }).waitFor();
   await page.getByRole("radiogroup", { name: "Kind", exact: true }).getByRole("radio", { name: "Rules", exact: true }).check();
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
-  assert.equal(new URL(page.url()).hash, "#/standards?kind=rule");
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/library?kind=rule");
 
-  await page.goto(new URL("#/standards?page=3", page.url()).href);
+  await page.goto(new URL("#/library?page=6", page.url()).href);
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
-  await page.getByRole("searchbox", { name: "Search standards" }).fill("bulk");
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
-  assert.equal(new URL(page.url()).hash, "#/standards?q=bulk");
+  await page.getByRole("searchbox", { name: "Search library" }).fill("bulk");
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/library?q=bulk");
 });
 
 test("a deep link past the last page shows the last page", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
-    { initialHash: "#/standards?page=9", viewport: { width: 1280, height: 900 } });
+    { initialHash: "#/library?page=9", viewport: { width: 1280, height: 900 } });
   const pagination = paginationOf(page);
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
-  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).getAttribute("aria-current"), "page");
+  assert.equal(await pagination.getByRole("link", { name: "Page 6", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await listedRows(page).count(), 10);
 });
 
 test("opening an item keeps the list on its page", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(60)) }),
-    { initialHash: "#/standards?page=2", viewport: { width: 1440, height: 900 } });
+    { initialHash: "#/library?page=3", viewport: { width: 1440, height: 900 } });
   await page.getByRole("link", { name: /^Bulk rule 0030/ }).click();
   const pagination = paginationOf(page);
-  await pagination.getByText("Page 2 of 3", { exact: true }).waitFor();
-  assert.match(new URL(page.url()).hash, /^#\/standards\/items\/rule%3Abulk%2Fr0030\?page=2$/);
+  await pagination.getByText("Page 3 of 6", { exact: true }).waitFor();
+  assert.match(new URL(page.url()).hash, /^#\/library\/items\/rule%3Abulk%2Fr0030\?page=3$/);
   assert.equal(await page.getByRole("link", { name: /^Bulk rule 0030/ }).getAttribute("aria-current"), "page");
-  assert.equal(await pagination.getByRole("link", { name: "Page 3", exact: true }).count(), 0, "the narrow list shows no number row");
+  assert.equal(await pagination.getByRole("link", { name: "Page 6", exact: true }).count(), 0, "the narrow list shows no number row");
   await pagination.getByRole("link", { name: "Next", exact: true }).click();
-  await pagination.getByText("Page 3 of 3", { exact: true }).waitFor();
-  assert.match(new URL(page.url()).hash, /^#\/standards\/items\/rule%3Abulk%2Fr0030\?page=3$/);
-  assert.equal(await page.getByRole("list", { name: "Standards items" }).getByRole("listitem").count(), 10);
+  await pagination.getByText("Page 4 of 6", { exact: true }).waitFor();
+  assert.match(new URL(page.url()).hash, /^#\/library\/items\/rule%3Abulk%2Fr0030\?page=4$/);
+  assert.equal(await page.getByRole("list", { name: "Library items" }).getByRole("listitem").count(), 10);
 });
 
 test("the pagination fits 320px", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(300)) }),
-    { initialHash: "#/standards?page=6", viewport: { width: 320, height: 720 }, hasTouch: true });
+    { initialHash: "#/library?page=15", viewport: { width: 320, height: 720 }, hasTouch: true });
   const pagination = paginationOf(page);
-  await pagination.getByText("126–150 of 300", { exact: true }).waitFor();
-  assert.equal(await pagination.getByRole("link", { name: "Page 12", exact: true }).count(), 1);
-  assert.equal(await pagination.getByRole("link", { name: "Page 9", exact: true }).count(), 0, "gaps collapse to an ellipsis");
+  await pagination.getByText("141–150 of 300", { exact: true }).waitFor();
+  assert.equal(await pagination.getByRole("link", { name: "Page 30", exact: true }).count(), 1);
+  assert.equal(await pagination.getByRole("link", { name: "Page 20", exact: true }).count(), 0, "gaps collapse to an ellipsis");
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme} reflow`);
-    const range = pagination.getByText("126–150 of 300", { exact: true });
+    const range = pagination.getByText("141–150 of 300", { exact: true });
     assert.ok(await range.evaluate(contrastAgainstSurface, "color") >= 4.5, `${theme} range contrast`);
   }
 });
 
 test("more than 2,000 rows says to refine the search", async (t) => {
   const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(2100)) }), { viewport: { width: 1280, height: 900 } });
-  await paginationOf(page).getByText("1–25 of 2000", { exact: true }).waitFor();
+  await paginationOf(page).getByText("1–10 of 2000", { exact: true }).waitFor();
   await page.getByText("Showing the first 2,000. Refine the search to see the rest.", { exact: true }).waitFor();
-  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 80", exact: true }).count(), 1);
-  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 81", exact: true }).count(), 0);
+  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 200", exact: true }).count(), 1);
+  assert.equal(await paginationOf(page).getByRole("link", { name: "Page 201", exact: true }).count(), 0);
 });
 
-test("Standards empty search offers one Clear search", async (t) => {
+test("Library empty search offers one Clear search", async (t) => {
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/items") return false;
       reply(res, 200, { items: [], next: null });
       return true;
     },
-  }), { initialHash: "#/standards?q=zzzzqq" });
+  }), { initialHash: "#/library?q=zzzzqq" });
   await page.getByText("No standards match “zzzzqq”.", { exact: true }).waitFor();
   const empty = page.locator(".empty-state");
   assert.equal(await empty.getByRole("button", { name: "Clear search", exact: true }).count(), 1);
@@ -1055,10 +1109,10 @@ test("Standards empty search offers one Clear search", async (t) => {
   assert.equal(await empty.evaluate((node) => getComputedStyle(node).borderStyle !== "dashed" && node.querySelector("svg, img") === null),
     true, "no dashed frame and no illustration");
   await empty.getByRole("button", { name: "Clear search", exact: true }).click();
-  await page.waitForURL(/#\/standards$/);
+  await page.waitForURL(/#\/library$/);
 });
 
-test("Standards emptied by the status filter alone offers one Clear filters", async (t) => {
+test("Library emptied by the status filter alone offers one Clear filters", async (t) => {
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/items") return false;
@@ -1067,17 +1121,17 @@ test("Standards emptied by the status filter alone offers one Clear filters", as
         approvedVersion: 1, etag: '"a"', draftAuthor: null, inReview: false }], next: null });
       return true;
     },
-  }), { initialHash: "#/standards?status=draft" });
+  }), { initialHash: "#/library?status=draft" });
   await page.getByText("No standards match these filters.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Clear filters", exact: true }).count(), 1, "one control named Clear filters");
   await page.locator(".empty-state").getByRole("button", { name: "Clear filters", exact: true }).click();
-  await page.waitForURL(/#\/standards$/);
-  await page.getByRole("region", { name: "Standards catalog" }).getByRole("link", { name: /^a\/approved / }).waitFor();
+  await page.waitForURL(/#\/library$/);
+  await page.getByRole("region", { name: "Library catalog" }).getByRole("link", { name: /^a\/approved / }).waitFor();
 });
 
 
 // Task 7 (L1, L2, I1-I8): one state strip and one pair of version columns tell draft and approved apart.
-test("the Standards list shows Approved and Draft columns, a quiet search and a right-aligned count", async (t) => {
+test("the Library list shows Approved and Draft columns, a quiet search and a right-aligned count", async (t) => {
   const row = (id, approvedVersion, draftVersion, inReview = false) => ({ key: `rule:${id}`, kind: "rule", id, summary: null,
     draftVersion, approvedVersion, etag: `"${id}"`, draftAuthor: null, inReview });
   const page = await openConsole(t, identityFixture({
@@ -1089,7 +1143,7 @@ test("the Standards list shows Approved and Draft columns, a quiet search and a 
       return true;
     },
   }), { viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  const catalog = page.getByRole("region", { name: "Standards catalog" });
+  const catalog = page.getByRole("region", { name: "Library catalog" });
   const both = catalog.getByRole("link", { name: "a/both Rule Approved v1 Draft v2 · in review", exact: true });
   const draftOnly = catalog.getByRole("link", { name: "b/draft-only Rule Not approved Draft v1", exact: true });
   const approvedOnly = catalog.getByRole("link", { name: "c/approved Rule Approved v3", exact: true });
@@ -1107,9 +1161,9 @@ test("the Standards list shows Approved and Draft columns, a quiet search and a 
     assert.ok(Math.abs(await x(link.getByText(draft, { exact: true })) - draftColumn) <= 1, `${draft} sits under Draft`);
   }
 
-  const search = catalog.getByRole("searchbox", { name: "Search standards", exact: true });
+  const search = catalog.getByRole("searchbox", { name: "Search library", exact: true });
   assert.equal(await search.getAttribute("placeholder"), "Search");
-  const label = await catalog.getByText("Search standards", { exact: true }).boundingBox();
+  const label = await catalog.getByText("Search library", { exact: true }).boundingBox();
   assert.ok(label.width <= 1 && label.height <= 1, "the label is for assistive tech only");
   const status = catalog.locator(".catalog-result-status");
   assert.equal((await status.textContent()).replace(/\s/gu, " "), "3 standards");
@@ -1136,7 +1190,7 @@ test("an item page tells draft and approved apart in one strip under the title",
       reply(res, 200, { ...ruleDetail(2, draft), review: { changeId: "c-1", version: 2 } });
       return true;
     },
-  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}` });
+  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/library/items/${encodeURIComponent(ruleKey)}` });
   const detail = page.getByRole("region", { name: "Item detail" });
   const title = detail.getByRole("heading", { level: 1, name: ruleItem.summary });
   await title.waitFor();
@@ -1146,7 +1200,7 @@ test("an item page tells draft and approved apart in one strip under the title",
   assert.ok((await approved.boundingBox()).y > (await title.boundingBox()).y, "the strip sits under the title");
   await approved.getByText("Approved v1", { exact: true }).waitFor();
   assert.equal(await approved.getByRole("link", { name: "View approved text" }).getAttribute("href"),
-    `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1`);
+    `#/library/items/${encodeURIComponent(ruleKey)}/versions/1`);
   await proposed.getByText("Draft v2 · in review", { exact: true }).waitFor();
   assert.equal(await proposed.getByRole("link", { name: "Open the Change" }).getAttribute("href"), "#/changes/c-1");
   await proposed.getByText("Changes: Body", { exact: true }).waitFor();
@@ -1203,7 +1257,7 @@ test("a version page is titled by the item and says which version it is", async 
       else return false;
       return true;
     },
-  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1` });
+  }), { viewport: { width: 1280, height: 900 }, initialHash: `#/library/items/${encodeURIComponent(ruleKey)}/versions/1` });
   const detail = page.getByRole("region", { name: "Item detail" });
   await detail.getByRole("heading", { level: 1, name: ruleItem.summary, exact: true }).waitFor();
   const kicker = detail.locator(".detail-kicker");
@@ -1213,10 +1267,25 @@ test("a version page is titled by the item and says which version it is", async 
   assert.equal(await detail.getByRole("link", { name: /^View approved v/ }).count(), 0);
   assert.equal(await detail.getByText("2099-12-01", { exact: true }).count(), 0, "Review by is a readable date");
 
-  await page.goto(new URL(`#/standards/items/${encodeURIComponent(ruleKey)}/versions/2`, page.url()).href);
+  await page.goto(new URL(`#/library/items/${encodeURIComponent(ruleKey)}/versions/2`, page.url()).href);
   await detail.getByRole("heading", { level: 1, name: "Current draft summary", exact: true }).waitFor();
   await kicker.getByText("Draft v2", { exact: true }).waitFor();
   await kicker.getByText("Proposed", { exact: true }).waitFor();
   assert.equal(await detail.getByRole("link", { name: "View approved v1", exact: true }).getAttribute("href"),
-    `#/standards/items/${encodeURIComponent(ruleKey)}/versions/1`);
+    `#/library/items/${encodeURIComponent(ruleKey)}/versions/1`);
+});
+
+test("the Library is the page name, its old address redirects, and it pages 10 at a time", async (t) => {
+  const page = await openConsole(t, identityFixture({ route: bulkRoute(bulkRules(12)) }), { initialHash: "#/standards?kind=rule", viewport: { width: 1280, height: 900 } });
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/library?kind=rule", "the old address is replaced");
+  assert.equal(await page.title(), "Library | Muster");
+  const link = page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Library", exact: true });
+  assert.equal(await link.getAttribute("aria-current"), "page");
+  const pagination = paginationOf(page);
+  await pagination.getByText("1–10 of 12", { exact: true }).waitFor();
+  assert.equal(await listedRows(page).count(), 10);
+  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await pagination.getByText("11–12 of 12", { exact: true }).waitFor();
+  assert.equal(await listedRows(page).count(), 2);
 });

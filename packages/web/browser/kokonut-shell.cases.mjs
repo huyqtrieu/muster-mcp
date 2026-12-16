@@ -170,5 +170,5 @@ test("empty Changes shows the empty state with a working action", async (t) => {
   await page.getByText("No changes have been submitted yet.", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole("link", { name: "New draft", exact: true }).click();
-  await page.waitForURL(/#\/standards\/new$/);
+  await page.waitForURL(/#\/library\/new$/);
 });

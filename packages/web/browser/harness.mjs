@@ -53,7 +53,7 @@ const viteServer = () => vite ??= createServer({
 });
 
 /** Each console gets its own origin and synthetic `/api`; everything else comes from the shared Vite server. */
-async function openConsole(t, routeApi, { initialHash = "#/standards", ...contextOptions } = {}) {
+async function openConsole(t, routeApi, { initialHash = "#/library", ...contextOptions } = {}) {
   const { middlewares } = await viteServer();
   const server = createHttpServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -109,6 +109,9 @@ function identityFixture({ devSignIn = false, persona = "member", mcpConnect = f
     }
     if (route && await route(req, res, url, role)) return;
     if (url.pathname === "/api/items" && role) return reply(res, 200, { items: [], next: null });
+    // Nothing links an item unless a case's route says so.
+    const usedBy = /^\/api\/items\/([^/]+)\/used-by$/u.exec(url.pathname);
+    if (usedBy && role) return reply(res, 200, { key: decodeURIComponent(usedBy[1]), usedBy: [] });
     return reply(res, 404, { error: "fixture_unexpected_request" });
   };
 }

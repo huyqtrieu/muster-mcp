@@ -4,7 +4,7 @@ import { matchesAny } from "./glob.ts";
 import { lintStandards, type LintDiagnostic } from "./lint.ts";
 import { resolveRules } from "./resolve.ts";
 import {
-  isSkillOrTemplate, snapshotCompatibility, usesGitWorkflow, usesNativeEffort, type AuthoredItem, type Snapshot,
+  isCommand, isSkillOrTemplate, snapshotCompatibility, usesGitWorkflow, usesLinks, usesNativeEffort, type AuthoredItem, type Snapshot,
 } from "./schema.ts";
 
 type Compiled<T> = T extends AuthoredItem ? T & { digest: string } : never;
@@ -93,7 +93,9 @@ export async function compileStandards(items: readonly AuthoredItem[], {
 
   const profiles = compiled.filter((item) => item.kind === "agent");
   // Each format is chosen only when needed, so other catalogs keep their bytes.
-  const compatibility = compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow
+  const compatibility = compiled.some(usesLinks) ? snapshotCompatibility.links
+    : compiled.some(isCommand) ? snapshotCompatibility.commands
+    : compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow
     : compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills
     : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
   const roles = Object.fromEntries(compiled.filter((item) => item.kind === "rule").flatMap((rule) => {
@@ -105,7 +107,7 @@ export async function compileStandards(items: readonly AuthoredItem[], {
     stacks: compiled.filter((item) => item.kind === "stack"),
     projects: compiled.filter((item) => item.kind === "project"),
     items: compiled.filter((item) => item.kind === "rule" || item.kind === "kit" || item.kind === "agent"
-      || item.kind === "skill" || item.kind === "template"),
+      || item.kind === "skill" || item.kind === "template" || item.kind === "command"),
     fixtures: compiled.filter((item) => item.kind === "fixture"),
   };
   validateFixtures(snapshot, diagnostics);

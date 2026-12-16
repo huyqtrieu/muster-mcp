@@ -1,36 +1,10 @@
-import { useMemo } from "react";
-import { useStore, type Edge, type ReactFlowInstance } from "@xyflow/react";
-import type { WorkflowItem } from "@std/core";
+import type { Edge, ReactFlowInstance } from "@xyflow/react";
 import { NODE_SIZE } from "./graph.ts";
 import type { StepNodeType } from "./StepNode.tsx";
 
 type Flow = ReactFlowInstance<StepNodeType, Edge>;
 type Area = { top: number; bottom: number; left: number; right: number };
 type Box = Area;
-
-/**
- * How tall the laid-out workflow is at 100%, from the saved step positions and each card's measured height, so the canvas
- * can be sized to it. A step being dragged counts where it was, so the canvas doesn't resize under the pointer.
- */
-export const useContentHeight = (item: WorkflowItem) => {
-  // One string, so the editor re-renders only when a card's height changes, not on every viewport move.
-  const heights = useStore((store) => [...store.nodeLookup.values()].map((node) => `${node.id}:${node.measured.height ?? ""}`).join("\n"));
-  return useMemo(() => {
-    if (!item.steps.length) return 0;
-    const measured = new Map(heights.split("\n").map((entry) => {
-      const at = entry.lastIndexOf(":");
-      return [entry.slice(0, at), Number(entry.slice(at + 1)) || NODE_SIZE.height] as const;
-    }));
-    let top = Infinity;
-    let bottom = -Infinity;
-    for (const step of item.steps) {
-      const y = item.layout?.[step.id]?.y ?? 0;
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y + (measured.get(step.id) ?? NODE_SIZE.height));
-    }
-    return bottom - top;
-  }, [item.steps, item.layout, heights]);
-};
 
 /** The lowest zoom at which a step card's text stays readable: 14px card text reads at 11.9px. */
 export const READABLE_ZOOM = 0.85;
@@ -51,10 +25,12 @@ export const recordExtent = (canvas: HTMLElement, box: Box | null) => {
 
 /**
  * The opening view, and Fit view: the whole workflow (steps, labels and loops) fitted into the part of the canvas the
- * palette, the view controls and an open drawer leave clear, at 85% to 100%. A workflow too wide for that even at 85%
- * opens at 85% from its first step, centred top to bottom, and the answer is false so the minimap can show the rest.
+ * palette, the toolbar, the view controls, the minimap and an open drawer leave clear, at 85% to 100%. A workflow too
+ * wide for that even at 85% opens at 85% from its first step, centred top to bottom, and the answer is false so the
+ * minimap can show the rest. With `minimap` false the minimap is off, so its room is kept only when the workflow doesn't
+ * fit, since the minimap then shows.
  */
-export const fitWorkflow = (flow: Flow, canvas: HTMLElement | null, animate = false): boolean => {
+export const fitWorkflow = (flow: Flow, canvas: HTMLElement | null, animate = false, minimap = false): boolean => {
   const nodes = flow.getNodes();
   if (!canvas || !nodes.length) return true;
   const steps = flow.getNodesBounds(nodes);
@@ -63,14 +39,17 @@ export const fitWorkflow = (flow: Flow, canvas: HTMLElement | null, animate = fa
     left: Math.min(steps.x, extra?.left ?? Infinity), top: Math.min(steps.y, extra?.top ?? Infinity),
     right: Math.max(steps.x + steps.width, extra?.right ?? -Infinity), bottom: Math.max(steps.y + steps.height, extra?.bottom ?? -Infinity),
   };
-  const area = viewArea(canvas, padding);
-  const frame = canvas.getBoundingClientRect();
-  const width = Math.max(area.right - area.left, 1);
-  const height = Math.max(area.bottom - area.top, 1);
   const contentWidth = Math.max(box.right - box.left, 1);
   const contentHeight = Math.max(box.bottom - box.top, 1);
-  const fit = Math.min(width / contentWidth, height / contentHeight);
+  const measure = (area: Area) => {
+    const width = Math.max(area.right - area.left, 1);
+    const height = Math.max(area.bottom - area.top, 1);
+    return { area, width, height, fit: Math.min(width / contentWidth, height / contentHeight) };
+  };
+  const open = measure(viewArea(canvas, padding));
+  const { area, width, height, fit } = minimap || open.fit < READABLE_ZOOM ? measure(viewArea(canvas, padding, { minimap: true })) : open;
   const fits = fit >= READABLE_ZOOM;
+  const frame = canvas.getBoundingClientRect();
   const zoom = fits ? Math.min(1, fit) : READABLE_ZOOM;
   const left = area.left - frame.left;
   const top = area.top - frame.top;
@@ -143,20 +122,20 @@ export const openArea = (canvas: HTMLElement, margin = 20, room = NODE_SIZE.widt
 };
 
 /**
- * The part of the canvas left clear for steps: `openArea`, less the step palette over its top and the view controls
- * along its bottom.
+ * The part of the canvas left clear for steps: `openArea`, less what lies over its top (the step palette, and the
+ * toolbar in full screen) and along its bottom (the view controls, and with `minimap` the minimap or the room it
+ * takes when it shows).
  */
-export const viewArea = (canvas: HTMLElement, margin = 20): Area => {
+export const viewArea = (canvas: HTMLElement, margin = 20, { minimap = false } = {}): Area => {
   const area = openArea(canvas, margin);
-  const palette = canvas.parentElement?.querySelector<HTMLElement>(".workflow-palette");
-  if (palette?.getClientRects().length) {
-    const box = palette.getBoundingClientRect();
-    if (box.bottom > area.top && box.top < area.bottom) area.top = Math.max(area.top, box.bottom + margin / 2);
+  const over = (element: Element | null | undefined) => element?.getClientRects().length ? element.getBoundingClientRect() : null;
+  const above = [over(canvas.parentElement?.querySelector(".workflow-palette")), over(canvas.closest(".workflow-editor")?.querySelector(".workflow-actions"))];
+  const below = [over(canvas.querySelector(".workflow-view-controls")), minimap ? over(canvas.querySelector(".workflow-minimap")) : null];
+  for (const box of above) {
+    if (box && box.bottom > area.top && box.top < area.bottom) area.top = Math.max(area.top, box.bottom + margin / 2);
   }
-  const controls = canvas.querySelector<HTMLElement>(".workflow-view-controls");
-  if (controls?.getClientRects().length) {
-    const box = controls.getBoundingClientRect();
-    if (box.top < area.bottom && box.bottom > area.top) area.bottom = Math.min(area.bottom, box.top - margin / 2);
+  for (const box of below) {
+    if (box && box.top < area.bottom && box.bottom > area.top) area.bottom = Math.min(area.bottom, box.top - margin / 2);
   }
   return area;
 };

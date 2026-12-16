@@ -308,7 +308,7 @@ test("15. a run from revision 4 without a pull-request step records no base bran
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   assert.equal(cli.success(f.start(elsewhere)), "Next step: plan (brief: steps/plan/BRIEF.md)\n");
   const state = f.state();
-  assert.equal(state.runbookRevision, 5);
+  assert.equal(state.runbookRevision, 6);
   assert.equal(Object.hasOwn(state, "baseBranch"), false);
   assert.equal(cli.success(f.plan()), "Next step: approve-plan\n");
   // A base branch added to a run that opens no pull request is refused like a missing one.

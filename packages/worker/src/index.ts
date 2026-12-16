@@ -3,7 +3,7 @@ import { authenticate, demoAvailable, endSession, publicIdentity, startSession, 
 import { getChange, listChanges, reviewChange, submitChange } from "./changes.ts";
 import { exportApproved } from "./approved.ts";
 import { ApiError, checkMutation } from "./http.ts";
-import { getItem, getItemVersion, listItems, saveDraft } from "./items.ts";
+import { getItem, getItemVersion, getUsedBy, listItems, saveDraft } from "./items.ts";
 import { listMembers, updateMember } from "./members.ts";
 
 export type App = { Bindings: Env; Variables: { actor: Actor } };
@@ -48,6 +48,7 @@ app.patch("/api/members/:email", async (c) => c.json(
 ));
 app.get("/api/items", async (c) => c.json(await listItems(c.env.DB, new URL(c.req.url).searchParams)));
 app.get("/api/items/:key", async (c) => c.json(await getItem(c.env.DB, c.req.param("key").normalize("NFC"))));
+app.get("/api/items/:key/used-by", async (c) => c.json(await getUsedBy(c.env.DB, c.req.param("key").normalize("NFC"))));
 app.get("/api/items/:key/versions/:version", async (c) => c.json(
   await getItemVersion(c.env.DB, c.req.param("key").normalize("NFC"), c.req.param("version")),
 ));

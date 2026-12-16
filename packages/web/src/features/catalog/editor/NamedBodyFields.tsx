@@ -1,11 +1,11 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { AuthoredItem } from "@std/core";
 import { kindNames } from "../../../shared/api/authoring.ts";
 import { TextField } from "../../../shared/ui/fields.tsx";
 import { Input } from "../../../shared/ui/primitives.tsx";
 
-/** Skills and Templates share one shape: a name, an ID, a description and a Markdown body. */
-export type NamedBodyItem = Extract<AuthoredItem, { kind: "skill" | "template" }>;
+/** Skills, Templates and Commands share one shape: a name, an ID, a description and a Markdown body (a Command adds an argument hint). */
+export type NamedBodyItem = Extract<AuthoredItem, { kind: "skill" | "template" | "command" }>;
 export type NamedBodyCopy = {
   intro: string;
   namePlaceholder: string;
@@ -14,6 +14,10 @@ export type NamedBodyCopy = {
   descriptionPlaceholder: string;
   bodyHint: string;
   bodyPlaceholder: string;
+  /** The body field's label; "Body" when absent. */
+  bodyLabel?: string;
+  /** Commands only: the line a client shows after the command name. */
+  argumentHint?: { hint: string; placeholder: string };
 };
 
 const bodyLimit = 20000;
@@ -25,8 +29,10 @@ const number = new Intl.NumberFormat("en-US");
 const idFromName = (name: string) => name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/[^a-z0-9]+/gu, "-").slice(0, idLimit).replace(/^-+|-+$/gu, "");
 
-export const NamedBodyFields = <Item extends NamedBodyItem>({ item, setItem, locked, copy }: {
+export const NamedBodyFields = <Item extends NamedBodyItem>({ item, setItem, locked, copy, children }: {
   item: Item; setItem: (item: Item) => void; locked: boolean; copy: NamedBodyCopy;
+  /** Fields that follow the body, such as the standards a Skill or Command links. */
+  children?: ReactNode;
 }) => {
   // The ID follows the name on a new draft until the author types their own; clearing it hands it back to the name.
   const [idFollowsName, setIdFollowsName] = useState(() => !locked && (item.id === "" || item.id === idFromName(item.name)));
@@ -53,8 +59,14 @@ export const NamedBodyFields = <Item extends NamedBodyItem>({ item, setItem, loc
     </div>}
     <TextField label="Description" value={item.description} rows={2} grow placeholder={copy.descriptionPlaceholder}
       hint={copy.descriptionHint} onChange={(description) => setItem({ ...item, description })} />
+    {item.kind === "command" && copy.argumentHint && <TextField label="Argument hint" value={item.argument_hint ?? ""} mono
+      placeholder={copy.argumentHint.placeholder} hint={copy.argumentHint.hint}
+      onChange={(hint) => {
+        const { argument_hint: _previous, ...rest } = item;
+        setItem((hint === "" ? rest : { ...rest, argument_hint: hint }) as Item);
+      }} />}
     <div className="field">
-      <label htmlFor={`${field}-body`}>Body</label>
+      <label htmlFor={`${field}-body`}>{copy.bodyLabel ?? "Body"}</label>
       <textarea id={`${field}-body`} className="field-grow source-input" rows={bodyLines} style={sizing} value={item.body}
         placeholder={copy.bodyPlaceholder} spellCheck={false} autoCapitalize="off" autoCorrect="off"
         aria-invalid={over || undefined} aria-describedby={`${field}-body-hint ${field}-body-count`}
@@ -64,5 +76,6 @@ export const NamedBodyFields = <Item extends NamedBodyItem>({ item, setItem, loc
         {number.format(length)} / {number.format(bodyLimit)} characters
       </small>
     </div>
+    {children}
   </section>;
 };

@@ -12,10 +12,16 @@ export const asRecord = (value: unknown) =>
 
 const fieldNames: Record<string, string> = {
   id: "ID", when: "Scope", review_by: "Review by", do_not_touch: "Do not touch", git: "Git workflow",
+  // The Templates a Skill, Command or Agent Profile links, as its editor names them.
+  templates: "Output format",
 };
-export const fieldLabel = (path: string[]) => path.map((key, index) =>
-  key === "tags" && path[index - 1] === "classification" ? "Discovery Tags" :
-    fieldNames[key] ?? visibleText(key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " "))).join(" · ");
+/** A Skill's or Command's rules are the Rules it links by ID; an Agent Profile's are globs that bind it to Rules for Briefs. */
+const linksRules = (kind: string | undefined) => kind === "skill" || kind === "command";
+export const fieldLabel = (path: string[], kind?: string) => path.length === 1 && path[0] === "rules" && linksRules(kind)
+  ? "Rules to follow first"
+  : path.map((key, index) =>
+    key === "tags" && path[index - 1] === "classification" ? "Discovery Tags" :
+      fieldNames[key] ?? visibleText(key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " "))).join(" · ");
 
 /** People read what an item says before how it is keyed, so content fields lead and identity fields trail. */
 const fieldOrder = ["summary", "body", "instructions", "done", "level", "when", "tasks", "keywords", "slot"];
@@ -24,11 +30,11 @@ export const fieldRank = (path: string[]) => {
   return index === -1 ? (path[0] === "kind" || path[0] === "id" ? 99 : 50) : index;
 };
 
-/** Skills and Templates are named documents: a name, a description and a Markdown body. */
-const isNamedBody = (item: AuthoredItem): item is Extract<AuthoredItem, { kind: "skill" | "template" }> =>
-  item.kind === "skill" || item.kind === "template";
+/** Skills, Templates and Commands are named documents: a name, a description and a Markdown body. */
+const isNamedBody = (item: AuthoredItem): item is Extract<AuthoredItem, { kind: "skill" | "template" | "command" }> =>
+  item.kind === "skill" || item.kind === "template" || item.kind === "command";
 
-/** What people call an item: a Rule's summary or a Skill's or Template's name, or null to fall back to the ID. */
+/** What people call an item: a Rule's summary or a Skill's, Template's or Command's name, or null to fall back to the ID. */
 export const itemTitle = (item: AuthoredItem) =>
   catalogSummaryText(item) ?? (isNamedBody(item) ? item.name.trim() || null : null);
 
@@ -60,9 +66,10 @@ const readingFields = ["body", "instructions", "description", "facts"];
 /** A Rule's scope fields are summarised once as "Applies to". */
 const ruleScopeFields = new Set(["when", "tasks", "keywords"]);
 
-const FieldValue = ({ path, value }: FieldEntry) => {
-  // IDs and branch names are shown literally, as code.
-  const literal = path.at(-1) === "id" || path[0] === "git";
+const FieldValue = ({ path, value, kind }: FieldEntry & { kind: string }) => {
+  // IDs, linked IDs and branch names are shown literally, as code.
+  const literal = path.at(-1) === "id" || path[0] === "git" ||
+    (path.length === 1 && (path[0] === "skills" || path[0] === "templates" || (path[0] === "rules" && linksRules(kind))));
   // A review date reads like every other date in the console.
   if (path[0] === "review_by" && typeof value === "string") return <>{displayDate(value)}</>;
   if (typeof value === "string") return literal ? <code>{visibleText(value)}</code> : <>{visibleText(value, true)}</>;
@@ -88,7 +95,7 @@ export const ItemRecord = ({ item, heading: Heading = "h3", titled = false }: {
   const named = isNamedBody(item);
   const summary = named ? item.name.trim() || undefined
     : typeof record.summary === "string" && record.summary.trim() ? record.summary : undefined;
-  // A Skill or Template says when it applies before the body that does the work.
+  // A Skill, Template or Command says when it applies before the body that does the work.
   const reading = (named ? ["description", "body"] : readingFields)
     .filter((key) => typeof record[key] === "string" && (record[key] as string).trim());
   const fields = flatten(record)
@@ -107,7 +114,7 @@ export const ItemRecord = ({ item, heading: Heading = "h3", titled = false }: {
     {summary && !titled && <Heading className="item-record-summary">{visibleText(summary)}</Heading>}
     {reading.map((key) => <div className="item-record-reading" key={key}>
       {(key !== "body" || !summary || named) && <p className="item-record-label">{fieldLabel([key])}</p>}
-      {/* A Skill or Template body is Markdown the agent reads as written, so it keeps its line breaks and indents. */}
+      {/* A Skill, Template or Command body is Markdown the agent reads as written, so it keeps its line breaks and indents. */}
       {named && key === "body"
         ? <SourceBlock label={`${kindNames[item.kind]} body`}>{visibleText(item.body, true)}</SourceBlock>
         : <p className="reading-text">{visibleText(record[key] as string, true)}</p>}
@@ -119,7 +126,7 @@ export const ItemRecord = ({ item, heading: Heading = "h3", titled = false }: {
         <div data-wide={scopeSummary(item).length > 48 || undefined}><dt>Applies to</dt><dd>{visibleText(scopeSummary(item))}</dd></div>
       </>}
       {fields.map((field) => <div key={JSON.stringify(field.path)} data-wide={wide(field.value) || undefined}>
-        <dt>{fieldLabel(field.path)}</dt><dd><FieldValue {...field} /></dd>
+        <dt>{fieldLabel(field.path, item.kind)}</dt><dd><FieldValue {...field} kind={item.kind} /></dd>
       </div>)}
     </dl>
   </div>;

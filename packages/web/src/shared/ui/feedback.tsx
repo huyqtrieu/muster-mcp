@@ -3,16 +3,13 @@ import { ApiError } from "../api/authoring.ts";
 import { visibleText } from "../text.ts";
 import { Button, Skeleton } from "./primitives.tsx";
 import { EmptyState } from "./kokonut/empty-state.tsx";
-import { Loader } from "./kokonut/loader.tsx";
 
 /**
- * A page or section that is still loading: Kokonut UI's quiet loader in the panel the content will fill. Inside a panel that
- * already frames it, `framed` is false: two skeleton records stand where the list will be, with the label for assistive tech.
+ * A short list that is still loading inside a section that already frames it: two skeleton records stand where the list
+ * will be, with the label for assistive tech. Pages and larger sections use their own shapes (shared/ui/skeletons.tsx).
  */
-export const Loading = ({ what, framed = true }: { what: string; framed?: boolean }) => framed ? (
-  <div className="panel loading-quiet"><Loader label={`Loading ${what}…`} /></div>
-) : (
-  <div className="loading-records" role="status">
+export const Loading = ({ what }: { what: string }) => (
+  <div className="loading-records" role="status" aria-busy="true">
     <span className="sr-only">{`Loading ${what}…`}</span>
     {[0, 1].map((row) => <div key={row} className="record" aria-hidden="true">
       <div className="record-primary">

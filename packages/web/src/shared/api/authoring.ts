@@ -1,4 +1,5 @@
 import type { AuthoredItem, Classification, LintDiagnostic } from "@std/core";
+import type { UsedByEntry } from "@std/core/authoring";
 
 export type TeamRole = "member" | "maintainer" | "admin";
 export type Identity = { email: string; role: TeamRole };
@@ -23,7 +24,16 @@ export const kindNames = {
   workflow: "Workflow",
   skill: "Skill",
   template: "Template",
+  command: "Command",
 } satisfies Record<Kind, string>;
+
+/** Each kind's name for one and for many, as counts and group headings say it. */
+export const kindPlurals = {
+  rule: ["Rule", "Rules"], agent: ["Agent Profile", "Agent Profiles"], stack: ["Stack", "Stacks"], kit: ["Kit", "Kits"],
+  project: ["Project", "Projects"], settings: ["Settings", "Settings"], fixture: ["Fixture", "Fixtures"],
+  workflow: ["Workflow", "Workflows"], skill: ["Skill", "Skills"], template: ["Template", "Templates"],
+  command: ["Command", "Commands"],
+} satisfies Record<Kind, [string, string]>;
 
 export const kindOptions = (Object.keys(kindNames) as Kind[]).map((value) => ({ value, label: kindNames[value] }));
 // Workflows are authored in the workflow editor, not as a new draft here.
@@ -71,6 +81,11 @@ export type ItemDetail = {
 export const itemPath = (key: string) => {
   return `/items/${encodeURIComponent(key)}`;
 };
+
+/** The Skills, Commands and Agent Profiles whose approved version or pending draft links an item. */
+export type { UsedByEntry };
+export type UsedByList = { key: string; usedBy: UsedByEntry[] };
+export const usedByPath = (key: string) => `${itemPath(key)}/used-by`;
 
 export type ChangeStatus = "open" | "approved" | "rejected";
 export type ChangeSummary = {

@@ -1,4 +1,5 @@
 import type { AuthoredItem } from "@std/core";
+import { LinkFields } from "./LinkFields.tsx";
 import { NamedBodyFields, type NamedBodyCopy } from "./NamedBodyFields.tsx";
 
 type Skill = Extract<AuthoredItem, { kind: "skill" }>;
@@ -14,4 +15,6 @@ const copy: NamedBodyCopy = {
 };
 
 export const SkillFields = ({ skill, setSkill, locked }: { skill: Skill; setSkill: (skill: Skill) => void; locked: boolean }) =>
-  <NamedBodyFields item={skill} setItem={setSkill} locked={locked} copy={copy} />;
+  <NamedBodyFields item={skill} setItem={setSkill} locked={locked} copy={copy}>
+    <LinkFields item={skill} setItem={setSkill} links={["rules", "templates"]} />
+  </NamedBodyFields>;

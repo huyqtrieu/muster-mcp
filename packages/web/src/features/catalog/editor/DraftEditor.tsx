@@ -1,4 +1,4 @@
-import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { isClassifiable, type AuthoredItem } from "@std/core";
 import { Braces, Save } from "lucide-react";
 import { AgentFields } from "./AgentFields.tsx";
@@ -13,6 +13,7 @@ import { SmoothTab, SmoothTabList, SmoothTabPanel, SmoothTabPanels, SmoothTabs }
 import { ProjectFields, projectSectionOf, projectSections, projectTabs, type ProjectSection } from "./ProjectFields.tsx";
 import { RuleFields, ruleSectionOf, ruleSections, type RuleSection } from "./RuleFields.tsx";
 import { SkillFields } from "./SkillFields.tsx";
+import { CommandFields } from "./CommandFields.tsx";
 import { TemplateFields } from "./TemplateFields.tsx";
 import { jsonSource, parseJson, visibleText } from "../../../shared/text.ts";
 import { Failure } from "../../../shared/ui/feedback.tsx";
@@ -81,7 +82,7 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
   const [source, setSource] = useState(() => jsonSource(initial));
   const isRule = initial.kind === "rule";
   const isProject = initial.kind === "project";
-  const hasFields = isRule || isProject || initial.kind === "agent" || initial.kind === "skill" || initial.kind === "template";
+  const hasFields = isRule || isProject || initial.kind === "agent" || initial.kind === "skill" || initial.kind === "template" || initial.kind === "command";
   const [mode, setMode] = useState<Mode>(isRule ? "content" : isProject ? "identity" : hasFields ? "fields" : "json");
   const showHistory = !!history && historyShown;
   const [busy, setBusy] = useState(false);
@@ -109,9 +110,25 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
     return approved && current && typeof current === "object" && !Array.isArray(current)
       ? changedFieldPaths(withoutEmptyFields(approved.item), withoutEmptyFields(current as AuthoredItem)) : undefined;
   }, [approved, parsed]);
-  const changedLabels = changedPaths ? [...new Set(changedPaths.map(fieldLabel))] : undefined;
+  const changedLabels = changedPaths ? [...new Set(changedPaths.map((path) => fieldLabel(path, initial.kind)))] : undefined;
   const changedSections = new Set<Mode>(changedPaths?.map(isProject ? projectSectionOf : ruleSectionOf));
   // The item page shows what differs in its state strip, outside the editor.
+  // At an editor 70rem wide the source preview sits beside the fields instead of in a fold (spec L5).
+  const formRef = useRef<HTMLFormElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const measure = () => {
+      const style = getComputedStyle(form);
+      const content = form.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      setWide(content >= 70 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(form);
+    return () => observer.disconnect();
+  }, []);
   const reportChanges = useRef(onChangedFields);
   useEffect(() => { reportChanges.current = onChangedFields; });
   const changedKey = changedLabels?.join("\n");
@@ -204,7 +221,7 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
   </section>;
 
   return <div className="flow">
-    <form className="panel flow draft-editor" aria-label={`${kindNames[initial.kind]} editor`}
+    <form ref={formRef} className="panel flow draft-editor" aria-label={`${kindNames[initial.kind]} editor`}
       aria-keyshortcuts="Control+S Meta+S"
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
@@ -213,6 +230,7 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
         }
       }}
       onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <div className="editor-body" data-wide={wide && !showHistory ? "" : undefined}>
       {(hasFields || history) ? <div className="flex min-w-0 flex-col"><SmoothTabs value={showHistory ? null : mode} onValueChange={changeMode}>
         <div className="editor-tab-row">
         <SmoothTabList aria-label="Editor mode" className="configuration-tabs">
@@ -246,6 +264,7 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
           <fieldset className="flow" disabled={busy || hashing} aria-label="Draft contents">
             {value.kind === "agent" && <AgentFields agent={value} setAgent={setValue} locked={!!existing} />}
             {value.kind === "skill" && <SkillFields skill={value} setSkill={setValue} locked={!!existing} />}
+            {value.kind === "command" && <CommandFields command={value} setCommand={setValue} locked={!!existing} />}
             {value.kind === "template" && <TemplateFields template={value} setTemplate={setValue} locked={!!existing} />}
             {classification}
           </fieldset>
@@ -253,6 +272,11 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
         <SmoothTabPanel value="json" className="editor-tab">{jsonEditor}</SmoothTabPanel>
       </SmoothTabPanels>}
       </SmoothTabs></div> : jsonEditor}
+      {wide && !showHistory && <aside className="editor-source" aria-label="Source preview">
+        <p className="editor-source-title"><Braces aria-hidden="true" />Preview source</p>
+        <SourceBlock label="Escaped draft source">{escaped}</SourceBlock>
+      </aside>}
+      </div>
       {!showHistory && <>
         {initial.kind === "kit" && <div className="actions">
           <Button variant="outline" type="button" disabled={busy || hashing} onClick={() => void refreshKit()}>
@@ -262,9 +286,9 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
         </div>}
         {kitMessage && <p className={kitMessage.ok ? "notice" : "notice error"}
           role={kitMessage.ok ? "status" : "alert"}>{visibleText(kitMessage.message)}</p>}
-        <SourceDisclosure label="Preview source">
+        {!wide && <SourceDisclosure label="Preview source">
           <SourceBlock label="Escaped draft source">{escaped}</SourceBlock>
-        </SourceDisclosure>
+        </SourceDisclosure>}
         {/* An untouched starter has nothing wrong yet; it just isn't finished. */}
         {(existing || hasUnsavedChanges) && <Diagnostics entries={diagnostics} title="Editor diagnostics" />}
         {stale ? <div className="notice error flow" role="alert">
@@ -272,7 +296,7 @@ export const DraftEditor = ({ ref, approved, initial, existing, justSaved, histo
             <p>This draft changed since you opened it. Your edits are still here.</p>
             <p>Copy anything you want to keep before replacing this editor with the latest saved draft.</p>
             <div><Button variant="outline" type="button" onClick={onReload}>Discard edits and load latest draft</Button></div>
-          </> : <p>An item with this kind and ID already exists. Choose a different ID or open the existing item from Standards.</p>}
+          </> : <p>An item with this kind and ID already exists. Choose a different ID or open the existing item from the Library.</p>}
         </div> : error !== undefined && <>
           <Failure error={error} />
           <Diagnostics entries={errorDiagnostics(error)} title="Server diagnostics" />

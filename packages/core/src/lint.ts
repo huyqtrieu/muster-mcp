@@ -83,6 +83,15 @@ function projectSectionSize(id: string, config: ProjectConfig): number {
   return size ? "PROJECT ".length + chars(id) + size : 0;
 }
 
+const namedBodyMessages = {
+  skill: { name: "Name the Skill.", description: "Describe when to use the Skill.", body: "Write the Skill's instructions." },
+  template: {
+    name: "Name the Template.", description: "Describe what the Template's output is for.",
+    body: "Write the format of the Template's output.",
+  },
+  command: { name: "Name the Command.", description: "Describe what the Command does.", body: "Write the Command's prompt." },
+} as const;
+
 function lintCaps(item: AuthoredItem, report: Report): void {
   const cap = (code: string, field: string, actual: number, limit: number, unit = "characters") => {
     if (actual > limit) report("error", code, field, `Limit to ${limit} ${unit} (found ${actual}).`);
@@ -144,21 +153,23 @@ function lintCaps(item: AuthoredItem, report: Report): void {
       break;
     case "skill":
     case "template":
+    case "command": {
+      const messages = namedBodyMessages[item.kind];
       // The console lists the item by name, so a name of spaces is no name.
-      if (item.name.trim() === "") {
-        report("error", `${item.kind}_name`, "name", item.kind === "skill" ? "Name the Skill." : "Name the Template.");
-      }
-      // A staged SKILL.md's front matter needs a real description, so blank is not enough.
-      if (item.description.trim() === "") {
-        report("error", `${item.kind}_description`, "description",
-          item.kind === "skill" ? "Describe when to use the Skill." : "Describe what the Template's output is for.");
-      }
-      if (item.body.trim() === "") {
-        report("error", `${item.kind}_body`, "body",
-          item.kind === "skill" ? "Write the Skill's instructions." : "Write the format of the Template's output.");
-      }
+      if (item.name.trim() === "") report("error", `${item.kind}_name`, "name", messages.name);
+      // A staged SKILL.md's or command file's front matter needs a real description, so blank is not enough.
+      if (item.description.trim() === "") report("error", `${item.kind}_description`, "description", messages.description);
+      if (item.body.trim() === "") report("error", `${item.kind}_body`, "body", messages.body);
       cap(`${item.kind}_body_limit`, "body", chars(item.body), 20000);
+      // The hint is one line of front matter in a native command file.
+      if (item.kind === "command" && item.argument_hint !== undefined) {
+        if (item.argument_hint.trim() === "" || /[\r\n]/u.test(item.argument_hint)) {
+          report("error", "command_argument_hint", "argument_hint", "Write the argument hint on one line, or leave it out.");
+        }
+        cap("command_argument_hint_limit", "argument_hint", chars(item.argument_hint), 100);
+      }
       break;
+    }
   }
 }
 
@@ -223,6 +234,58 @@ function lintSelectors(item: AuthoredItem, report: Report): void {
   }
 }
 
+/** What each link field holds, its limit and the code prefix it reports under. */
+const linkLimits = {
+  rules: { noun: "Rule", plural: "Rules", limit: 20 },
+  templates: { noun: "Template", plural: "Templates", limit: 5 },
+  skills: { noun: "Skill", plural: "Skills", limit: 10 },
+} as const;
+type LinkCatalog = {
+  rules: ReadonlySet<string> | null; templates: ReadonlySet<string> | null; skills: ReadonlySet<string> | null;
+  /** workspace: the IDs are every item in the workspace, drafts included, so an absent one is an error; catalog: the IDs
+   * are the catalog being compiled, where an absent one is delivered as not included, so it is a warning. */
+  scope: "workspace" | "catalog";
+};
+
+/** Native export writes the generated standards as this Skill, so an authored Skill can't take its ID. */
+const reservedSkillId = "team-standards";
+
+/**
+ * The Rules, Skills and Templates a Skill, Command or Agent Profile links: within limits, each once, and, when the catalog or
+ * the workspace is known, each one that exists. A link the compiled catalog lacks only warns: delivery never fails on it and
+ * lists it as not included. A link no item in the workspace has, drafts included, is an error at draft save.
+ */
+function lintLinks(item: AuthoredItem, catalog: LinkCatalog, compiled: boolean, report: Report): void {
+  // A draft can't take the ID; a catalog that already has it still compiles, and native export leaves that Skill out.
+  if (item.kind === "skill" && item.id === reservedSkillId) {
+    if (compiled) {
+      report("warning", "skill_reserved_id", "id", `The Skill ID ${reservedSkillId} is reserved for the generated team standards, ` +
+        "so native export leaves this Skill out. Choose another ID.");
+    } else {
+      report("error", "skill_reserved_id", "id",
+        `The Skill ID ${reservedSkillId} is reserved for the generated team standards. Choose another ID.`);
+    }
+  }
+  const fields = item.kind === "skill" || item.kind === "command" ? (["rules", "templates"] as const)
+    : item.kind === "agent" ? (["skills", "templates"] as const) : [];
+  for (const field of fields) {
+    const ids = (item as Partial<Record<typeof field, string[]>>)[field] ?? [];
+    const { noun, plural, limit } = linkLimits[field];
+    const code = `${item.kind}_${field.slice(0, -1)}`;
+    if (ids.length > limit) report("error", `${code}_limit`, field, `Link at most ${limit} ${plural} (found ${ids.length}).`);
+    const seen = new Set<string>();
+    const known = catalog[field];
+    ids.forEach((id, i) => {
+      if (seen.has(id)) report("error", `${code}_duplicate`, `${field}.${i}`, `${noun} ${id} is linked more than once.`);
+      else if (known && !known.has(id)) {
+        if (catalog.scope === "workspace") report("error", `${code}_unknown`, `${field}.${i}`, `No ${noun} ${id} in this workspace.`);
+        else report("warning", `${code}_unknown`, `${field}.${i}`, `No ${noun} ${id} in this catalog; delivery lists it as not included.`);
+      }
+      seen.add(id);
+    });
+  }
+}
+
 const stopWords = new Set(["a", "an", "the", "and", "or", "to", "of", "in", "add", "new"]);
 const nativeRoleTarget = 8; // OD6: use task tags or stacks for variants of the same Role.
 
@@ -260,11 +323,16 @@ function lintAdvisories(item: AuthoredItem, tasks: ReadonlySet<string> | undefin
 /**
  * Lint schema-validated items; `today` is an ISO date and defaults to the current UTC date. `catalog` says the items are
  * the whole catalog (a build or a pull), so a workflow step naming a Skill or Template it lacks is an error even when it has
- * none of that kind; a lone draft can't tell, so it skips that check.
+ * none of that kind, and a Skill, Command or Agent Profile linking one it lacks gets a warning; a lone draft can't tell, so it
+ * skips those checks. `workspace` lists the key (kind:id) of every item in the workspace, drafts included, so a draft save
+ * refuses a link to an ID no item has.
  */
-export function lintStandards(items: readonly AuthoredItem[], { today = new Date().toISOString().slice(0, 10), catalog = false }: {
+export function lintStandards(items: readonly AuthoredItem[], {
+  today = new Date().toISOString().slice(0, 10), catalog = false, workspace,
+}: {
   today?: string;
   catalog?: boolean;
+  workspace?: Iterable<string>;
 } = {}): LintDiagnostic[] {
   const settings = items.find((item) => item.kind === "settings");
   const tasks = settings && new Set(Object.keys(settings.tasks).map(normalizeText));
@@ -272,8 +340,15 @@ export function lintStandards(items: readonly AuthoredItem[], { today = new Date
   // A lone workflow (a draft lint on save) cannot tell which profiles exist, so it skips the missing-profile check.
   const agents = items.filter((item) => item.kind === "agent");
   const agentProfiles = agents.length ? new Set(agents.map(({ id }) => id)) : null;
-  const ids = (kind: "skill" | "template") => catalog ? new Set(items.flatMap((item) => item.kind === kind ? [item.id] : [])) : null;
+  const ids = (kind: "rule" | "skill" | "template") =>
+    catalog ? new Set(items.flatMap((item) => item.kind === kind ? [item.id] : [])) : null;
   const references = { agentProfiles, skills: ids("skill"), templates: ids("template") };
+  const known = workspace && new Set([...workspace, ...items.map((item) => `${item.kind}:${item.id}`)]);
+  const inWorkspace = (kind: "rule" | "skill" | "template") => known
+    ? new Set([...known].flatMap((key) => key.startsWith(`${kind}:`) ? [key.slice(kind.length + 1)] : [])) : null;
+  const links: LinkCatalog = known
+    ? { rules: inWorkspace("rule"), skills: inWorkspace("skill"), templates: inWorkspace("template"), scope: "workspace" }
+    : { rules: ids("rule"), skills: references.skills, templates: references.templates, scope: "catalog" };
   const diagnostics: LintDiagnostic[] = [];
   for (const item of items) {
     const report: Report = (severity, code, field, message) => {
@@ -283,6 +358,7 @@ export function lintStandards(items: readonly AuthoredItem[], { today = new Date
     lintCaps(item, report);
     lintSelectors(item, report);
     lintAdvisories(item, tasks, today, report);
+    lintLinks(item, links, catalog, report);
     if (item.kind === "workflow") diagnostics.push(...lintWorkflow(item, references));
     if (item.kind === "agent" && item.native) nativeRoles.add(item.id);
   }

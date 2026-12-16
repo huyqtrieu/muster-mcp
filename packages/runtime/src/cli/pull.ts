@@ -1,7 +1,7 @@
 import { isAbsolute, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { composeBrief, type Snapshot } from "../../../core/src/index.ts";
+import { composeBrief, renderDelivered, type Snapshot } from "../../../core/src/index.ts";
 import { readBriefAssignment } from "../brief-assignment.ts";
 import { readBundleStandards } from "../bundle-standards.ts";
 import { findRepository } from "../repository.ts";
@@ -9,11 +9,11 @@ import { readBundle } from "../workflow-handoff-checks.ts";
 import { localPath } from "../workflow-files.ts";
 import { workspaceItemText } from "../workflow-stage.ts";
 
-const usage = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>))";
+const usage = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id|command:id> | --role <role> (--path <file> | --task <text>))";
 
 /**
- * The full text of one Rule, or a Kit with its files, as REFERENCES.md heads them, or a Skill or Template as a bundle
- * stages it for a step.
+ * The full text of one Rule, or a Kit with its files, as REFERENCES.md heads them, a Skill or Template as a bundle
+ * stages it for a step, or a Command's prompt; a Skill or Command comes with the Rules and Templates it links.
  */
 function itemText(snapshot: Snapshot, requested: string): string {
   const find = (key: string) => snapshot.items.find(({ kind, id }) => kind !== "agent" && `${kind}:${id}` === key);
@@ -22,8 +22,9 @@ function itemText(snapshot: Snapshot, requested: string): string {
   const key = find(requested) || at < 0 ? requested : requested.slice(0, at);
   const item = find(key);
   if (item?.kind === "rule") return `### ${key}@${item.digest}\n\n${item.body}\n`;
-  if (item?.kind === "skill" || item?.kind === "template") return workspaceItemText(item);
-  if (item?.kind !== "kit") throw new Error(`No rule, kit, skill or template ${key} in this bundle's standards.`);
+  if (item?.kind === "skill" || item?.kind === "template") return workspaceItemText(item, snapshot.items);
+  if (item?.kind === "command") return `${renderDelivered(item, snapshot.items)}\n`;
+  if (item?.kind !== "kit") throw new Error(`No rule, kit, skill, template or command ${key} in this bundle's standards.`);
   const sections = [`### ${key}@${item.digest}`, `${item.name}\n${item.description}`,
     ...item.files.map(({ path, body }) => `#### ${path}\n\n${body}`)];
   return `${sections.join("\n\n")}\n`;
@@ -31,7 +32,7 @@ function itemText(snapshot: Snapshot, requested: string): string {
 
 /**
  * Answers a Brief's pull requests from the standards a bundle pinned: the Brief for a Role and a file with the run's
- * task, the Brief for a Role and another task, or one Rule, Kit, Skill or Template in full. Never contacts a server and
+ * task, the Brief for a Role and another task, or one Rule, Kit, Skill, Template or Command in full. Never contacts a server and
  * writes nothing.
  */
 export async function pull(args: string[]): Promise<void> {

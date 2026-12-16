@@ -105,6 +105,34 @@ test("std export --dir writes Skills and Templates back byte for byte", (t) => {
   assert.deepEqual(snapshot(rebuiltHome), original);
 });
 
+test("std export --dir writes Commands back byte for byte", (t) => {
+  const { cwd, home, standards, run } = workspace(t);
+  const path = "commands/review-pr.md";
+  const text = "---\nname: Review a pull request\ndescription: Review a pull request against the team standards.\n" +
+    'argument_hint: "[pr-number]"\n---\n\nReview pull request $ARGUMENTS.\n';
+  mkdirSync(join(standards, "commands"));
+  writeFileSync(join(standards, path), text);
+  success(run(["build", standards]));
+  const original = snapshot(home);
+  assert.equal(original.format, 6);
+  assert.equal(original.min_runtime, "0.0.5");
+  // This std reads the snapshots it builds.
+  const version = success(run(["--version"])).trim();
+  assert.ok(version.localeCompare(original.min_runtime, "en", { numeric: true }) >= 0, `${version} reads ${original.min_runtime}`);
+  const dest = join(cwd, "exported-source");
+  success(run(["export", "--dir", dest]));
+  assert.equal(readFileSync(join(dest, path), "utf8"), text);
+  const rebuiltHome = join(cwd, "rebuilt-home");
+  success(run(["build", dest], rebuiltHome));
+  assert.deepEqual(snapshot(rebuiltHome), original);
+
+  const lean = join(cwd, "lean");
+  success(run(["export", "--native-lean", lean]));
+  assert.equal(readFileSync(join(lean, ".claude/commands/review-pr.md"), "utf8"),
+    '---\ndescription: Review a pull request against the team standards.\nargument-hint: "[pr-number]"\n---\n\n' +
+    "Review pull request $ARGUMENTS.\n");
+});
+
 test("authored export preserves the Fixture prompt at the task-matching cutoff", (t) => {
   const { cwd, home, standards, run } = workspace(t);
   // Trimming the first line would bring the keyword inside the 8,000-character window.

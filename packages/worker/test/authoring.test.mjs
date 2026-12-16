@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { review, submit } from "../test-support/changes.mjs";
 import { read } from "../test-support/http.mjs";
-import { itemPath, keyFor, rule, save, skill, template, workflow } from "../test-support/items.mjs";
+import { command, itemPath, keyFor, rule, save, skill, template, workflow } from "../test-support/items.mjs";
 
 const postgres = process.env.STD_AUTHORING_BACKEND === "postgres";
 const { backend } = postgres
@@ -352,6 +352,98 @@ test("a Skill and a Template are saved, submitted and approved like other items"
     assert.deepEqual(stored.approved.item, item);
     assert.equal(stored.approved.version, 1);
   }
+});
+
+test("a Command is saved, submitted and approved, and the kind needs its migration", async (t) => {
+  const api = await backend(t, { withheldMigration: postgres ? "CommandKind1797400000000" : "command_kind" });
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const item = command("review-pr");
+  // The earlier schema refuses the command kind.
+  assert.equal((await save(api, member, item)).status, 500);
+  await api.applyWithheldMigration();
+  const saved = await read(await save(api, member, item));
+  assert.equal(saved.key, "command:review-pr");
+  const change = await read(await submit(api, member, [{ key: saved.key, etag: saved.draft.etag }]), 201);
+  await read(await review(api, maintainer, change.id, "approve"));
+  const stored = await read(await api.request(itemPath(saved.key), member));
+  assert.deepEqual(stored.approved.item, item);
+  assert.equal(stored.approved.version, 1);
+});
+
+test("a draft save refuses a link to an ID no item in the workspace has, drafts included", async (t) => {
+  const api = await backend(t);
+  const member = await api.signIn("member");
+  // Drafts only: a link to an item that exists only as a draft is accepted, and delivery lists it until it is approved.
+  for (const item of [rule("team/draft-rule"), template("pr-description"), skill("create-pr")]) await read(await save(api, member, item));
+  const linking = { ...skill("ship-it"), rules: ["team/draft-rule", "team/gone"], templates: ["pr-description", "create-pr"] };
+  const invalid = await read(await save(api, member, linking), 422);
+  assert.equal(invalid.error, "invalid_item");
+  assert.deepEqual(invalid.diagnostics.map(({ severity, code, field, message }) => [severity, code, field, message]), [
+    ["error", "skill_rule_unknown", "rules.1", "No Rule team/gone in this workspace."],
+    // A Skill with that ID is not a Template.
+    ["error", "skill_template_unknown", "templates.1", "No Template create-pr in this workspace."],
+  ]);
+  await read(await api.request(itemPath(keyFor(linking)), member), 404);
+  const command_ = { ...command("review-pr"), rules: ["team/missing"] };
+  assert.deepEqual((await read(await save(api, member, command_), 422)).diagnostics.map(({ code }) => code), ["command_rule_unknown"]);
+  const agent = {
+    kind: "agent", id: "reviewer", rules: ["team/**"], kits: [], brief_cap: 5000, done: ["List the findings."], skip: false,
+    instructions: "Review the change.", skills: ["create-pr", "ship-it"], templates: ["pr-description"],
+  };
+  assert.deepEqual((await read(await save(api, member, agent), 422)).diagnostics.map(({ code, field }) => [code, field]), [
+    ["agent_skill_unknown", "skills.1"],
+  ]);
+  const saved = await read(await save(api, member, { ...linking, rules: ["team/draft-rule"], templates: ["pr-description"] }));
+  assert.deepEqual(saved.warnings, []);
+  assert.deepEqual((await read(await save(api, member, { ...agent, skills: ["create-pr", "ship-it"] }))).warnings, []);
+});
+
+test("used by lists the Skills, Commands and Agent Profiles whose approved version or draft links an item", async (t) => {
+  const api = await backend(t);
+  const [member, maintainer] = await Promise.all(["member", "maintainer"].map(api.signIn));
+  const usedBy = async (key, identity = member, status = 200) => read(await api.request(`${itemPath(key)}/used-by`, identity), status);
+  const approve = async (saved) => {
+    const change = await read(await submit(api, member, saved.map(({ key, draft }) => ({ key, etag: draft.etag }))), 201);
+    await read(await review(api, maintainer, change.id, "approve"));
+  };
+  const base = [rule("team/paging"), rule("team/other"), template("pr-description")];
+  const stored = [];
+  for (const item of base) stored.push(await read(await save(api, member, item)));
+  const createPr = { ...skill("create-pr"), rules: ["team/paging"], templates: ["pr-description"] };
+  // Mentions the ID as text without linking it.
+  const mentions = { ...skill("mentions"), description: "team/paging", rules: ["team/other"] };
+  const reviewPr = command("review-pr");
+  const agent = {
+    kind: "agent", id: "reviewer", rules: ["team/**"], kits: [], brief_cap: 5000, done: ["List the findings."], skip: false,
+    instructions: "Review the change.", skills: ["create-pr"], templates: ["pr-description"],
+  };
+  for (const item of [createPr, mentions, reviewPr]) stored.push(await read(await save(api, member, item)));
+  await approve(stored);
+  stored.push(await read(await save(api, member, agent)));
+  assert.deepEqual(await usedBy("rule:team/paging"), { key: "rule:team/paging", usedBy: [
+    { key: "skill:create-pr", kind: "skill", id: "create-pr", in: "approved", approvedVersion: 1, draftVersion: 1, title: "Create a pull request" },
+  ] });
+
+  // A draft that adds the link, a draft that keeps it and a draft that drops it.
+  const reviewDraft = await read(await save(api, member, { ...reviewPr, rules: ["team/paging"] }, stored[5].draft.etag));
+  await read(await save(api, member, { ...createPr, name: "Open a pull request" }, stored[3].draft.etag));
+  await read(await save(api, member, { ...mentions, rules: ["team/other"], templates: [] }, stored[4].draft.etag));
+  assert.deepEqual((await usedBy("rule:team/paging")).usedBy, [
+    { key: "command:review-pr", kind: "command", id: "review-pr", in: "draft", approvedVersion: 1, draftVersion: 2, title: "Review a pull request" },
+    { key: "skill:create-pr", kind: "skill", id: "create-pr", in: "both", approvedVersion: 1, draftVersion: 2, title: "Create a pull request" },
+  ]);
+  await read(await save(api, member, { ...createPr, rules: ["team/other"] }, (await read(await api.request(itemPath("skill:create-pr"), member))).draft.etag));
+  assert.deepEqual((await usedBy("rule:team/paging")).usedBy.map((entry) => [entry.key, entry.in, entry.draftVersion]),
+    [["command:review-pr", "draft", 2], ["skill:create-pr", "approved", 3]]);
+  assert.equal(reviewDraft.draft.version, 2);
+
+  // A Template is used by Skills, Commands and Agent Profiles; a Skill by Agent Profiles; other kinds by nothing.
+  assert.deepEqual((await usedBy("template:pr-description")).usedBy.map((entry) => [entry.key, entry.in, entry.title]),
+    [["agent:reviewer", "draft", null], ["skill:create-pr", "both", "Create a pull request"]]);
+  assert.deepEqual((await usedBy("skill:create-pr", maintainer)).usedBy.map(({ key }) => key), ["agent:reviewer"]);
+  assert.deepEqual(await usedBy("agent:reviewer"), { key: "agent:reviewer", usedBy: [] });
+  await usedBy("rule:team/gone", member, 404);
+  assert.equal((await api.request(`${itemPath("rule:team/paging")}/used-by`)).status, 401);
 });
 
 test("a workflow draft with an invalid graph is rejected", async (t) => {
@@ -822,7 +914,7 @@ test("the Nest preview seed is complete and preserves edits when a demo persona 
   await api.seedPreview();
   const [admin, member] = await Promise.all(["admin", "member"].map(api.signIn));
   const { items } = await read(await api.request("/api/items", member));
-  assert.equal(items.length, 25);
+  assert.equal(items.length, 26);
   const key = "rule:demo/api/cursor-pagination";
   const example = await read(await api.request(itemPath(key), member));
   assert.equal(example.approved.version, 1);
@@ -830,7 +922,7 @@ test("the Nest preview seed is complete and preserves edits when a demo persona 
   const next = await read(await save(api, member, { ...example.draft.item, body: "A local preview edit." }, example.draft.etag));
   await read(await api.request("/api/members/member@example.test", { ...admin, method: "PATCH", json: { role: "member", disabled: true } }));
   const changes = await read(await api.request("/api/changes", admin));
-  assert.deepEqual(changes.changes.map(({ status }) => status).sort(), ["approved", "approved", "approved", "approved", "approved", "approved", "open", "open", "open", "rejected"]);
+  assert.deepEqual(changes.changes.map(({ status }) => status).sort(), ["approved", "approved", "approved", "approved", "approved", "approved", "approved", "open", "open", "open", "rejected"]);
   await api.seedPreview();
   assert.deepEqual(await read(await api.request("/api/changes", admin)), changes);
   assert.deepEqual((await read(await api.request(itemPath(key), admin))).draft, next.draft);

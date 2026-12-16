@@ -91,7 +91,8 @@ async function seed(member, reviewer) {
     }
   }
 
-  const examples = new Map(fixtures.items.map((item) => [keyFor(item), item]));
+  // The Worker preview has no Classification, so labels and the classification on items belong to the Nest preview only.
+  const examples = new Map(fixtures.items.map(({ classification: _classification, ...item }) => [keyFor(item), item]));
   const drafts = new Map();
   for (const item of examples.values()) {
     const draft = await save(item);

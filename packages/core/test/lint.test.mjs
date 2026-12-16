@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { authoredItemSchema, lintStandards, loadStandards } from "@std/core";
-import { goldenStandards, skill, template } from "../test-support/fixtures.mjs";
+import { command, goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 
 const corpus = new URL("../../../fixtures/lint/", import.meta.url);
 const fixture = (group, path) => ({
@@ -183,7 +183,7 @@ test("lint accepts the complete synthetic golden package without diagnostics", a
 });
 
 test("lint requires a Skill or Template body of 1 to 20,000 characters", () => {
-  for (const item of [skill(), template()]) {
+  for (const item of [skill(), template(), command()]) {
     assert.deepEqual(lintStandards([item]), [], item.kind);
     for (const [body, code] of [["", `${item.kind}_body`], [" \n\t", `${item.kind}_body`],
       ["x".repeat(20001), `${item.kind}_body_limit`], ["😀".repeat(20001), `${item.kind}_body_limit`]]) {
@@ -196,7 +196,7 @@ test("lint requires a Skill or Template body of 1 to 20,000 characters", () => {
 });
 
 test("lint requires a Skill or Template name that is not blank", () => {
-  for (const item of [skill(), template()]) {
+  for (const item of [skill(), template(), command()]) {
     for (const name of [" ", " \n\t"]) {
       const errors = lintStandards([{ ...item, name }]).filter(({ severity }) => severity === "error");
       assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
@@ -206,7 +206,7 @@ test("lint requires a Skill or Template name that is not blank", () => {
 });
 
 test("lint requires a Skill or Template description that is not blank", () => {
-  for (const item of [skill(), template()]) {
+  for (const item of [skill(), template(), command()]) {
     for (const description of [" ", " \n\t"]) {
       const errors = lintStandards([{ ...item, description }]).filter(({ severity }) => severity === "error");
       assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
@@ -216,7 +216,7 @@ test("lint requires a Skill or Template description that is not blank", () => {
 });
 
 test("Skill and Template IDs are one lowercase-hyphen segment of at most 64 characters", () => {
-  for (const make of [skill, template]) {
+  for (const make of [skill, template, command]) {
     const kind = make().kind;
     for (const id of ["create-pr", "a", "pr2", "x".repeat(64)]) {
       assert.ok(authoredItemSchema.safeParse(make({ id })).success, `${kind} ${id}`);
@@ -230,6 +230,25 @@ test("Skill and Template IDs are one lowercase-hyphen segment of at most 64 char
     for (const invalid of [{ name: "" }, { name: "n".repeat(121) }, { description: undefined }, { body: undefined }, { extra: true }]) {
       assert.equal(authoredItemSchema.safeParse(make(invalid)).success, false, `${kind} ${JSON.stringify(invalid)}`);
     }
+  }
+});
+
+test("lint names the Command in plain language", () => {
+  const messages = (fields) => lintStandards([command(fields)]).filter(({ severity }) => severity === "error")
+    .map(({ code, field, message }) => [code, field, message]);
+  assert.deepEqual(messages({ name: " " }), [["command_name", "name", "Name the Command."]]);
+  assert.deepEqual(messages({ description: " " }), [["command_description", "description", "Describe what the Command does."]]);
+  assert.deepEqual(messages({ body: " " }), [["command_body", "body", "Write the Command's prompt."]]);
+});
+
+test("lint keeps a Command's argument hint to one short line", () => {
+  assert.deepEqual(lintStandards([command({ argument_hint: undefined })]), []);
+  assert.deepEqual(lintStandards([command({ argument_hint: "a".repeat(100) })]), []);
+  for (const [argument_hint, code] of [["", "command_argument_hint"], [" ", "command_argument_hint"],
+    ["[pr]\n[branch]", "command_argument_hint"], ["a".repeat(101), "command_argument_hint_limit"]]) {
+    const errors = lintStandards([command({ argument_hint })]).filter(({ severity }) => severity === "error");
+    assert.deepEqual(errors.map((error) => [error.code, error.kind, error.id, error.field]),
+      [[code, "command", "review-pr", "argument_hint"]], JSON.stringify(argument_hint));
   }
 });
 

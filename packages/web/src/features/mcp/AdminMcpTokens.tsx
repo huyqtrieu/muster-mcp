@@ -6,7 +6,8 @@ import type { RegisterDepartureGuard } from "../../app/use-workspace-navigation.
 import { request, type Identity } from "../../shared/api/authoring.ts";
 import { Button, ChoiceSelect, Input } from "../../shared/ui/primitives.tsx";
 import { displayDate, visibleText } from "../../shared/text.ts";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { TokenRowsSkeleton } from "../../shared/ui/skeletons.tsx";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { HoldButton } from "../../shared/ui/kokonut/hold-button.tsx";
 import { useToast } from "../../shared/ui/kokonut/promise-toast.tsx";
@@ -251,7 +252,7 @@ export const AdminMcpTokens = ({ registerDepartureGuard }: { registerDepartureGu
         </AlertDialog.Portal>
       </AlertDialog.Root>
       {"error" in state ? <Failure error={state.error} retry={reload} /> :
-        listed === undefined ? <Loading what="active tokens" framed={false} /> : tokens.length === 0
+        listed === undefined ? <TokenRowsSkeleton admin /> : tokens.length === 0
           ? <EmptyState framed={false} title="No active tokens."
             description="Issue one above for a member whose MCP client needs read access." /> : <>
             <p id={revokeWarningId} className="muted">Revoking a token cuts off the MCP clients using it at once. It can’t be undone.</p>

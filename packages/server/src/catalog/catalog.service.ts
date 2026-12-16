@@ -1,8 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { isClassifiable, type AuthoredItem } from "@std/core";
-import { ApiError, itemKey, keyFor, lintAuthoredItems, needsVocabulary, parseCatalogQuery, parseItem, versionContent } from "@std/core/authoring";
+import { isClassifiable, linkedKeys, type AuthoredItem } from "@std/core";
+import {
+  ApiError, itemKey, keyFor, lintAuthoredItems, needsVocabulary, parseCatalogQuery, parseItem, usedByFrom, usedByQuery, versionContent,
+  type LinkingVersionRow,
+} from "@std/core/authoring";
 import { decodeCatalogSummary, readCatalogPage } from "@std/core/catalog";
-import { DataSource } from "typeorm";
+import { DataSource, In } from "typeorm";
 import type { Actor } from "../auth/actor.ts";
 import { AuthService } from "../auth/auth.service.ts";
 import { liveReviewItems } from "../changes/live-review.ts";
@@ -81,6 +84,22 @@ export class CatalogService {
     };
   }
 
+  /** The Skills, Commands and Agent Profiles whose approved version or pending draft links the item. */
+  async usedBy(key: string) {
+    if (key.includes("\0") || !(await this.db.manager.existsBy(Items, { key }))) throw new ApiError(404, "not_found");
+    const query = usedByQuery(key);
+    if (!query) return { key, usedBy: [] };
+    // Only current versions that contain the ID's JSON text are read; usedByFrom keeps the ones that link it.
+    const rows = await this.db.getRepository(Items).createQueryBuilder("i")
+      .innerJoin(Versions.options.name, "v", "v.itemKey = i.key AND v.version IN (i.draftVersion, i.approvedVersion)")
+      .select("i.key", "key").addSelect("i.kind", "kind").addSelect("i.id", "id")
+      .addSelect("i.draftVersion", "draftVersion").addSelect("i.approvedVersion", "approvedVersion")
+      .addSelect("v.version", "version").addSelect("v.body", "body")
+      .where("i.kind IN (:...kinds)", { kinds: query.kinds }).andWhere("strpos(v.body, :needle) > 0", { needle: query.needle })
+      .getRawMany<LinkingVersionRow>();
+    return { key, usedBy: usedByFrom(key, rows) };
+  }
+
   async version(key: string, value: string) {
     const version = Number(value);
     if (key.includes("\0") || !/^[1-9]\d*$/u.test(value) || version > 2_147_483_647) {
@@ -101,7 +120,12 @@ export class CatalogService {
     const now = new Date();
     return this.auth.mutate(actor, async (tx) => {
       const vocabulary = needsVocabulary([item]) ? await this.approved.get("settings:settings", tx) : null;
-      const warnings = lintAuthoredItems([item], vocabulary?.item);
+      // An item that links others is checked against the workspace, drafts included: only the keys it links are read.
+      const links = linkedKeys(item);
+      const workspace = links.length
+        ? (await tx.find(Items, { select: { key: true }, where: { key: In(links) } })).map(({ key }) => key)
+        : undefined;
+      const warnings = lintAuthoredItems([item], vocabulary?.item, workspace);
       if (classification) await checkRegisteredLabels(tx, classification);
 
       let version: number;

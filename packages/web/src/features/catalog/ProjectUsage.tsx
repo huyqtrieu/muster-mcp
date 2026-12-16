@@ -11,7 +11,7 @@ export const ProjectUsage = ({ projectId }: { projectId: string }) => {
   const fixtures = snapshot?.fixtures.filter((fixture) => fixture.project === projectId) ?? [];
   return <section className="project-usage" aria-labelledby="project-usage-heading">
     <h2 id="project-usage-heading" className="section-heading">Used by this Project</h2>
-    {"loading" in state ? <Loading what="approved standards" framed={false} />
+    {"loading" in state ? <Loading what="approved standards" />
       : "error" in state ? <Failure error={state.error} retry={state.retry} />
       : !snapshot ? <Failure error={new Error("The approved standards don’t compile.")} fallback="The approved standards don’t compile, so usage can’t be shown." />
       : <>

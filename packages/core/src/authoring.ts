@@ -21,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-export const itemKinds = z.enum(["rule", "stack", "kit", "agent", "project", "settings", "fixture", "workflow", "skill", "template"]);
+export const itemKinds = z.enum(["rule", "stack", "kit", "agent", "project", "settings", "fixture", "workflow", "skill", "template", "command"]);
 export const keyFor = ({ kind, id }: Pick<AuthoredItem, "kind" | "id">) => `${kind}:${id}`;
 export const itemKeyShape = z.string().max(1024)
   .regex(new RegExp(`^(?:${itemKinds.options.join("|")}):[^:\\u0000]+$`, "u"));
@@ -93,10 +93,16 @@ export function needsVocabulary(items: AuthoredItem[]) {
     || (item.kind === "agent" && item.default_task !== undefined)) && !items.some(({ kind }) => kind === "settings");
 }
 
-export function lintAuthoredItems(items: AuthoredItem[], approved?: AuthoredItem) {
+/**
+ * Lint drafts before they are saved; errors refuse the save. `approved` is the approved Settings item, for the task
+ * vocabulary. `workspace` lists the key of every item in the workspace, drafts included, for items that link others, so a
+ * link to an ID no item has is refused.
+ */
+export function lintAuthoredItems(items: AuthoredItem[], approved?: AuthoredItem, workspace?: Iterable<string>) {
+  const options = workspace ? { workspace } : {};
   const diagnostics = approved
-    ? lintStandards([...items, approved]).filter(({ kind }) => kind !== "settings")
-    : lintStandards(items);
+    ? lintStandards([...items, approved], options).filter(({ kind }) => kind !== "settings")
+    : lintStandards(items, options);
   const errors = diagnostics.filter(({ severity }) => severity === "error");
   if (errors.length) throw new ApiError(422, "invalid_item", "Resolve the lint errors before saving.", errors.slice(0, 50));
   return diagnostics.slice(0, 50);
@@ -121,4 +127,66 @@ export async function versionContent(item: AuthoredItem) {
     }
   }
   return { etag: `"${crypto.randomUUID()}"`, body: JSON.stringify(item), digest: await digest(item) };
+}
+
+/** The kinds that can link an item of each kind, and the field each links it in. */
+const linkedFrom: Partial<Record<string, Partial<Record<UsedByEntry["kind"], "rules" | "skills" | "templates">>>> = {
+  rule: { skill: "rules", command: "rules" },
+  template: { skill: "templates", command: "templates", agent: "templates" },
+  skill: { agent: "skills" },
+};
+
+/**
+ * One Skill, Command or Agent Profile that links an item, and where: in its approved version, in its draft not yet
+ * approved, or in both. title is a Skill's or Command's name, else null.
+ */
+export type UsedByEntry = {
+  key: string; kind: "skill" | "command" | "agent"; id: string; in: "approved" | "draft" | "both";
+  approvedVersion: number | null; draftVersion: number | null; title: string | null;
+};
+
+/** A current version (draft or approved) of an item that may link another, as a backend reads it. */
+export type LinkingVersionRow = {
+  key: string; kind: string; id: string; draftVersion: number | null; approvedVersion: number | null; version: number; body: string;
+};
+
+/**
+ * What a backend reads to answer "used by" for an item key: the kinds that can link it and text every version that links
+ * it contains (the ID as a JSON string), so a query can skip the rest. Null for a kind nothing links.
+ */
+export function usedByQuery(key: string): { kinds: string[]; needle: string } | null {
+  const split = key.indexOf(":");
+  const sources = linkedFrom[key.slice(0, split)];
+  return sources ? { kinds: Object.keys(sources), needle: JSON.stringify(key.slice(split + 1)) } : null;
+}
+
+/**
+ * The Skills, Commands and Agent Profiles whose approved version or draft not yet approved links the item, by key, from
+ * the current versions a backend read with usedByQuery. A version only mentioning the ID elsewhere is not a link.
+ */
+export function usedByFrom(key: string, rows: readonly LinkingVersionRow[]): UsedByEntry[] {
+  const split = key.indexOf(":");
+  const [kind, id] = [key.slice(0, split), key.slice(split + 1)];
+  const sources = linkedFrom[kind] ?? {};
+  const found = new Map<string, UsedByEntry & { approved: boolean; draft: boolean }>();
+  for (const row of rows) {
+    const field = sources[row.kind as UsedByEntry["kind"]];
+    const item = JSON.parse(row.body) as Record<string, unknown>;
+    const ids = field ? item[field] : undefined;
+    if (!Array.isArray(ids) || !ids.includes(id)) continue;
+    const approved = row.version === row.approvedVersion;
+    const draft = row.version === row.draftVersion && row.draftVersion !== row.approvedVersion;
+    if (!approved && !draft) continue;
+    const entry = found.get(row.key) ?? {
+      key: row.key, kind: row.kind as UsedByEntry["kind"], id: row.id, in: "approved", approvedVersion: row.approvedVersion,
+      draftVersion: row.draftVersion, title: null, approved: false, draft: false,
+    };
+    entry.approved ||= approved;
+    entry.draft ||= draft;
+    // The approved version's name is the one agents see; a draft's stands in until one is approved.
+    if (approved || entry.title === null) entry.title = typeof item.name === "string" && item.name.trim() ? item.name.trim() : null;
+    found.set(row.key, entry);
+  }
+  return [...found.values()].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    .map(({ approved, draft, ...entry }) => ({ ...entry, in: approved && draft ? "both" : approved ? "approved" : "draft" }));
 }

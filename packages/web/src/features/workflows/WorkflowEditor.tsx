@@ -4,14 +4,16 @@ import { Menu } from "@base-ui/react/menu";
 import { readLegacyInput, type WorkflowItem } from "@std/core";
 import { ReactFlowProvider, useReactFlow, type Edge } from "@xyflow/react";
 import {
-  ArrowLeft, Bot, ClipboardPaste, Command as CommandIcon, Copy, Download, Ellipsis, Info, Keyboard, ListChecks, Map as MapIcon, Maximize, Network, Pencil, Redo2,
-  Save, Send, Trash2, Undo2, UserCheck, X, ZoomIn, ZoomOut, type LucideIcon,
+  ArrowLeft, Bot, ClipboardPaste, Command as CommandIcon, Copy, Download, Ellipsis, Info, Keyboard, ListChecks, Map as MapIcon, Maximize, Maximize2,
+  Minimize2, Network, Pencil, Redo2, Save, Send, Trash2, Undo2, UserCheck, X, ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, canAuthor, isActor, itemPath, request } from "../../shared/api/authoring.ts";
 import type { Identity, ItemDetail, SavedDraft } from "../../shared/api/authoring.ts";
 import { links, routePath } from "../../app/routes.ts";
 import type { RegisterDepartureGuard } from "../../app/use-workspace-navigation.ts";
+import { useFullScreen } from "../../app/WorkspaceShell.tsx";
+import { useWindowFill } from "../../shared/hooks/use-window-fill.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { Diagnostics, errorDiagnostics } from "../../shared/standards/diagnostics.tsx";
 import { kindIcons } from "../../shared/standards/kind-icons.ts";
@@ -39,7 +41,7 @@ import { AddStepMenu, newStep, Palette } from "./Palette.tsx";
 import { mod, ShortcutSheet } from "./Shortcuts.tsx";
 import { stepTypes, type StepNodeType, type StepType } from "./StepNode.tsx";
 import { stepIssues, ValidationPanel, workflowDiagnostics, type IssueTarget } from "./ValidationPanel.tsx";
-import { centreOn, fitAll, fitWorkflow, motion, panIntoView, useContentHeight, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
+import { centreOn, fitAll, fitWorkflow, motion, panIntoView, viewArea, zoomIn, zoomOut, zoomTo } from "./view.ts";
 
 type EditorProps = { identity: Identity; registerDepartureGuard: RegisterDepartureGuard };
 
@@ -52,7 +54,7 @@ type NewWorkflowProps = { itemKey: null; starter: WorkflowItem; baseline?: Workf
 export const WorkflowEditor = (props: EditorProps & ({ itemKey: string } | NewWorkflowProps)) => {
   const { identity, registerDepartureGuard } = props;
   return <>
-    <div><a className="detail-link" href={links.workflows}><ArrowLeft size={15} aria-hidden="true" />Back to workflows</a></div>
+    <div className="workflow-back"><a className="detail-link" href={links.workflows}><ArrowLeft size={15} aria-hidden="true" />Back to workflows</a></div>
     {props.itemKey === null
       ? <EditorWorkspace initial={props.starter} baseline={props.baseline} onChangeIdentity={props.onChangeIdentity}
         identity={identity} registerDepartureGuard={registerDepartureGuard} />
@@ -145,7 +147,24 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
   const flow = useReactFlow<StepNodeType, Edge>();
   const { screenToFlowPosition } = flow;
   const canvasRef = useRef<HTMLDivElement>(null);
-  const contentHeight = useContentHeight(item);
+  // The canvas runs from wherever the toolbar leaves it to the window's bottom, whatever shows above it.
+  const editorRef = useRef<HTMLDivElement>(null);
+  useWindowFill(editorRef, ".workflow-canvas");
+  const { fullScreen, setFullScreen } = useFullScreen();
+  const toggleFullScreen = () => setFullScreen(!fullScreen);
+  // Full screen belongs to this editor: leaving it (another page, another workflow) brings the shell back.
+  useEffect(() => () => setFullScreen(false), [setFullScreen]);
+  // In full screen the toolbar floats over the canvas, and the palette and the drawer sit below it.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const bar = editor?.querySelector<HTMLElement>(".workflow-bar");
+    if (!editor || !bar) return;
+    const observer = new ResizeObserver(() => editor.style.setProperty("--workflow-bar-height", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+  /** Whether the validation findings list shows under the toolbar. */
+  const [findingsOpen, setFindingsOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [focusStep, setFocusStep] = useState<string>();
   const [viewRequest, setViewRequest] = useState<{ fit: "start" | "all" }>();
@@ -359,10 +378,19 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
   /**
    * The opening view, Fit view and the view after auto-layout: the whole workflow at 85% to 100%. One too wide for that
    * opens from its first step, and the minimap shows (for this visit, not as the saved preference) so the rest can be found.
+   * Either way the steps are placed clear of the minimap.
    */
   const fitView = (animate = true) => {
-    if (!fitWorkflow(flow, canvasRef.current, animate)) setMinimap(true);
+    if (!fitWorkflow(flow, canvasRef.current, animate, minimap)) setMinimap(true);
   };
+  // Entering or leaving full screen resizes the canvas, so the view is fitted again once the new size is laid out.
+  const fittedScreen = useRef(fullScreen);
+  useEffect(() => {
+    if (fittedScreen.current === fullScreen) return;
+    fittedScreen.current = fullScreen;
+    const frame = requestAnimationFrame(() => fitView());
+    return () => cancelAnimationFrame(frame);
+  });
   const toggleMinimap = () => setMinimap((shown) => {
     store(minimapKey, shown ? null : "shown");
     return !shown;
@@ -385,14 +413,15 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
     const selector = "step" in target ? `.react-flow__node[data-id="${CSS.escape(target.step)}"]`
       : `.react-flow__edge[data-id="${CSS.escape(target.edge)}"]`;
     canvasRef.current?.querySelector<HTMLElement | SVGElement>(selector)?.focus({ preventScroll: true });
-    // Below 75rem the panel sits under the canvas, so bring the canvas back on screen.
+    // On a window too short for the whole canvas the page scrolls, so bring the canvas back on screen.
     canvasRef.current?.scrollIntoView({ block: "nearest", behavior: motion() ? "smooth" : "auto" });
   };
 
   const save = async () => {
     if (busy) return;
     if (blocked) {
-      // Saving from the keyboard while errors block it moves to the first finding instead.
+      // Saving from the keyboard while errors block it opens the findings and moves to the first one instead.
+      setFindingsOpen(true);
       requestAnimationFrame(() =>
         (document.querySelector<HTMLElement>("button.workflow-validation-row") ?? document.querySelector<HTMLElement>(".workflow-validation"))?.focus());
       return;
@@ -418,6 +447,8 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       else setSaved(result);
     } catch (error) {
       setError(error);
+      // What went wrong is reported above the toolbar, which full screen hides.
+      setFullScreen(false);
     } finally {
       setBusy(false);
     }
@@ -490,9 +521,12 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
         return;
       }
       if (event.key === "Escape" && !event.defaultPrevented && !inPopup && !renaming) {
-        // Escape inside the drawer closes it; on the canvas it clears the selection and leaves the drawer open.
+        // Escape inside the drawer closes it; on the canvas it clears the selection and leaves the drawer open. In full
+        // screen it closes the findings or the drawer first, then leaves full screen.
         if (target?.closest(".workflow-drawer")) return closeDetails();
         if (typing) return;
+        if (findingsOpen) return setFindingsOpen(false);
+        if (fullScreen) return drawerOpen ? closeDetails() : setFullScreen(false);
         if (hasSelection) dispatch({ type: "select" });
         return;
       }
@@ -500,6 +534,11 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       if (event.key === "?") {
         event.preventDefault();
         setShortcutsOpen(true);
+      }
+      // F switches full screen, but not from the drawer, whose choices and checkboxes may take a letter.
+      if (key === "f" && !event.altKey && !target?.closest(".workflow-drawer, [role='combobox']")) {
+        event.preventDefault();
+        toggleFullScreen();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -613,6 +652,8 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       { id: "zoom-in", group: "View", label: "Zoom in", shortcut: `${m}=`, icon: icon(ZoomIn), run: () => zoomIn(flow) },
       { id: "zoom-out", group: "View", label: "Zoom out", shortcut: `${m}−`, icon: icon(ZoomOut), run: () => zoomOut(flow) },
       { id: "minimap", group: "View", label: minimap ? "Hide minimap" : "Show minimap", icon: icon(MapIcon), run: toggleMinimap },
+      { id: "full-screen", group: "View", label: fullScreen ? "Exit full screen" : "Full screen", keywords: "maximize window focus", shortcut: "F",
+        icon: icon(fullScreen ? Minimize2 : Maximize2), run: toggleFullScreen },
       { id: "undo", group: "Edit", label: "Undo", shortcut: `${m}Z`, icon: icon(Undo2), disabled: !canUndo, run: undo },
       { id: "redo", group: "Edit", label: "Redo", shortcut: m === "⌘" ? "⇧⌘Z" : "Ctrl+Y", icon: icon(Redo2), disabled: !canRedo, run: redo },
       { id: "select-all", group: "Edit", label: "Select all steps", shortcut: `${m}A`, disabled: !item.steps.length, run: selectAll },
@@ -625,7 +666,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
     ];
   };
 
-  return <div className="workflow-editor" style={{ "--workflow-content-height": `${contentHeight}px` } as CSSProperties}>
+  return <div ref={editorRef} className="workflow-editor">
     <DetailHeading title={visibleText(item.name)} icon={kindIcons.workflow}
       identity={visibleText(key)} badges={detail
         ? <VersionState approvedVersion={approved?.version} draftVersion={pending?.version} inReview={!!activeReview} />
@@ -656,7 +697,7 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
       <Failure error={error} />
       <Diagnostics entries={errorDiagnostics(error)} title="Server diagnostics" />
     </>}
-    <ToolDock className="workflow-actions" aria-label="Workflow actions">
+    <div className="workflow-bar"><ToolDock className="workflow-actions" aria-label="Workflow actions">
       <div className="workflow-actions-group workflow-actions-edit">
         <AddStepMenu onAdd={(type) => addStep(type)} />
         <DockButton type="button" size="icon" aria-label="Undo" tip="Undo" shortcut={[mod(), "Z"]}
@@ -684,7 +725,13 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
             </Menu.Positioner>
           </Menu.Portal>
         </Menu.Root>
+        <DockButton type="button" size="icon" aria-label={fullScreen ? "Exit full screen" : "Full screen"} aria-pressed={fullScreen}
+          tip={fullScreen ? "Exit full screen" : "Full screen"} shortcut={["F"]} aria-keyshortcuts="F" onClick={toggleFullScreen}>
+          {fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </DockButton>
       </div>
+      <ValidationPanel diagnostics={diagnostics} hintId={blockedHint} onReveal={reveal} validating={validating}
+        onRevalidate={() => setRecheck((n) => n + 1)} open={findingsOpen} onOpenChange={setFindingsOpen} />
       <div className="workflow-actions-group workflow-actions-save">
         <SaveStatus state={saveState} />
         {canSubmit && pending && <Dialog.Root open={submitOpen} onOpenChange={setSubmitOpen}>
@@ -712,15 +759,13 @@ const EditorBody = ({ detail, initial, baseline, identity, registerDepartureGuar
           tip="Save draft" shortcut={[mod(), "S"]} aria-describedby={blocked ? blockedHint : undefined}
           onClick={() => void save()}><Save aria-hidden="true" /><span className="workflow-action-label">{busy ? "Saving…" : "Save draft"}</span></DockButton>
       </div>
-    </ToolDock>
+    </ToolDock></div>
     <p className="sr-only" role="status">{announcement}</p>
     <div className="workflow-workbench">
       <Palette onAdd={(type) => addStep(type)} />
       <Canvas state={state} dispatch={dispatch} issues={issues} canvasRef={canvasRef} commands={commands} renaming={renaming}
         editing={drawerOpen && inspected && "step" in inspected ? inspected.step : undefined}
         minimap={minimap} onToggleMinimap={toggleMinimap} onFit={fitView} onEdit={edit} />
-      <ValidationPanel diagnostics={diagnostics} hintId={blockedHint} onReveal={reveal} validating={validating}
-        onRevalidate={() => setRecheck((n) => n + 1)} />
       <Inspector item={item} target={inspected} dispatch={dispatch} open={drawerOpen} onClose={closeDetails} width={width} onResize={resize}
         approved={{ skill: skills, template: templates }} fieldRequest={fieldRequest} />
     </div>

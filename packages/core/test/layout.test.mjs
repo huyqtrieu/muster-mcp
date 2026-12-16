@@ -282,6 +282,50 @@ test("layout rejects Skill and Template files that are not front matter and a bo
   }
 });
 
+const commandFile = {
+  path: "commands/review-pr.md",
+  text: `---
+name: Review a pull request
+description: Review a pull request against the team standards.
+argument_hint: "[pr-number]"
+---
+
+Review pull request $ARGUMENTS.
+
+List blocking findings first.
+`,
+};
+
+test("a Command loads from Markdown with front matter and exports byte for byte", async () => {
+  const items = await loadStandards([settings, commandFile, { path: "commands/tidy.md", text: "---\nname: Tidy\ndescription: Tidy up.\n---\n\nTidy the branch.\n" }]);
+  assert.deepEqual(items.filter(({ kind }) => kind === "command"), [
+    { kind: "command", id: "review-pr", name: "Review a pull request",
+      description: "Review a pull request against the team standards.", argument_hint: "[pr-number]",
+      body: "Review pull request $ARGUMENTS.\n\nList blocking findings first." },
+    { kind: "command", id: "tidy", name: "Tidy", description: "Tidy up.", body: "Tidy the branch." },
+  ]);
+  const { snapshot, diagnostics } = await compileStandards(items, { version: 1 });
+  assert.ok(snapshot, JSON.stringify(diagnostics));
+  const files = renderStandards(snapshot);
+  assert.equal(files.find(({ path }) => path === commandFile.path)?.text, commandFile.text);
+  assert.equal(files.find(({ path }) => path === "commands/tidy.md")?.text, "---\nname: Tidy\ndescription: Tidy up.\n---\n\nTidy the branch.\n");
+  assert.deepEqual(await loadStandards(files), items);
+});
+
+test("layout rejects Command files that are not front matter and a body at their exact paths", async () => {
+  const load = (path, text) => loadStandards([settings, { path, text }]);
+  await assert.rejects(load("commands/review-pr.md", "# No front matter\n"), /commands\/review-pr\.md: .*front matter/u);
+  await assert.rejects(load("commands/review-pr.md", "---\nname: Sample\n---\n\nBody\n"), /commands\/review-pr\.md: description/u);
+  // Claude's own spelling is argument-hint; the authored layout uses argument_hint, so a typo fails loudly.
+  await assert.rejects(load("commands/review-pr.md", "---\nname: Sample\ndescription: Sample.\nargument-hint: x\n---\n\nBody\n"),
+    /commands\/review-pr\.md: .*argument-hint/u);
+  await assert.rejects(load("commands/Review_PR.md", "---\nname: Sample\ndescription: Sample.\n---\n\nBody\n"),
+    /commands\/Review_PR\.md: id/u);
+  for (const path of ["commands/team/review-pr.md", "commands/review-pr.yaml", "commands/review-pr/COMMAND.md"]) {
+    await assert.rejects(load(path, "---\nname: Sample\ndescription: Sample.\n---\n\nBody\n"), /unknown standards file/u, path);
+  }
+});
+
 test("a workflow file whose id disagrees with its path is rejected", async () => {
   await assert.rejects(
     loadStandards([settings, { ...workflowFile, text: "id: team/other\n" + workflowFile.text }]),

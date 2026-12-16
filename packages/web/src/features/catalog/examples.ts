@@ -2,7 +2,7 @@ import type { AuthoredItem } from "@std/core";
 import type { Kind } from "../../shared/api/authoring.ts";
 
 /** Kinds whose starter is blank, so the form asks for each field rather than offering example values to replace. */
-export const blankStarterKinds: ReadonlySet<Kind> = new Set(["rule", "skill", "template"]);
+export const blankStarterKinds: ReadonlySet<Kind> = new Set(["rule", "skill", "template", "command"]);
 
 export const starterItem = (kind: Kind, owner: string): AuthoredItem => {
   switch (kind) {
@@ -61,6 +61,7 @@ export const starterItem = (kind: Kind, owner: string): AuthoredItem => {
     // The ID follows the name as it is typed, so these start blank and show examples as placeholders.
     case "skill":
     case "template":
+    case "command":
       return { kind, id: "", name: "", description: "", body: "" };
   }
 };

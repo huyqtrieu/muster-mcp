@@ -17,7 +17,7 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const task = "implement cursor paging in app/api/orders.py, add tests";
 const target = "app/api/orders.py";
 const inventory = join(root, "docs/portable-workflow-assets.json");
-const usage = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>))\n";
+const usage = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id|command:id> | --role <role> (--path <file> | --task <text>))\n";
 const unavailable = "This bundle's standards are not available here; pull or prepare the bundle again.\n";
 
 function filesIn(dir) {
@@ -32,7 +32,7 @@ const acmeItems = await loadStandards(filesIn(acme).map((path) => ({ path: path.
 const cursorHelper = "def encode(offset: int) -> str:\n    return str(offset)\n";
 
 /** The approved items of fixtures/corpus-acme, with one file in the pagination Kit, and a workflow, as the stub serves them. */
-function catalog() {
+function catalog(extra = []) {
   const items = structuredClone(acmeItems).map((item) => item.kind === "kit" && item.id === "pagination"
     ? { ...item, files: [{ path: "cursor.py", bytes: Buffer.byteLength(cursorHelper), sha256: sha256(cursorHelper), body: cursorHelper }] }
     : item);
@@ -57,7 +57,7 @@ function catalog() {
     body: "Push a branch and open the pull request." };
   const template = { kind: "template", id: "pr-description", name: "Pull request description",
     description: "The description a pull request opens with.", body: "## Summary\n\n## Why" };
-  return [...items, skill, template, workflow].map((item) => ({ key: `${item.kind}:${item.id}`, version: 1, digest: sha256(JSON.stringify(item)).slice(0, 12), item }));
+  return [...items, skill, template, workflow, ...extra].map((item) => ({ key: `${item.kind}:${item.id}`, version: 1, digest: sha256(JSON.stringify(item)).slice(0, 12), item }));
 }
 
 /** Runs the std CLI without blocking the event loop the stub answers on. */
@@ -74,7 +74,7 @@ function std(args, { cwd, env }) {
 }
 
 /** A fresh enrolled repository and STD_HOME, and a bundle pulled into it from a stub server, by key with the given paths. */
-async function pulled(t, paths = []) {
+async function pulled(t, paths = [], extra = []) {
   const cwd = join(root, "node_modules", `.std-pull-${randomUUID()}`);
   const home = join(cwd, "std-home");
   const repo = join(cwd, "corpus-acme-repo");
@@ -87,7 +87,7 @@ async function pulled(t, paths = []) {
   mkdirSync(join(repo, ".git/refs"));
   writeFileSync(join(repo, ".git/HEAD"), "ref: refs/heads/main\n");
   const run = (args, directory = repo) => std(args, { cwd: directory, env: { STD_HOME: home, MUSTER_MCP_TOKEN: token } });
-  const server = await startStubMcp({ items: catalog(), token });
+  const server = await startStubMcp({ items: catalog(extra), token });
   try {
     const result = await run(["workflow", "pull", "workflow:feature", "--server", new URL(server.url).origin, "--dest", bundle,
       "--task", task, ...paths]);
@@ -151,8 +151,8 @@ test("std pull answers an id", async (t) => {
   const kitWithDigest = await space.pull("--id", `kit:pagination@${kit.digest}`);
   assert.equal(kitWithDigest.stdout, kitAnswer.stdout);
 
-  refused(await space.pull("--id", "rule:python/nope"), "No rule, kit, skill or template rule:python/nope in this bundle's standards.\n");
-  refused(await space.pull("--id", "agent:coder"), "No rule, kit, skill or template agent:coder in this bundle's standards.\n");
+  refused(await space.pull("--id", "rule:python/nope"), "No rule, kit, skill, template or command rule:python/nope in this bundle's standards.\n");
+  refused(await space.pull("--id", "agent:coder"), "No rule, kit, skill, template or command agent:coder in this bundle's standards.\n");
 });
 
 test("std pull answers a Skill or a Template by id", async (t) => {
@@ -169,8 +169,51 @@ test("std pull answers a Skill or a Template by id", async (t) => {
   const { digest } = items.find(({ kind }) => kind === "skill");
   assert.equal((await space.pull("--id", `skill:create-pr@${digest}`)).stdout, skill.stdout);
 
-  refused(await space.pull("--id", "skill:nope"), "No rule, kit, skill or template skill:nope in this bundle's standards.\n");
-  refused(await space.pull("--id", "template:nope"), "No rule, kit, skill or template template:nope in this bundle's standards.\n");
+  refused(await space.pull("--id", "skill:nope"), "No rule, kit, skill, template or command skill:nope in this bundle's standards.\n");
+  refused(await space.pull("--id", "template:nope"), "No rule, kit, skill, template or command template:nope in this bundle's standards.\n");
+});
+
+test("std pull answers a Command by id with its prompt", async (t) => {
+  const command = { kind: "command", id: "review-pr", name: "Review a pull request",
+    description: "Review a pull request against the team standards.", argument_hint: "[pr-number]",
+    body: "Review pull request $ARGUMENTS.\n\nList blocking findings first." };
+  const space = await pulled(t, [], [command]);
+  const { format, items } = snapshotOf(space.bundle);
+  assert.equal(format, 6);
+  const answered = await space.pull("--id", "command:review-pr");
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.equal(answered.stderr, "");
+  assert.equal(answered.stdout, "Review pull request $ARGUMENTS.\n\nList blocking findings first.\n");
+  const { digest } = items.find(({ kind }) => kind === "command");
+  assert.equal((await space.pull("--id", `command:review-pr@${digest}`)).stdout, answered.stdout);
+  refused(await space.pull("--id", "command:nope"), "No rule, kit, skill, template or command command:nope in this bundle's standards.\n");
+});
+
+test("std pull answers a linked Skill or Command with its Rules and output format", async (t) => {
+  const reviewNotes = { kind: "template", id: "review-notes", name: "Review notes", description: "What a review hands on.",
+    body: "## Blocking\n\n## Suggestions" };
+  const reviewChange = { kind: "skill", id: "review-change", name: "Review a change", description: "Use when a step reviews a change.",
+    body: "Read the patch, then write the review.", rules: ["python/tooling"], templates: ["review-notes"] };
+  const command = { kind: "command", id: "review-pr", name: "Review a pull request", description: "Review a pull request.",
+    body: "Review pull request $ARGUMENTS.", rules: ["python/tooling"], templates: ["pr-description"] };
+  const space = await pulled(t, [], [reviewNotes, reviewChange, command]);
+  const { format, items } = snapshotOf(space.bundle);
+  assert.equal(format, 7);
+  const tooling = items.find(({ kind, id }) => kind === "rule" && id === "python/tooling");
+  const rules = `## Rules to follow first\nFollow these approved Rules before you start.\n### python/tooling (must)\n${tooling.body}`;
+  const skill = await space.pull("--id", "skill:review-change");
+  assert.equal(skill.status, 0, skill.stderr);
+  assert.equal(skill.stderr, "");
+  assert.equal(skill.stdout, "---\nname: review-change\ndescription: Use when a step reviews a change.\n---\n\n" +
+    `Read the patch, then write the review.\n\n${rules}\n\n## Output format\nWrite your output in this format.\n` +
+    "### review-notes — Review notes\n## Blocking\n\n## Suggestions\n");
+  const answered = await space.pull("--id", "command:review-pr");
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.equal(answered.stdout, `Review pull request $ARGUMENTS.\n\n${rules}\n\n## Output format\nWrite your output in this format.\n` +
+    "### pr-description — Pull request description\n## Summary\n\n## Why\n");
+  // A Skill without links prints as before.
+  assert.equal((await space.pull("--id", "skill:create-pr")).stdout,
+    "---\nname: create-pr\ndescription: Use when a step opens the pull request.\n---\n\nPush a branch and open the pull request.\n");
 });
 
 test("std pull resolves a relative path from the repository root", async (t) => {

@@ -134,7 +134,7 @@ test("a workflow opens from its row menu, and the standards link for it redirect
   await page.waitForFunction(() => location.hash === "#/workflows/items/workflow%3Arelease-train");
   await page.getByRole("heading", { name: "Release train", exact: true }).waitFor();
 
-  await page.evaluate(() => { location.hash = "#/standards/items/workflow%3Apr-review"; });
+  await page.evaluate(() => { location.hash = "#/library/items/workflow%3Apr-review"; });
   await page.waitForFunction(() => location.hash === "#/workflows/items/workflow%3Apr-review");
 });
 
@@ -157,6 +157,13 @@ const openEditor = async (t, { key = "workflow:release-train", viewport = wide, 
   return { page, canvas };
 };
 const isFocused = (locator) => locator.evaluate((element) => element === document.activeElement);
+/** Opens the findings list under the toolbar's validation status. */
+const showFindings = async (page) => {
+  const panel = page.getByRole("region", { name: "Validation" });
+  await panel.getByRole("button", { name: "Show findings", exact: true }).click();
+  await panel.getByRole("list", { name: "Findings" }).waitFor();
+  return panel;
+};
 
 test("a step dragged from the palette lands where it is dropped", async (t) => {
   const { page, canvas } = await openEditor(t);
@@ -603,7 +610,8 @@ test("the step drawer leads with its instructions and folds inputs, outputs and 
     const bottom = Math.min(body.bottom, innerHeight);
     const label = field.labels[0].getBoundingClientRect();
     const box = field.getBoundingClientRect();
-    return { label: label.top >= body.top && label.bottom <= bottom, box: box.top < bottom - 16, scrolled: field.closest(".workflow-drawer-body").scrollTop };
+    // The canvas, and the drawer with it, now ends above the window's bottom, so at 900px the box's top edge is what shows.
+    return { label: label.top >= body.top && label.bottom <= bottom, box: box.top < bottom, scrolled: field.closest(".workflow-drawer-body").scrollTop };
   });
   assert.deepEqual(view, { label: true, box: true, scrolled: 0 }, "Instructions is in view without scrolling the drawer");
   const order = await inspector.evaluate((drawer) => [...drawer.querySelectorAll(".workflow-step-fields label, .workflow-step-fields legend")]
@@ -625,7 +633,7 @@ test("the step drawer leads with its instructions and folds inputs, outputs and 
   await io.click();
   await inputs.waitFor({ state: "detached" });
 
-  await page.getByRole("region", { name: "Validation" }).getByRole("button", { name: /Build.*agent\.produces/u }).click();
+  await (await showFindings(page)).getByRole("button", { name: /Build.*agent\.produces/u }).click();
   await inputs.waitFor();
   assert.equal(await io.getAttribute("aria-expanded"), "true");
   await page.waitForFunction((element) => element === document.activeElement, await produces.elementHandle());
@@ -687,7 +695,11 @@ test("a step can use a skill and a template", async (t) => {
     inputs: ["patch"], agent: { provider: "claude-code", produces: "pull-request", skills: ["retired"] },
   }), { route: workspaceCatalog });
   const panel = page.getByRole("region", { name: "Validation" });
+  await panel.getByText("1 error", { exact: true }).waitFor();
+  await showFindings(page);
   await panel.getByText('Step "open-pr" uses Skill "retired", which is not an approved Skill in the catalog.').waitFor();
+  await page.keyboard.press("Escape");
+  await panel.getByRole("list", { name: "Findings" }).waitFor({ state: "detached" });
   const step = canvas.getByRole("group", { name: "Open pull request (Agent step)" });
   await step.getByRole("img", { name: "1 error" }).waitFor();
   await step.getByText("1 skill", { exact: true }).waitFor();
@@ -742,7 +754,10 @@ test("a pull request step without a patch input shows its lint error", async (t)
   await unfold(inspector, "Inputs and outputs");
   await chooseOption(inspector.getByRole("combobox", { name: "Produces", exact: true }), "Pull request");
   await inspector.getByText("Pushes a branch and opens a pull request.", { exact: false }).waitFor();
+  await panel.getByText("1 error", { exact: true }).waitFor();
+  await showFindings(page);
   await panel.getByText('Step "open-pr" opens a pull request, so it needs the accepted patch in its inputs.').waitFor();
+  await panel.getByRole("button", { name: "Hide findings", exact: true }).click();
   const step = canvas.getByRole("group", { name: "Open pull request (Agent step)" });
   await step.getByRole("img", { name: "1 error" }).waitFor();
   await step.getByText("Pull request", { exact: true }).waitFor();
@@ -763,6 +778,10 @@ test("the workflow actions are a tool dock: one tab stop, arrow keys along it, a
   await dock.getByRole("button", { name: "Workflow details" }).focus();
   await page.keyboard.press("ArrowRight");
   await dock.getByRole("button", { name: "More actions" }).and(focused).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await dock.getByRole("button", { name: "Full screen" }).and(focused).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await dock.getByRole("button", { name: "Re-validate" }).and(focused).waitFor();
   await page.keyboard.press("ArrowRight");
   const commands = dock.getByRole("button", { name: "Commands" });
   await commands.and(focused).waitFor();
@@ -822,16 +841,27 @@ test("the validation alert lists failed checks, folds them away and re-validates
   await panel.getByText("1 error", { exact: true }).waitFor();
   await panel.getByText("Saving is blocked.", { exact: true }).waitFor();
   const finding = panel.getByRole("button", { name: /Open pull request.*uses Skill "create-pr", which is not an approved Skill/u });
-  await finding.waitFor();
+  const show = panel.getByRole("button", { name: "Show findings", exact: true });
+  // The findings wait behind the count until asked for, so they never cover the canvas unasked.
+  assert.equal(await show.getAttribute("aria-expanded"), "false");
+  assert.equal(await finding.count(), 0);
   assert.equal(await save.isDisabled(), true);
+  assert.equal(await save.getAttribute("aria-describedby") !== null, true);
+  await panel.getByText("Fix the errors to save.").waitFor({ state: "attached" });
 
+  await show.click();
+  await finding.waitFor();
   await panel.getByRole("button", { name: "Hide findings", exact: true }).click();
   await finding.waitFor({ state: "detached" });
-  const show = panel.getByRole("button", { name: "Show findings", exact: true });
-  assert.equal(await show.getAttribute("aria-expanded"), "false");
-  await panel.getByText("Fix the errors above to save.").waitFor();
+  // Escape, or a press outside, closes the list too.
+  await show.click();
+  await finding.waitFor();
+  await page.keyboard.press("Escape");
+  await finding.waitFor({ state: "detached" });
+  await page.waitForFunction((element) => element === document.activeElement, await show.elementHandle());
   await show.click();
   await finding.click();
+  await finding.waitFor({ state: "detached" });
   await page.getByRole("region", { name: "Step details" }).getByRole("heading", { name: "Open pull request" }).waitFor();
 
   approved = true;
@@ -904,8 +934,9 @@ test("a validation row selects the broken edge", async (t) => {
   await panel.getByText("2 errors", { exact: true }).waitFor();
   const save = page.getByRole("button", { name: "Save draft" });
   assert.equal(await save.isDisabled(), true);
-  await panel.getByText("Fix the errors above to save.").waitFor();
+  await panel.getByText("Fix the errors to save.").waitFor({ state: "attached" });
 
+  await showFindings(page);
   await panel.getByRole("button", { name: /Back edge review → build needs both/ }).click();
   const loop = canvas.getByRole("group", { name: "Connection from Review to Build" });
   await page.waitForFunction((element) => element === document.activeElement, await loop.elementHandle());
@@ -923,6 +954,8 @@ test("instructions over 2000 characters block saving and mark the step", async (
   const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
   await inspector.getByRole("textbox", { name: "Instructions", exact: true }).fill("x".repeat(2001));
   const panel = page.getByRole("region", { name: "Validation" });
+  await panel.getByText("1 error", { exact: true }).waitFor();
+  await showFindings(page);
   await panel.getByRole("button", { name: /Build.*agent\.instructions.*Use 2000 characters or fewer/ }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Save draft" }).isDisabled(), true);
   await canvas.getByRole("group", { name: "Build (Agent step)" }).getByRole("img", { name: "1 error" }).waitFor();
@@ -1431,9 +1464,8 @@ test("rows past the first 50 load their details when their page opens", async (t
   }));
   const page = await openConsole(t, identityFixture({ route: workflowApi(items) }), { initialHash: "#/workflows", viewport: wide });
   await rowFor(page, "Flow 01").getByText("1 step", { exact: true }).waitFor();
-  await rowFor(page, "Flow 25").getByText("1 step", { exact: true }).waitFor();
-  // Rows 51 and 52 are on the third page; opening it loads their details, so a row shows its name rather than its ID.
-  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByRole("link", { name: "Page 3", exact: true }).click();
+  // Rows 51 and 52 are on the sixth page; opening it loads their details, so a row shows its name rather than its ID.
+  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByRole("link", { name: "Page 6", exact: true }).click();
   for (const name of ["Flow 51", "Flow 52"]) await rowFor(page, name).getByText("1 step", { exact: true }).waitFor();
   assert.equal(await page.getByText("Not loaded", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Loading details", { exact: true }).count(), 0);
@@ -1995,7 +2027,7 @@ test("provider and status filters find rows beyond the first 50 workflows", asyn
   }));
   const page = await openConsole(t, identityFixture({ route: workflowApi(bulk) }), { initialHash: "#/workflows" });
   const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
   // The newest update is row 60, so under the default sort it leads page 1 once details arrive.
   await rowFor(page, "Bulk flow 060").getByText("In review").waitFor();
   assert.equal(await page.getByText("Not loaded", { exact: true }).count(), 0);
@@ -2017,17 +2049,17 @@ test("Workflows pages the same way", async (t) => {
   const page = await openConsole(t, identityFixture({ route: workflowApi(bulk) }), { initialHash: "#/workflows" });
   const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
   const rows = page.getByRole("list", { name: "Workflows", exact: true }).getByRole("listitem");
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
-  assert.equal(await rows.count(), 25);
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 10);
   await pagination.getByRole("link", { name: "Next", exact: true }).click();
-  await pagination.getByText("26–50 of 60", { exact: true }).waitFor();
+  await pagination.getByText("11–20 of 60", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => location.hash), "#/workflows?page=2");
   assert.equal(await pagination.getByRole("link", { name: "Page 2", exact: true }).getAttribute("aria-current"), "page");
-  await pagination.getByRole("link", { name: "Page 3", exact: true }).click();
+  await pagination.getByRole("link", { name: "Page 6", exact: true }).click();
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
   assert.equal(await rows.count(), 10);
   await page.getByRole("searchbox", { name: "Search workflows" }).fill("bulk flow");
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => location.hash), "#/workflows");
   await page.goto(new URL("#/workflows?page=9", page.url()).href);
   await pagination.getByText("51–60 of 60", { exact: true }).waitFor();
@@ -2140,6 +2172,21 @@ test("with unsaved edits and Submit for review the dock still fits one row, with
   }
 });
 
+test("with findings the dock still fits one row, and the count opens them", async (t) => {
+  for (const width of [1280, 768]) {
+    const { page } = await openDraft(t, pullRequestFlow(`ship-${width}`, {
+      inputs: ["patch"], agent: { provider: "claude-code", produces: "pull-request", skills: ["retired"] },
+    }), { route: workspaceCatalog, viewport: { width, height: 900 } });
+    const dock = page.getByRole("toolbar", { name: "Workflow actions" });
+    await dock.getByRole("region", { name: "Validation" }).getByText("1 error", { exact: true }).waitFor();
+    const tops = await dock.evaluate((element) => [...element.querySelectorAll("[data-dock-item]")]
+      .filter((item) => item.getClientRects().length).map((item) => Math.round(item.getBoundingClientRect().top)));
+    assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `${width}: one row: ${tops}`);
+    await showFindings(page);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${width}: the list doesn't widen the page`);
+  }
+});
+
 test("a clean validation is one quiet line, not a tinted panel", async (t) => {
   const { page } = await openEditor(t);
   const panel = page.getByRole("region", { name: "Validation" });
@@ -2228,15 +2275,9 @@ test("the editor header says what agents get instead of repeating the list's dis
   assert.deepEqual(await badges.allInnerTexts(), ["Approved v1", "Draft v2 · in review"]);
 });
 
-test("the canvas is sized to a short workflow and fades at the edge when steps run past it", async (t) => {
-  const { page, canvas } = await openEditor(t, { viewport: { width: 1280, height: 1000 } });
-  const height = (await canvas.boundingBox()).height;
-  assert.ok(height < 560, `a one-row workflow doesn't take the whole screen: ${height}`);
+test("the canvas fades at the edge when steps run past it", async (t) => {
+  const { canvas } = await openEditor(t, { viewport: { width: 1280, height: 1000 } });
   assert.equal(await canvas.getAttribute("data-overflow-end"), null, "nothing runs past the right edge");
-  await page.getByRole("region", { name: "Validation" }).evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    if (box.bottom > innerHeight) throw new Error(`Validation sits below the fold at ${box.bottom}`);
-  });
   const ids = Array.from({ length: 12 }, (_, i) => `step-${i + 1}`);
   const long = await openItem(t, {
     kind: "workflow", id: "long-row", name: "Long row",
@@ -2244,6 +2285,168 @@ test("the canvas is sized to a short workflow and fades at the edge when steps r
     edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })),
   });
   await long.canvas.and(long.page.locator("[data-overflow-end]")).waitFor();
+});
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+  test(`at ${viewport.width}×${viewport.height} the canvas reaches the window's bottom, the page doesn't scroll and validation sits in the toolbar`, async (t) => {
+    const { page, canvas } = await openEditor(t, { viewport });
+    const dock = page.getByRole("toolbar", { name: "Workflow actions" });
+    await dock.getByRole("region", { name: "Validation" }).getByText("No problems found.", { exact: true }).waitFor();
+    const box = await canvas.boundingBox();
+    const gap = viewport.height - (box.y + box.height);
+    assert.ok(gap >= 0 && gap <= 32, `the canvas ends ${gap}px above the window's bottom`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0, "the page doesn't scroll");
+  });
+}
+
+/** The editor's Full screen switch, whichever way it is set. */
+const fullScreenButton = (page) => page.getByRole("toolbar", { name: "Workflow actions" }).getByRole("button", { name: /^(Exit )?full screen$/iu });
+const isFullScreen = async (page) => (await fullScreenButton(page).getAttribute("aria-pressed")) === "true";
+
+test("Full screen hides the navigation and page heading, and the canvas fills the window", async (t) => {
+  const { page, canvas } = await openEditor(t);
+  const button = fullScreenButton(page);
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
+  assert.equal(await button.getAttribute("aria-label"), "Full screen");
+  const heading = page.getByRole("heading", { level: 1, name: "Release train" });
+  await heading.waitFor();
+  await button.click();
+  await page.waitForFunction((element) => element.getAttribute("aria-pressed") === "true", await button.elementHandle());
+  assert.equal(await button.getAttribute("aria-label"), "Exit full screen");
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor({ state: "hidden" });
+  await heading.waitFor({ state: "hidden" });
+  await page.getByRole("region", { name: "Validation" }).getByText("No problems found.", { exact: true }).waitFor();
+  const box = await canvas.boundingBox();
+  const cover = (box.width * box.height) / (1440 * 900);
+  assert.ok(cover >= 0.95, `the canvas covers ${Math.round(cover * 100)}% of the window`);
+  // The toolbar stays on top of the canvas, and the opening view keeps every step clear of it.
+  await page.waitForFunction(() => {
+    const dock = document.querySelector(".workflow-actions").getBoundingClientRect();
+    const steps = [...document.querySelectorAll(".react-flow__node")].map((node) => node.getBoundingClientRect());
+    return steps.length === 3 && steps.every((step) => step.top >= dock.bottom && step.bottom <= innerHeight);
+  }, undefined, { timeout: 2500 });
+  await button.click();
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor();
+  await heading.waitFor();
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
+});
+
+test("F turns full screen on and off, except while typing, where it types an F", async (t) => {
+  const { page, canvas } = await openEditor(t);
+  await canvas.getByRole("group", { name: "Build (Agent step)" }).focus();
+  await page.keyboard.press("f");
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor({ state: "hidden" });
+  assert.equal(await isFullScreen(page), true);
+  await page.keyboard.press("Shift+F");
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor();
+  assert.equal(await isFullScreen(page), false);
+  const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  const label = inspector.getByRole("textbox", { name: "Label", exact: true });
+  await label.fill("Build ");
+  await label.press("Shift+F");
+  await label.press("f");
+  assert.equal(await label.inputValue(), "Build Ff");
+  assert.equal(await isFullScreen(page), false, "typing F in a field doesn't switch the view");
+});
+
+test("in full screen Escape closes the step drawer first, then leaves full screen", async (t) => {
+  const { page, canvas } = await openEditor(t);
+  await fullScreenButton(page).click();
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor({ state: "hidden" });
+  const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "hidden" });
+  assert.equal(await isFullScreen(page), true, "the first Escape only closes the drawer");
+  await page.keyboard.press("Escape");
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor();
+  assert.equal(await isFullScreen(page), false);
+});
+
+test("the command palette, dialogs and toasts show over the canvas in full screen", async (t) => {
+  const { page, canvas } = await openDraft(t, featureDelivery());
+  await fullScreenButton(page).click();
+  await page.getByRole("navigation", { name: "Workspace" }).waitFor({ state: "hidden" });
+  /** True when the middle of `locator` is its own, not covered by the canvas. */
+  const onTop = (locator) => locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Commands" });
+  await palette.waitFor();
+  assert.equal(await onTop(palette), true, "the command palette is on top");
+  await page.keyboard.press("Escape");
+  await palette.waitFor({ state: "detached" });
+  assert.equal(await isFullScreen(page), true, "Escape closed the palette, not full screen");
+  await canvas.click({ position: { x: 600, y: 400 } });
+  await page.keyboard.press("?");
+  const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await sheet.waitFor();
+  assert.equal(await onTop(sheet), true, "the shortcut sheet is on top");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await isFullScreen(page), true);
+  const inspector = await inspectStep(page, canvas, "Build (Agent step)", "Build");
+  await inspector.getByRole("textbox", { name: "Label", exact: true }).fill("Build it");
+  await page.keyboard.press("ControlOrMeta+s");
+  const toast = toasts(page).getByText("Draft v2 saved", { exact: true });
+  await toast.waitFor();
+  assert.equal(await onTop(toast), true, "the toast is on top");
+  assert.equal(await isFullScreen(page), true);
+});
+
+/** Steps the minimap or the view controls lie over, by name. */
+const coveredSteps = (page) => page.evaluate(() => {
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const over = [".react-flow__minimap", ".workflow-view-controls"].map((selector) => document.querySelector(selector)?.getBoundingClientRect()).filter(Boolean);
+  return [...document.querySelectorAll(".react-flow__node")].filter((node) => over.some((box) => hit(node.getBoundingClientRect(), box)))
+    .map((node) => node.getAttribute("aria-label"));
+});
+
+test("with the minimap switched on, a tall workflow opens fitted clear of it", async (t) => {
+  // Three rows of three: it fits at a readable zoom, so its bottom row lies along the bottom of the view.
+  const ids = ["build", "b", "c", "d", "e", "f", "g", "h", "i"];
+  const item = {
+    kind: "workflow", id: "grid", name: "Grid",
+    steps: ids.map((id, i) => step(id, i === 0 ? "Build" : `Step ${id.toUpperCase()}`, "claude-code")),
+    edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })),
+    layout: Object.fromEntries(ids.map((id, i) => [id, { x: (i % 3) * 240, y: Math.floor(i / 3) * 160 }])),
+  };
+  const { page } = await openItem(t, item, { width: 1280, height: 900 });
+  await page.evaluate(() => localStorage.setItem("muster.workflow-minimap", "shown"));
+  await page.reload();
+  await page.getByRole("img", { name: "Minimap" }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".react-flow__viewport")?.style.transform !== "translate(0px, 0px) scale(1)");
+  const zoom = await zoomOf(page);
+  assert.ok(zoom >= 0.85 && zoom <= 1, `it opens readable: ${zoom}`);
+  assert.deepEqual(await coveredSteps(page), [], "no step is under the minimap or the view controls");
+});
+
+test("after the opening fit at 1280 the minimap and view controls cover no step", async (t) => {
+  // The preview's sample workflow, laid out in one row with a loop back from Review, too wide to fit at 1280.
+  const item = {
+    kind: "workflow", id: "sample-delivery", name: "Sample delivery",
+    steps: [
+      { id: "plan", label: "Plan", type: "agent", agent: { provider: "claude-code", model: "sonnet", effort: "high", output: "plan", produces: "plan" } },
+      { id: "approve-plan", label: "Approve plan", type: "gate", inputs: ["plan"] },
+      { id: "implement", label: "Build", type: "agent", inputs: ["plan"], agent: { provider: "claude-code", model: "sonnet", output: "patch", produces: "patch" } },
+      { id: "checks", label: "Run checks", type: "check", inputs: ["patch"] },
+      { id: "review", label: "Review", type: "gate", inputs: ["patch"] },
+      { id: "open-pr", label: "Open pull request", type: "agent", inputs: ["patch"], agent: { provider: "claude-code", model: "sonnet", effort: "medium",
+        skills: ["create-pr"], templates: ["pr-description"], output: "pull-request", produces: "pull-request" } },
+    ],
+    edges: [{ from: "plan", to: "approve-plan" }, { from: "approve-plan", to: "implement", when: "approved" }, { from: "implement", to: "checks" },
+      { from: "checks", to: "review", when: "passed" }, { from: "review", to: "implement", when: "changes_requested", max_rounds: 3 },
+      { from: "review", to: "open-pr", when: "approved" }],
+    layout: Object.fromEntries(["plan", "approve-plan", "implement", "checks", "review", "open-pr"].map((id, i) => [id, { x: i * 240, y: 0 }])),
+  };
+  const { page, canvas } = await openItem(t, item, { width: 1280, height: 900 });
+  const minimap = page.getByRole("img", { name: "Minimap" });
+  await minimap.waitFor();
+  assert.deepEqual(await coveredSteps(page), [], "no step is under the minimap or the view controls");
+  const first = await canvas.getByRole("group", { name: "Plan (Agent step)" }).boundingBox();
+  const box = await canvas.boundingBox();
+  assert.ok(first.x >= box.x && first.y >= box.y && first.y + first.height <= box.y + box.height, "the first step is in view");
 });
 
 test("the editor teaches that a selected step opens its settings, and the add button rests after the last step", async (t) => {

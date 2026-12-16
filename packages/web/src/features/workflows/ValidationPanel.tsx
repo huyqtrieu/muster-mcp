@@ -1,8 +1,8 @@
 import { lintWorkflow, type WorkflowItem } from "@std/core";
 import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertList, CheckGlyph, InlineAlert } from "../../shared/ui/kokonut/inline-alert.tsx";
-import { Button } from "../../shared/ui/primitives.tsx";
+import { CheckGlyph } from "../../shared/ui/kokonut/inline-alert.tsx";
+import { DockButton } from "../../shared/ui/kokonut/tool-dock.tsx";
 import { checkItem, type Diagnostic } from "../../shared/standards/diagnostics.tsx";
 import { visibleText } from "../../shared/text.ts";
 import { edgeId } from "./graph.ts";
@@ -95,11 +95,13 @@ const useShownBusy = (busy: boolean) => {
 };
 
 /**
- * The findings as an inline alert: its tone says whether anything blocks saving, the list folds away, and Re-validate
- * checks the draft again (reloading the approved Skills and Templates it is checked against). A finding about a step or
- * connection selects and focuses it on the canvas, or the field it names when that field is folded away in the drawer.
+ * The validation status in the editor's toolbar: one line saying whether anything blocks saving, Re-validate (which
+ * reloads the approved Skills and Templates the draft is checked against, then checks it again) and, when something is
+ * found, Show findings, which drops the list below the toolbar over the canvas. A finding about a step or connection
+ * selects and focuses it on the canvas, or the field it names when that field is folded away in the drawer, and closes
+ * the list. Escape or a press outside closes it too.
  */
-export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = false, onRevalidate }: {
+export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = false, onRevalidate, open, onOpenChange }: {
   diagnostics: readonly WorkflowDiagnostic[];
   /** The ID of the line saying errors block saving, which the Save button points to. */
   hintId: string;
@@ -108,40 +110,57 @@ export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = fa
   /** True while a re-validation runs. */
   validating?: boolean;
   onRevalidate?: () => void;
+  /** Whether the list of findings is showing. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) => {
   const headingId = useId();
   const listId = useId();
-  const [open, setOpen] = useState(true);
+  const root = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const busy = useShownBusy(validating);
   const errors = diagnostics.filter(({ severity }) => severity === "error").length;
   const warnings = diagnostics.length - errors;
+  const found = diagnostics.length > 0;
+  const shown = open && found;
   const tone = errors ? "error" : warnings ? "warning" : "ok";
   const status = busy ? "Checking the draft again…" : errors ? "Saving is blocked." : warnings ? "Nothing blocks saving." : "No problems found.";
-  // Nothing found is one quiet line on the page ground; only findings get the alert, in their own tone.
-  if (diagnostics.length === 0) return <section className="workflow-validation-clean" aria-labelledby={headingId} tabIndex={-1}
-    aria-busy={busy || undefined}>
+  useEffect(() => {
+    if (!shown) return;
+    const away = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) onOpenChange(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [shown, onOpenChange]);
+  return <section ref={root} className="workflow-validation" data-tone={tone} aria-labelledby={headingId} tabIndex={-1}
+    aria-busy={busy || undefined}
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || !shown) return;
+      // The list closes first; the editor's own Escape (closing the drawer, leaving full screen) waits for the next press.
+      event.preventDefault();
+      onOpenChange(false);
+      toggle.current?.focus();
+    }}>
     <h2 id={headingId} className="sr-only">Validation</h2>
-    {busy ? <RefreshCw className="workflow-validation-busy" aria-hidden="true" /> : <Check aria-hidden="true" />}
-    <p aria-live="polite">{status}</p>
-    {onRevalidate && <Button type="button" variant="ghost" disabled={busy} onClick={onRevalidate}>Re-validate</Button>}
-  </section>;
-  return <InlineAlert className="workflow-validation panel" aria-labelledby={headingId} tabIndex={-1} tone={tone} busy={busy}
-    heading={<>
-      <h2 id={headingId}>Validation</h2>
-      <span className="workflow-validation-count" aria-live="polite">{issueCount(errors, warnings)}</span>
-    </>}
-    status={status}
-    actions={<>
-      {onRevalidate && <Button type="button" variant="outline" disabled={busy} onClick={onRevalidate}>
-        <RefreshCw aria-hidden="true" />Re-validate
-      </Button>}
-      {diagnostics.length > 0 && <Button type="button" variant="ghost" aria-expanded={open} aria-controls={open ? listId : undefined}
-        onClick={() => setOpen(!open)}>
-        {open ? "Hide findings" : "Show findings"}<ChevronDown aria-hidden="true" className="inline-alert-chevron" data-open={open || undefined} />
-      </Button>}
-    </>}>
-    {diagnostics.length > 0 && <AlertList open={open} id={listId}>
-      <ul className="workflow-validation-list">
+    {/* The count and the line are read out as they change; with findings, the count is the switch that shows them. */}
+    <div className="workflow-validation-summary" aria-live="polite">
+      {found ? <DockButton ref={toggle} type="button" className="workflow-findings-toggle" tip={shown ? "Hide findings" : "Show findings"}
+        aria-label={shown ? "Hide findings" : "Show findings"} aria-expanded={shown} aria-controls={shown ? listId : undefined}
+        onClick={() => onOpenChange(!shown)}>
+        {busy ? <RefreshCw className="workflow-validation-busy" aria-hidden="true" /> : <CheckGlyph severity={errors ? "error" : "warning"} />}
+        <span className="workflow-validation-count">{issueCount(errors, warnings)}</span>
+        <ChevronDown aria-hidden="true" className="inline-alert-chevron" data-open={shown || undefined} />
+      </DockButton>
+        : busy ? <RefreshCw className="workflow-validation-busy" aria-hidden="true" /> : <Check className="workflow-validation-ok" aria-hidden="true" />}
+      <p className="workflow-validation-line">{status}</p>
+    </div>
+    {onRevalidate && <DockButton type="button" size="icon" aria-label="Re-validate" tip="Re-validate" disabled={busy} onClick={onRevalidate}>
+      <RefreshCw aria-hidden="true" />
+    </DockButton>}
+    {errors > 0 && <p id={hintId} className="sr-only">Fix the errors to save.</p>}
+    {shown && <div id={listId} className="workflow-findings">
+      <ul className="workflow-validation-list" aria-label="Findings">
         {diagnostics.map((diagnostic, index) => {
           const { severity, message, target, where, detail } = diagnostic;
           const content = <>
@@ -154,12 +173,14 @@ export const ValidationPanel = ({ diagnostics, hintId, onReveal, validating = fa
             </span>
           </>;
           return <li key={`${diagnostic.code ?? ""}:${diagnostic.field ?? ""}:${index}`}>
-            {target ? <button type="button" className="workflow-validation-row" onClick={() => onReveal(target, detail)}>{content}</button>
+            {target ? <button type="button" className="workflow-validation-row" onClick={() => {
+              onOpenChange(false);
+              onReveal(target, detail);
+            }}>{content}</button>
               : <div className="workflow-validation-row">{content}</div>}
           </li>;
         })}
       </ul>
-    </AlertList>}
-    {errors > 0 && <p id={hintId} className="workflow-validation-hint">Fix the errors above to save.</p>}
-  </InlineAlert>;
+    </div>}
+  </section>;
 };

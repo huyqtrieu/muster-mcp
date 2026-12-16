@@ -7,7 +7,8 @@ import { itemPath, request, type Identity, type ItemDetail } from "../../shared/
 import { links } from "../../app/routes.ts";
 import type { RegisterDepartureGuard } from "../../app/use-workspace-navigation.ts";
 import { visibleText } from "../../shared/text.ts";
-import { Empty, Failure, isNotFound, Loading, NotFound } from "../../shared/ui/feedback.tsx";
+import { Empty, Failure, isNotFound, NotFound } from "../../shared/ui/feedback.tsx";
+import { WorkflowNameSkeleton } from "../../shared/ui/skeletons.tsx";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
@@ -91,7 +92,7 @@ export const NewWorkflow = ({ identity, registerDepartureGuard, importBrowser, d
   return <div className="flow">
     <div><a className="detail-link" href={links.workflows}><ArrowLeft size={15} aria-hidden="true" />Back to workflows</a></div>
     <PageHeading title="New workflow" />
-    {state.stage === "copying" ? state.error === undefined ? <Loading what="workflow to duplicate" />
+    {state.stage === "copying" ? state.error === undefined ? <WorkflowNameSkeleton what="workflow to duplicate" />
       : state.error instanceof NotWorkflow ? <Empty>This item isn’t a workflow, so it can’t be duplicated here.</Empty>
       : isNotFound(state.error) ? <NotFound what={<>No workflow has the key <code>{visibleText(duplicate ?? "")}</code>.</>}>
         <p><a href={links.workflows}>Browse workflows</a> or start from an example.</p>

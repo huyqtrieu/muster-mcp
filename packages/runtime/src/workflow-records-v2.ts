@@ -10,7 +10,7 @@ const stepId = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/u);
 /** Where an agent step's Brief and references are staged in a bundle. */
 export const stepBriefPath = (step: string) => `steps/${step}/BRIEF.md`;
 export const stepReferencesPath = (step: string) => `steps/${step}/REFERENCES.md`;
-/** Where a Skill or Template an agent step names is staged, from runbook revision 4. */
+/** Where a Skill or Template an agent step names is staged, from runbook revision 4, and from revision 6 one its Agent Profile links. */
 export const stepSkillPath = (step: string, id: string) => `steps/${step}/skills/${id}/SKILL.md`;
 export const stepTemplatePath = (step: string, id: string) => `steps/${step}/templates/${id}.md`;
 /** Where a bundle that carries its own snapshot stages it. */
@@ -33,12 +33,13 @@ export const bundleGitOf = ({ git }: Snapshot["projects"][number]): BundleGit | 
  * assignment Role, and where the standards came from: the local snapshot, or a pull from a Muster server's catalog.
  * Revision 3 records the same; only its runbook text differs. Revision 4 also records, for every agent step, the Skills
  * and Templates staged for it by ID, empty when it names none. Revision 5 also records the assignment project's Git
- * workflow, exactly when the project declares one.
+ * workflow, exactly when the project declares one. Revision 6 also stages, beside an agent step's own Skills and Templates
+ * and recorded with them, the approved Skills and Templates its Agent Profile links that the step doesn't name.
  */
 export const manifestV2 = manifest.extend({
   format: z.literal(2),
   workflow: z.strictObject({ key: text, version: z.int().positive(), digest: text }),
-  runbook: artifact.extend({ path: z.literal("RUNBOOK.md"), revision: z.literal([1, 2, 3, 4, 5]) }),
+  runbook: artifact.extend({ path: z.literal("RUNBOOK.md"), revision: z.literal([1, 2, 3, 4, 5, 6]) }),
   steps: z.record(stepId, z.strictObject({
     role: text, brief: artifact, references: artifact,
     skills: z.record(workspaceId, artifact).optional(), templates: z.record(workspaceId, artifact).optional(),

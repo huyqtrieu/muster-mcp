@@ -6,7 +6,8 @@ import { useId, useRef, useState, type RefObject } from "react";
 import { itemPath, type ItemDetail, type ItemVersion } from "../../shared/api/authoring.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { visibleText } from "../../shared/text.ts";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { ButtonSkeleton, FieldSkeleton, Line, SkeletonRegion } from "../../shared/ui/skeletons.tsx";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
 import { SmoothTab, SmoothTabList, SmoothTabs } from "../../shared/ui/smooth-tabs.tsx";
@@ -64,10 +65,25 @@ export const DownloadDialog = ({ open, onOpenChange, source, unsaved = false, fi
 
 const LoadedForm = ({ itemKey }: { itemKey: string }) => {
   const { state, reload } = useResource<ItemDetail>(itemPath(itemKey));
-  if ("loading" in state) return <Loading what="workflow" />;
+  if ("loading" in state) return <DownloadFormSkeleton />;
   if ("error" in state) return <Failure error={state.error} retry={reload} fallback="Couldn't load this workflow." />;
   return <DownloadForm source={{ key: state.data.key, approved: state.data.approved, draft: state.data.draft }} />;
 };
+
+/** The form's shape while the workflow loads: its facts, the three fields and the dialog's actions. */
+const DownloadFormSkeleton = () => (
+  <SkeletonRegion name="download-configuration" what="workflow">
+    <div className="flow" aria-hidden="true">
+      <dl className="workflow-facts">{["Version", "Key", "Digest"].map((fact) => <div key={fact}>
+        <dt>{fact}</dt><dd><Line size={fact === "Version" ? "6rem" : "12rem"} /></dd>
+      </div>)}</dl>
+      <FieldSkeleton label="9rem" hint="16rem" />
+      <FieldSkeleton label="5rem" rows={3} />
+      <FieldSkeleton label="7rem" rows={3} hint="20rem" />
+      <div className="actions review-dialog-actions"><ButtonSkeleton size="4.5rem" /><ButtonSkeleton size="7.5rem" /></div>
+    </div>
+  </SkeletonRegion>
+);
 
 const DownloadForm = ({ source, unsaved = false }: { source: DownloadSource; unsaved?: boolean }) => {
   const choices = choicesOf(source);

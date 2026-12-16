@@ -24,6 +24,7 @@ const kindDescriptions: Record<Kind, string> = {
   workflow: "Ordered agent steps across clients, with bounded review loops.",
   skill: "Teaches agents how to do a kind of work.",
   template: "The format of what an agent writes.",
+  command: "A prompt an agent runs by name, like /review-pr.",
 };
 
 // The kinds people draft most get a segment each; the rest sit behind "More kinds", the tray's last segment.
@@ -57,7 +58,7 @@ export const NewDraft = ({ identity }: { identity: Identity }) => {
   };
 
   return <div className="new-draft-workspace flow">
-    <div><a className="detail-link back-link" href={links.standards}><ArrowLeft size={15} aria-hidden="true" />Back to standards</a></div>
+    <div><a className="detail-link back-link" href={links.library}><ArrowLeft size={15} aria-hidden="true" />Back to the Library</a></div>
     <DetailHeading title="New draft" icon={kindIcons[starter.kind]} />
     {!saved && <div className="kind-picker" ref={tray}>
       <p id={trayLabel} className="kind-picker-label">What are you drafting?</p>

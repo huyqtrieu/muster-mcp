@@ -1,4 +1,6 @@
-import { composeBriefWithReferences, lintWorkflow, renderAgentSkill, type Snapshot, type StandardsFile } from "../../core/src/index.ts";
+import {
+  composeBriefWithReferences, lintWorkflow, renderAgentSkill, renderDelivered, type Snapshot, type StandardsFile,
+} from "../../core/src/index.ts";
 import { isKitPayloadPath } from "../../core/src/path.ts";
 import { workflowConfigurationPath, type WorkflowConfiguration, type WorkflowConfigurationV2 } from "../../core/src/workflow.ts";
 import { readBriefAssignment } from "./brief-assignment.ts";
@@ -9,7 +11,7 @@ import {
   bundleGitOf, manifestV2, snapshotPath, stepBriefPath, stepReferencesPath, stepSkillPath, stepTemplatePath, type ManifestV2,
 } from "./workflow-records-v2.ts";
 import { runbook, runbookRevision } from "./workflow-runbook.ts";
-import { assetSlot, graphRunbookRevision, renderGraphRunbook } from "./workflow-runbook-v2.ts";
+import { assetSlot, graphRunbookRevision, profileItems, renderGraphRunbook } from "./workflow-runbook-v2.ts";
 
 /** Everything a portable bundle is staged from, once the snapshot and the reviewed inventory are read. */
 export interface StageInput {
@@ -37,23 +39,46 @@ function record({ path, text }: StandardsFile) {
 
 type SnapshotItem = Snapshot["items"][number];
 
-/** The text a bundle stages for a Skill (its SKILL.md) or a Template (its body), and std pull prints for it. */
-export function workspaceItemText(item: Extract<SnapshotItem, { kind: "skill" | "template" }>): string {
-  return item.kind === "skill" ? renderAgentSkill(item) : `${item.body}\n`;
+/**
+ * The text a bundle stages for a Skill (its SKILL.md, with the approved Rules and Templates it links) or a Template (its
+ * body), and std pull prints for it. A linked Template in omitTemplates is staged beside the Skill, so it is named by ID.
+ */
+export function workspaceItemText(item: Extract<SnapshotItem, { kind: "skill" | "template" }>, items: Snapshot["items"],
+                                  omitTemplates?: ReadonlySet<string>): string {
+  return item.kind === "skill" ? renderAgentSkill({ ...item, body: renderDelivered(item, items, { omitTemplates }) }) : `${item.body}\n`;
 }
 
 /** The IDs of one kind of snapshot item, the catalog a workflow's references are linted against. */
 const idsOf = (snapshot: Snapshot, kind: SnapshotItem["kind"]) =>
   new Set(snapshot.items.flatMap((item) => item.kind === kind ? [item.id] : []));
 
-/** The Skills or Templates an agent step names, from the snapshot, as files under the step's directory, by ID. */
-function stepItems(snapshot: Snapshot, step: WorkflowConfigurationV2["steps"][number], kind: "skill" | "template") {
-  return (step.agent?.[`${kind}s`] ?? []).map((id): [string, StandardsFile] => {
+type Step = WorkflowConfigurationV2["steps"][number];
+
+/**
+ * The Skills and Templates an agent step's Agent Profile links that the snapshot has and the step doesn't name itself, in
+ * the order the profile links them. A link the snapshot lacks was warned about at compile and is left out.
+ */
+export function profileLinks(snapshot: Snapshot, step: Step): { skills: string[]; templates: string[] } {
+  const profile = snapshot.items.find((item) => item.kind === "agent" && item.id === step.agent?.profile);
+  const linked = (kind: "skill" | "template", ids: readonly string[] = [], named: readonly string[] = []) =>
+    ids.filter((id) => !named.includes(id) && snapshot.items.some((item) => item.kind === kind && item.id === id));
+  return profile?.kind === "agent"
+    ? { skills: linked("skill", profile.skills, step.agent?.skills), templates: linked("template", profile.templates, step.agent?.templates) }
+    : { skills: [], templates: [] };
+}
+
+/**
+ * Skills or Templates staged for an agent step, from the snapshot, as files under the step's directory, by ID: the ones the
+ * step names, then the ones its Agent Profile brings. Every Template staged for the step is staged once, so a Skill that
+ * also links it names it by ID.
+ */
+function stepItems(snapshot: Snapshot, step: Step, kind: "skill" | "template", ids: readonly string[], staged: ReadonlySet<string>) {
+  return ids.map((id): [string, StandardsFile] => {
     const item = snapshot.items.find((found) => found.kind === kind && found.id === id);
     // Lint refuses a step naming an item the snapshot lacks before anything is staged.
     if (item?.kind !== kind) throw new Error(`Step ${JSON.stringify(step.id)} uses ${kind} ${JSON.stringify(id)}, which the snapshot lacks.`);
     const path = kind === "skill" ? stepSkillPath(step.id, id) : stepTemplatePath(step.id, id);
-    return [id, { path, text: workspaceItemText(item) }];
+    return [id, { path, text: workspaceItemText(item, snapshot.items, staged) }];
   });
 }
 
@@ -120,8 +145,8 @@ function checkGraph(config: WorkflowConfigurationV2, snapshot: Snapshot, pins: I
  * Resolves the assignment against the enrolled repository and writes a new bundle to dest: the Brief and its
  * references, the runbook, the reviewed inventory and, for a workflow, its staged configuration. A format 2 bundle also
  * gets a Brief and references for every agent step, composed for the step's Agent Profile or else the assignment Role,
- * with the Skills and Templates the step names, and snapshot.json when asked, and pins the project's Git workflow from
- * the snapshot when it declares one. bundle.json is written last.
+ * with the Skills and Templates the step names and those its Agent Profile links, and snapshot.json when asked, and pins
+ * the project's Git workflow from the snapshot when it declares one. bundle.json is written last.
  */
 export async function stageBundle(input: StageInput): Promise<void> {
   const { snapshot, snapshotBytes, config, targets, repositoryRoot, inventoryBytes, dest, source, includeSnapshot } = input;
@@ -150,7 +175,6 @@ export async function stageBundle(input: StageInput): Promise<void> {
   const git = graph ? bundleGitOf(project) : undefined;
   const composed = composeBriefWithReferences(snapshot, assignment);
   const brief = { path: "BRIEF.md", text: composed.text };
-  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision, git) : runbook };
   const supporting = renderReferences(composed);
   if (staged) supporting.push({ path: workflowConfigurationPath, text: toJson(staged) });
 
@@ -164,8 +188,10 @@ export async function stageBundle(input: StageInput): Promise<void> {
       const stepBrief = { path: stepBriefPath(step.id), text: stepComposed.text };
       const [references, ...kitFiles] = renderReferences(stepComposed, stepReferencesPath(step.id),
         "Kit file paths are relative to the bundle root.");
-      const skills = stepItems(snapshot, step, "skill");
-      const templates = stepItems(snapshot, step, "template");
+      const profile = profileLinks(snapshot, step);
+      const templateIds = [...step.agent?.templates ?? [], ...profile.templates];
+      const skills = stepItems(snapshot, step, "skill", [...step.agent?.skills ?? [], ...profile.skills], new Set(templateIds));
+      const templates = stepItems(snapshot, step, "template", templateIds, new Set(templateIds));
       supporting.push(stepBrief, references, ...[...skills, ...templates].map(([, file]) => file));
       // Every Brief comes from one snapshot, so a Kit file another Brief already staged has the same contents.
       for (const file of kitFiles) {
@@ -179,6 +205,9 @@ export async function stageBundle(input: StageInput): Promise<void> {
       };
     }
   }
+  // The runbook lists what each step's Agent Profile brings as bundle.json records it, as validation reads it back.
+  const guide = { path: "RUNBOOK.md", text: staged?.format === 2
+    ? renderGraphRunbook(staged, graphRunbookRevision, git, profileItems(staged, steps)) : runbook };
   if (includeSnapshot) {
     // The bytes go in as given, so the file's digest is the one bundle.json records.
     const text = snapshotBytes.toString("utf8");

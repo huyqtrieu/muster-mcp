@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as core from "@std/core";
-import { goldenStandards, skill, template } from "../test-support/fixtures.mjs";
+import { command, goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 import { compileSample, fixture, rule } from "../test-support/resolve.mjs";
 
 const options = { version: 1, today: "2026-01-01" };
@@ -367,4 +367,44 @@ test("a project's Git workflow is only written in a format 5 snapshot", async ()
   assert.equal(core.snapshotSchema.safeParse({ ...snapshot, min_runtime: "0.0.3" }).success, false);
   // Format 5 is a superset: a catalog without Git workflows still parses at format 5.
   assert.equal(core.snapshotSchema.safeParse({ ...legacy, format: 5, min_runtime: "0.0.4" }).success, true);
+});
+
+test("a Command is only written in a format 6 snapshot", async () => {
+  const golden = await core.loadStandards(goldenStandards());
+  const legacy = (await core.compileStandards(golden, options)).snapshot;
+  const { snapshot, diagnostics } = await core.compileStandards([...golden, command()], options);
+  assert.ok(snapshot, JSON.stringify(diagnostics));
+  assert.equal(snapshot.format, 6);
+  assert.equal(snapshot.min_runtime, "0.0.5");
+  assert.deepEqual(core.snapshotSchema.parse(snapshot), snapshot);
+  // Discovery classification is versioned by authoring only; the body is canonical text.
+  assert.deepEqual(snapshot.items.filter(({ kind }) => kind === "command"), [{
+    kind: "command", id: "review-pr", name: "Review a pull request",
+    description: "Review a pull request against the team standards.", argument_hint: "[pr-number]",
+    body: "Review pull request $ARGUMENTS.\n\nList blocking findings first.\n", digest: await core.digest(command()),
+  }]);
+  assert.deepEqual({ ...snapshot, format: legacy.format, min_runtime: legacy.min_runtime,
+    items: snapshot.items.filter(({ kind }) => kind !== "command") }, legacy);
+  assert.equal(sha256(snapshot), "7f57dc846ebfda233f1d514ad9a685572fbefb572a65dac58295540e51af8883");
+
+  // Format 6 is a superset: it also carries native effort, Skills, Templates and a project's Git workflow.
+  const everything = (await core.compileStandards([...withGitWorkflow(withNativeEffort(golden)), skill(), template(), command()],
+    options)).snapshot;
+  assert.equal(everything.format, 6);
+  const parsed = core.snapshotSchema.parse(everything);
+  assert.equal(parsed.items.find(({ kind }) => kind === "agent").native.effort, "high");
+  assert.deepEqual(parsed.items.flatMap(({ kind, id }) => kind === "skill" || kind === "template" || kind === "command"
+    ? [`${kind}:${id}`] : []).sort(), ["command:review-pr", "skill:create-pr", "template:pr-description"]);
+  assert.equal(parsed.projects[0].git.base_branch, "develop");
+  assert.equal(core.snapshotSchema.safeParse({ ...legacy, format: 6, min_runtime: "0.0.5" }).success, true);
+
+  for (const older of [{ format: 5, min_runtime: "0.0.4" }, { format: 4, min_runtime: "0.0.3" }, { format: 3, min_runtime: "0.0.2" },
+    { format: 2, min_runtime: "0.0.1" }]) {
+    const result = core.snapshotSchema.safeParse({ ...snapshot, ...older });
+    assert.equal(result.success, false, JSON.stringify(older));
+    const index = snapshot.items.findIndex(({ kind }) => kind === "command");
+    assert.ok(result.error.issues.some(({ path, message }) => path.join(".") === `items.${index}.kind` && /format 6/u.test(message)),
+      JSON.stringify(result.error.issues));
+  }
+  assert.equal(core.snapshotSchema.safeParse({ ...snapshot, min_runtime: "0.0.4" }).success, false);
 });

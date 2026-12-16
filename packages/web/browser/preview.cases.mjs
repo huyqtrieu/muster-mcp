@@ -110,7 +110,7 @@ test("Preview where this applies opens the preview with the draft and says so", 
       else return false;
       return true;
     },
-  }), { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}` });
+  }), { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}` });
   const link = page.getByRole("link", { name: "Preview where this applies" });
   await link.click();
   await page.getByText("Includes unapproved draft v2 of rule:paging/orders").waitFor();
@@ -155,7 +155,7 @@ test("a Project's page shows the Rules scoped to it, its Fixtures and a link to 
     },
   });
   const page = await openConsole(t, fixtureFor([settings, agent, api, bare, stack, scoped, blank, other, fixture]),
-    { initialHash: "#/standards/items/project%3Ademo-api" });
+    { initialHash: "#/library/items/project%3Ademo-api" });
   const usage = page.getByRole("region", { name: "Used by this Project" });
   await usage.getByRole("link", { name: /Version every demo endpoint\./ }).waitFor();
   assert.match(await usage.getByRole("link", { name: /Version every demo endpoint\./ }).getAttribute("href"), /rule%3Aapi%2Fdemo-only/);
@@ -166,7 +166,7 @@ test("a Project's page shows the Rules scoped to it, its Fixtures and a link to 
   assert.equal(await page.getByRole("link", { name: "Preview where this applies" }).getAttribute("href"), "#/preview?project=demo-api&with=project%3Ademo-api");
   assert.equal(await noHorizontalScroll(page), true);
 
-  await page.goto(page.url().split("#")[0] + "#/standards/items/project%3Abare");
+  await page.goto(page.url().split("#")[0] + "#/library/items/project%3Abare");
   const empty = page.getByRole("region", { name: "Used by this Project" });
   await empty.getByText("None").first().waitFor();
   assert.equal(await empty.getByText("None").count(), 2);
@@ -187,7 +187,7 @@ test("Preview where this applies on an Agent Profile selects that Role", async (
       if (url.pathname === "/api/items/agent%3Ademo-coder") return reply(res, 200, itemDetail(agent, 1)), true;
       return false;
     },
-  }), { initialHash: "#/standards/items/agent%3Ademo-coder" });
+  }), { initialHash: "#/library/items/agent%3Ademo-coder" });
   const link = page.getByRole("link", { name: "Preview where this applies" });
   assert.equal(await link.getAttribute("href"), "#/preview?role=demo-coder&with=agent%3Ademo-coder");
   await link.click();

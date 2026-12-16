@@ -350,6 +350,12 @@ button:disabled { background: var(--surface-muted); color: var(--muted); border-
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0;
 }
 .workspace-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-width: 0; }
+/* The workflow editor's canvas ends --space-6 above the window's bottom, so the page keeps only that below it. */
+.main:has(.workflow-editor) { padding-block-end: var(--space-6); }
+/* Full screen (the workflow editor's): the sidebar and top bar step aside and the page takes the whole window. */
+.workspace-frame[data-full-screen] { grid-template-columns: minmax(0, 1fr); }
+.workspace-frame[data-full-screen] :is(.workspace-sidebar, .workspace-topbar) { display: none; }
+.workspace-frame[data-full-screen] .main { width: 100%; padding: 0; }
 @media (min-width: 64rem) {
   .workspace-frame {
     grid-template-columns: calc(var(--sidebar-width) + var(--shell-inset)) minmax(0, 1fr);
@@ -415,6 +421,11 @@ button:disabled { background: var(--surface-muted); color: var(--muted); border-
 .scope-group legend {
   color: var(--ink); font-size: var(--text-section); font-weight: var(--weight-emphasis);
   padding: 0; margin-block-end: var(--space-2);
+}
+/* A Stack that names a Tech stack label the Rule lacks: one quiet line and its action. */
+.stack-label-hint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  margin: 0; color: var(--muted); font-size: var(--text-label);
 }
 @container editor (max-width: 39rem) {
   .rule-scope-grid { grid-template-columns: minmax(0, 1fr); }
@@ -502,7 +513,8 @@ button.detail-link:active:not(:disabled) { background: var(--surface-pressed); b
 .loading-skeleton > div { display: grid; gap: var(--space-3); }
 /* Skeleton rows use the list's own row classes, so each bar sits in a line box of the text it stands in for. */
 .skeleton-line { display: flex; align-items: center; block-size: calc(1em * var(--leading-body)); }
-.skeleton-line > [data-slot="skeleton"] { block-size: .625em; }
+/* A bar takes its line's width unless it is given one, and never more. */
+.skeleton-line > [data-slot="skeleton"] { inline-size: 100%; max-inline-size: 100%; block-size: .625em; }
 .skeleton-badge { inline-size: 4.5rem; block-size: 1.125rem; }
 /* Page skeletons (shared/ui/skeletons.tsx) take the page's own layout classes; these only size the shapes inside them. */
 .page-skeleton { display: grid; gap: inherit; min-width: 0; }
@@ -514,10 +526,39 @@ button.detail-link:active:not(:disabled) { background: var(--surface-pressed); b
 .skeleton-tab-row .skeleton-line { flex: none; block-size: var(--control-height); }
 .dashboard-action-skeleton { inline-size: 10rem; block-size: var(--control-height); }
 .skeleton-tray { inline-size: min(20rem, 100%); block-size: 2.75rem; }
-.skeleton-control { block-size: var(--control-height); }
+.skeleton-control { block-size: var(--control-height); max-inline-size: 100%; }
+/* A textarea's shape: its rows at the field's line height, inside the field's padding and border. */
+.skeleton-control[data-rows] {
+  font-size: var(--field-text); line-height: var(--leading-body);
+  block-size: calc(var(--skeleton-rows) * 1lh + 2 * var(--field-padding-block) + 2px);
+}
+/* A busy region around a section's shapes takes no box of its own, so the shapes sit in the page's grid. */
+.skeleton-region { display: contents; }
+/* A segmented tray (kinds, statuses, stacks) at its own height, with one bar where the segments go. */
+.skeleton-segments { flex-wrap: nowrap; }
+.skeleton-segments > [data-slot="skeleton"] { flex: 1 1 auto; min-inline-size: 0; block-size: calc(var(--control-height) - 6px); }
+.skeleton-section { font-size: var(--text-section); block-size: calc(1em * var(--leading-heading)); }
+/* An empty checkbox stands for one that will be there; it is an outline, not a bar. */
+.skeleton-checkbox { flex: none; inline-size: var(--space-5); block-size: var(--space-5); border: 1px solid var(--border-strong); border-radius: 4px; }
+@media (pointer: fine) { .filter-options .skeleton-checkbox { inline-size: var(--space-4); block-size: var(--space-4); } }
+.filter-group-name { font-weight: var(--weight-emphasis); }
+.submit-drafts-legend { font-weight: var(--weight-emphasis); }
+.submit-bar > .skeleton-submit { inline-size: 14rem; margin-block-start: calc(var(--text-label) * var(--leading-body) + var(--space-1)); }
+@container workspace (max-width: 34rem) { .submit-bar > .skeleton-submit { margin-block-start: 0; } }
+.members-skeleton-role { inline-size: 9rem; }
+.members-skeleton-action { inline-size: 8.5rem; }
 .skeleton-diff { min-block-size: 20rem; }
 .skeleton-review { min-block-size: 18rem; }
 .skeleton-toolbar { min-block-size: 3rem; }
+/* The workflow skeleton keeps its frame before the editor's own styles arrive with its code; once they have, they win. */
+:where([data-skeleton="workflow"]) { display: grid; gap: var(--space-3); min-width: 0; }
+:where([data-skeleton="workflow"] .workflow-actions) {
+  display: flex; gap: var(--space-2); padding: var(--space-1); border: 1px solid var(--panel-border); border-radius: var(--radius-soft);
+}
+:where([data-skeleton="workflow"] .workflow-canvas) {
+  block-size: max(22rem, calc(100dvh - var(--topbar-height) - 12.75rem));
+  border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--surface-2);
+}
 .catalog-skeleton .catalog-record:hover { background: transparent; }
 /* A refreshing list stays in place, dimmed, until its new results arrive. */
 :is(.catalog-records, .workflow-records) { transition: opacity var(--motion-fast) var(--motion-ease); }
@@ -575,9 +616,19 @@ button.detail-link:active:not(:disabled) { background: var(--surface-pressed); b
   align-items: start; gap: var(--space-4); min-width: 0;
 }
 .item-status { grid-area: status; min-width: 0; }
-/* Brief preview */
+/* Brief preview: the form over the results; on a wide workspace the form is a sticky column beside them. The Rules fill
+   as many columns of at least 22rem as fit. */
+.preview-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; min-width: 0; }
+.preview-results { display: grid; gap: var(--space-4); min-width: 0; }
 .preview-form { display: grid; gap: var(--space-4); min-width: 0; }
-.preview-rules { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.preview-rules {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: var(--space-3) var(--space-5);
+  margin: 0; padding: 0; list-style: none;
+}
+@container workspace (min-width: 75rem) {
+  .preview-layout { grid-template-columns: 23rem minmax(0, 1fr); }
+  .preview-form { position: sticky; top: calc(var(--topbar-height) + var(--space-4)); }
+}
 #preview-selected, .preview-group-heading, .source-disclosure > button { font-variant-numeric: tabular-nums; }
 .preview-group-heading { margin: var(--space-6) 0 var(--space-2); color: var(--muted); font-size: var(--text-label); font-weight: var(--weight-emphasis); }
 .preview-rule-summary { color: var(--ink); font-size: var(--text-label); font-weight: var(--weight-emphasis); }
@@ -588,13 +639,18 @@ button.detail-link:active:not(:disabled) { background: var(--surface-pressed); b
 .preview-rule-head code { overflow-wrap: anywhere; }
 .item-main { grid-area: main; display: grid; gap: var(--space-4); min-width: 0; }
 .item-submit { grid-area: submit; display: grid; min-width: 0; }
-.item-usage { grid-area: usage; min-width: 0; }
+.item-usage { grid-area: usage; display: grid; gap: var(--space-6); min-width: 0; }
 .has-usage { grid-template-areas: "status" "main" "usage" "submit"; }
-.project-usage { display: grid; gap: var(--space-3); min-width: 0; font-size: var(--text-label); }
-.project-usage h3 { margin: 0 0 var(--space-1); font-size: var(--text-meta); color: var(--muted); font-weight: var(--weight-emphasis); }
-.project-usage ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.project-usage li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.project-usage p { margin: 0; }
+.project-usage, .linked-usage { display: grid; gap: var(--space-3); min-width: 0; font-size: var(--text-label); }
+:is(.project-usage, .linked-usage) h3 { margin: 0 0 var(--space-1); font-size: var(--text-meta); color: var(--muted); font-weight: var(--weight-emphasis); }
+:is(.project-usage, .linked-usage) ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+:is(.project-usage, .linked-usage) li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+:is(.project-usage, .linked-usage) p { margin: 0; }
+/* A linked item: its name and approval badge on one line, its key under them, and a note when agents won't get it. */
+.linked-entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
+.linked-entry-meta { color: var(--muted); font-size: var(--text-meta); }
+/* What a pending draft changes the links to, under what agents get now. */
+.linked-draft { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-quiet); }
 @container detail (min-width: 60rem) {
   /* The rail exists only when it holds something: the submit step or a Project's usage. The strip spans both columns. */
   .item-layout.has-rail {
@@ -660,6 +716,11 @@ button.detail-link:active:not(:disabled) { background: var(--surface-pressed); b
 @container workspace (max-width: 34rem) {
   .submit-draft-row > button, .submit-bar > button { margin-block-start: 0; }
 }
+/* Wide enough, each draft is one grid row on shared columns: title, kind and key, state, then the Open draft link, so the links line up. */
+@container workspace (min-width: 48rem) {
+  .submit-drafts-list ul { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(7rem, auto) auto; column-gap: var(--space-3); }
+  .submit-drafts-list li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+}
 kbd {
   padding: 0 .25rem; border: 1px solid var(--border); border-radius: var(--radius-chip); background: var(--surface);
   font: var(--weight-emphasis) var(--text-small)/1.4 var(--font-sans); color: var(--ink);
@@ -716,6 +777,16 @@ fieldset.flow { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 }
 /* Prose fields on a Rule's Content tab keep a reading measure. */
 .editor-reading .field { max-inline-size: var(--reading-field-limit); }
+/* At 70rem the fields keep their reading measure and the source preview is a sticky block in the right column. */
+.editor-body { display: grid; gap: var(--space-3); min-width: 0; }
+.editor-body[data-wide] { grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem); align-items: start; gap: var(--space-5); }
+.editor-source {
+  display: grid; gap: var(--space-2); min-width: 0; position: sticky; top: calc(var(--topbar-height) + var(--space-4));
+  padding-block-start: var(--space-4);
+}
+.editor-source .source { max-block-size: calc(100dvh - var(--topbar-height) - var(--space-16)); overflow: auto; margin: 0; }
+.editor-source-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted); font-size: var(--text-label); font-weight: var(--weight-emphasis); }
+.editor-source-title svg { inline-size: 1rem; block-size: 1rem; }
 /* What a tab is for, said once under the tab instead of in a heading that repeats it. */
 .section-help { margin: 0; max-inline-size: 65ch; color: var(--muted); font-size: var(--text-label); }
 /* Smooth tabs and segmented filters (shared/ui/smooth-tabs.tsx): the options sit in a tray and hold still while one
@@ -866,6 +937,7 @@ input[type="date"] { font-variant-numeric: tabular-nums; }
 .classification-label-text > span { min-width: 0; overflow-wrap: anywhere; }
 .stack-icon { flex: none; color: var(--ink); }
 .classification-manager { padding: 0; overflow: clip; }
+.classification-side, .classification-main { min-width: 0; }
 .classification-form {
   display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 22rem) auto; gap: var(--space-2); align-items: end;
   justify-content: start; padding: var(--panel-padding); border-bottom: 1px solid var(--border);
@@ -876,6 +948,13 @@ input[type="date"] { font-variant-numeric: tabular-nums; }
 .classification-chip-pending { opacity: .6; }
 /* The group column is as wide as its longest name, at least 8rem, so "Tech stack" never breaks between words. */
 .classification-table :is(thead th, tbody th):first-child { width: 1%; min-inline-size: 8rem; white-space: nowrap; overflow-wrap: normal; }
+/* On a wide workspace the form is a 22rem column left of the table, its fields stacked. */
+@container workspace (min-width: 75rem) {
+  .classification-manager { display: grid; grid-template-columns: 22rem minmax(0, 1fr); align-items: start; }
+  .classification-side { align-self: stretch; border-inline-end: 1px solid var(--border); }
+  .classification-form { grid-template-columns: minmax(0, 1fr); justify-items: start; border-bottom: 0; }
+  .classification-form > .field { justify-self: stretch; }
+}
 @container workspace (max-width: 34rem) {
   .classification-form { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; }
   .classification-form > .field:first-child { grid-column: 1 / -1; }
@@ -930,11 +1009,20 @@ textarea { resize: vertical; }
 .row-target::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .row-target:focus-visible { outline: none; }
 .row-target:focus-visible::after { outline: var(--focus-width) solid var(--focus); outline-offset: calc(-1 * var(--focus-width)); }
+/* Members: Role, Access and Actions are as wide as their content and the member's name takes the rest, so the role sits
+   next to the name. Text that wraps in Actions (the admin note, the disable warning) keeps a readable measure. */
+.members-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; min-width: 0; }
 .members-table { min-inline-size: 39rem; }
-.members-table thead th:first-child { width: 34%; }
-.members-table thead th:nth-child(2) { width: 19%; }
-.members-table thead th:nth-child(3) { width: 24%; }
-.members-table thead th:nth-child(4) { width: 22%; }
+.members-table thead th:not(:first-child), .members-table td:not(:last-child) { width: 1%; white-space: nowrap; }
+.members-table td:last-child { min-inline-size: 17rem; }
+.member-role .choice-trigger { inline-size: 9rem; }
+.role-guide { gap: var(--space-3); }
+.role-guide-list { display: grid; gap: var(--space-3); margin: 0; font-size: var(--text-label); }
+.role-guide-list dt { font-weight: var(--weight-emphasis); }
+.role-guide-list dd { margin: 0; color: var(--muted); }
+@container workspace (min-width: 75rem) {
+  .members-layout { grid-template-columns: minmax(0, 1fr) 20rem; }
+}
 .member-actions button, .member-role > [data-slot="button"] { white-space: nowrap; }
 /* A chosen role waits for Save role beside it; the disable step keeps its hold and Cancel together under the warning. */
 .member-role, .member-disable-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -970,7 +1058,10 @@ textarea { resize: vertical; }
 .smooth-tab[data-selected] .change-count { color: inherit; }
 @media (max-width: 30rem) { .change-toolbar .smooth-tab { gap: var(--space-1); padding-inline: var(--space-2); } }
 .change-compact-meta { display: none; }
-.changes-table thead th:first-child { inline-size: 46%; }
+/* The title takes the width; the author and the date keep to their content, so the date never claims a third of the row. */
+.changes-table .change-author { inline-size: 14rem; }
+.changes-table .change-date { inline-size: 1%; }
+.changes-table td.change-date { white-space: nowrap; overflow-wrap: normal; }
 @container workspace (max-width: 42rem) {
   .change-wide-meta { display: none; }
   .change-compact-meta { display: block; margin-top: var(--space-1); font-weight: normal; }
@@ -1049,6 +1140,18 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .catalog-toolbar:not(:has(.catalog-controls)) { grid-template-columns: minmax(0, var(--catalog-search-limit)) minmax(0, 1fr); }
 .catalog-toolbar > .catalog-result-status { grid-row: 1; grid-column: -2; justify-self: end; margin: 0; }
 .catalog-filter-row .catalog-clear { margin-inline-start: var(--space-1); }
+/* The Stack row: a row of its own between the search and the kinds; a short one joins the search row on a wide list, so
+   the toolbar keeps two rows at 1280. */
+.catalog-stack-group { grid-column: 1 / -1; display: flex; min-width: 0; }
+.catalog-stack-group > .kind-tray > .smooth-tab-list { padding: 0; border: 0; }
+.stack-segment { gap: var(--space-1); }
+@container catalog (min-width: 60rem) {
+  /* The search gives way first; an empty flexible column before the count takes what is left. */
+  .catalog-toolbar:has(> .catalog-stack-group[data-inline]) {
+    grid-template-columns: minmax(12rem, var(--catalog-search-limit)) max-content max-content minmax(0, 1fr) max-content;
+  }
+  .catalog-stack-group[data-inline] { grid-row: 1; grid-column: 3; }
+}
 /* Kind filter: a dense segmented row on the same tray as the other segments; the chosen kind takes plum. */
 .catalog-filter-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .catalog-status-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; max-inline-size: 100%; }
@@ -1156,6 +1259,11 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .catalog-status-wide { display: none; }
 .catalog-list { list-style: none; margin: 0; padding: 0; }
 .catalog-list li { border-top: 1px solid var(--border-quiet); }
+/* With a stack chosen, each kind's rows sit under a heading that counts them. */
+.catalog-group-heading {
+  margin: 0; padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3); border-top: 1px solid var(--border-quiet);
+  color: var(--ink); font-size: var(--text-label); font-weight: var(--weight-emphasis); font-variant-numeric: tabular-nums;
+}
 .catalog-record {
   min-block-size: 3.75rem; color: var(--ink); text-decoration: none; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
   transition: background-color var(--motion-fast) var(--motion-ease-out);
@@ -1180,15 +1288,19 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .catalog-stack { display: grid; min-width: 0; gap: var(--space-1); }
 .catalog-stack-label { display: none; }
 .catalog-status { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-1); }
-/* From 42rem the versions sit in two fixed columns, Approved then Draft, so every row's badges line up. */
+/* From 42rem the versions sit in two fixed columns, Approved then Draft, so every row's badges line up. The name column
+   stops at 48rem, so on a wide list the badges stay near the names; the arrow's column takes what is left, and the arrow
+   keeps to the row's end. */
 @container catalog (min-width: 42rem) {
   .catalog-records {
-    --catalog-columns: minmax(0, 1fr) calc(var(--catalog-approved-column) + var(--space-3) + var(--catalog-draft-column)) var(--space-4);
+    --catalog-columns: minmax(0, 48rem) calc(var(--catalog-approved-column) + var(--space-3) + var(--catalog-draft-column))
+      minmax(var(--space-4), 1fr);
   }
   .catalog-records[data-classification] {
-    --catalog-columns: minmax(0, 1fr) minmax(8rem, 28%)
-      calc(var(--catalog-approved-column) + var(--space-3) + var(--catalog-draft-column)) var(--space-4);
+    --catalog-columns: minmax(0, 48rem) minmax(8rem, 28%)
+      calc(var(--catalog-approved-column) + var(--space-3) + var(--catalog-draft-column)) minmax(var(--space-4), 1fr);
   }
+  .catalog-arrow { justify-self: end; }
   .catalog-status, .catalog-status-wide {
     display: grid; grid-template-columns: var(--catalog-approved-column) var(--catalog-draft-column); gap: var(--space-3);
   }
@@ -1208,7 +1320,7 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
   .detail-skip:focus { transform: none; }
   /* The layout reaches into the page's bottom padding (sticky stops at its parent's content box, so the detail carries
      the padding), so its end never pushes the sticky list up when the detail gets shorter or the page ends. */
-  .catalog-layout[data-detail] { grid-template-columns: 18rem minmax(0, 1fr); margin-block-end: calc(-1 * var(--space-16)); }
+  .catalog-layout[data-detail] { grid-template-columns: clamp(18rem, 20vw, 24rem) minmax(0, 1fr); margin-block-end: calc(-1 * var(--space-16)); }
   .catalog-layout[data-detail] > .catalog-detail { padding-block-end: var(--space-16); }
   .catalog-layout[data-detail] .catalog-browser {
     display: grid; position: sticky; top: calc(var(--topbar-height) + var(--space-4));
@@ -1272,8 +1384,24 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .token-form > [data-slot="button"] { justify-self: start; }
 .token-status:empty { position: absolute; }
 .mcp-setup { gap: var(--space-2); }
+/* Connect MCP: stacked; on a wide workspace the tokens take the main column and the setup a 24rem column, with Copy
+   configuration under its steps. The setup sits where it comes in the reading order: right of an admin's token panel,
+   left of a member's assigned tokens. */
+.mcp-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; min-width: 0; }
+@container workspace (min-width: 75rem) {
+  .mcp-layout { grid-template-columns: minmax(0, 1fr) 24rem; }
+  .mcp-layout > .mcp-setup { grid-column: 2; grid-row: 1; }
+  .mcp-layout > :not(.mcp-setup) { grid-column: 1; grid-row: 1; }
+  .mcp-layout:has(> .mcp-setup:first-child) { grid-template-columns: 24rem minmax(0, 1fr); }
+  .mcp-layout > .mcp-setup:first-child { grid-column: 1; }
+  .mcp-layout > .mcp-setup:first-child ~ * { grid-column: 2; }
+  .mcp-setup > .row-between { display: contents; }
+  .mcp-setup .copy-action { order: 1; justify-items: start; }
+  .mcp-setup .copy-action > small { text-align: start; }
+  .mcp-setup > :last-child { order: 2; }
+}
 /* Copy configuration confirms on the button itself; a clipboard failure reads directly under it, at its width. */
-.copy-action { display: grid; justify-items: end; gap: var(--space-1); }
+.copy-action { position: relative; display: grid; justify-items: end; gap: var(--space-1); }
 .copy-action > small { inline-size: 0; min-inline-size: 100%; text-align: end; }
 /* Two labels in one cell: the button is as wide as the longer, and only the shown one is read or seen. */
 .swap-label { display: inline-grid; }
@@ -1290,6 +1418,16 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .kind-picker-label { margin: 0; font-size: var(--text-label); font-weight: var(--weight-emphasis); }
 .checkbox { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--control-height); cursor: pointer; }
 .checkbox input { inline-size: var(--space-5); block-size: var(--space-5); accent-color: var(--accent); }
+/* ItemChoice: a fieldset of ticked items by name with the ID in mono, used by workflow steps and linking editors. */
+.item-choices { display: grid; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.item-choices legend { padding: 0; margin-block-end: var(--space-1); font-size: var(--text-label); font-weight: var(--weight-emphasis); }
+.item-choices > small { color: var(--muted); }
+.item-choices-list { display: grid; }
+.item-choices-list .checkbox { align-items: start; padding-block: var(--space-1); min-height: 0; }
+.item-choices-list .checkbox input { flex: none; }
+.item-choices-list .checkbox span { min-width: 0; overflow-wrap: anywhere; }
+/* A workspace can hold many Rules, so an editor's list scrolls inside a bounded height. */
+.link-fields .item-choices-list { max-block-size: 18rem; overflow-y: auto; }
 .records { list-style: none; margin: 0; padding: 0; }
 .record { display: flex; gap: var(--space-3) var(--space-4); align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: var(--space-4); }
 .record + .record { border-top: 1px solid var(--border-quiet); }
@@ -1305,8 +1443,11 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .panel-flush .record + .record::before {
   content: ""; position: absolute; inset: 0 var(--panel-padding) auto; block-size: 1px; background: var(--border-quiet);
 }
-.dashboard-recent .record { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-block-size: 3.5rem; }
-.dashboard-recent .record > [data-slot="badge"] { justify-self: end; }
+/* The badges share one column right after the widest title and byline, rather than the panel's far edge, and line up
+   on their end; the last track fills the row so every row still spans the panel. */
+.dashboard-recent .records { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); }
+.dashboard-recent .record { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; min-block-size: 3.5rem; }
+.dashboard-recent .record > [data-slot="badge"], .dashboard-recent .record > .skeleton-badge { justify-self: end; }
 /* Dashboard summary: one panel split into three short reports, each opening the page it summarises. */
 .dashboard-summary { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; overflow: clip; }
 .summary-item {
@@ -1350,7 +1491,8 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
   .summary-item { grid-row: span 4; grid-template-rows: subgrid; }
   .summary-item .summary-label { grid-row: 1; }
   .summary-item .summary-value { grid-row: 2; align-self: last baseline; }
-  .summary-item .summary-detail, .summary-item .summary-detail:empty { display: block; grid-row: 3; }
+  /* The detail line is held while the counts load, so the reports don't grow when it arrives. */
+  .summary-item .summary-detail, .summary-item .summary-detail:empty { display: block; grid-row: 3; min-block-size: 1lh; }
   .summary-item .summary-link { grid-row: 4; }
 }
 /* Waiting for your review and Your drafts: side by side when the workspace is wide, otherwise stacked. */
@@ -1359,6 +1501,19 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .dashboard-personal .record { min-block-size: 3.5rem; }
 @container workspace (min-width: 44rem) {
   .dashboard-personal:has(> :nth-child(2)):not(:has(> [data-empty])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A wide workspace always has two columns under the summary. A reviewer gets Waiting for your review beside Recently
+   decided, with Your drafts across both under them; a member gets Your changes beside Your drafts, where an empty drafts
+   strip stays in the right column. The skeletons have the same shape, so no panel changes place when the data lands. */
+@container workspace (min-width: 75rem) {
+  .dashboard-body { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .dashboard-personal { display: contents; }
+  .dashboard-summary { grid-area: summary; }
+  .dashboard-waiting { grid-area: waiting; }
+  .dashboard-drafts { grid-area: drafts; }
+  .dashboard-recent { grid-area: recent; }
+  .dashboard-body[data-reviewer] { grid-template-areas: "summary summary" "waiting recent" "drafts drafts"; }
+  .dashboard-body:not([data-reviewer]) { grid-template-areas: "summary summary" "recent drafts"; }
 }
 /* Tint by meaning: Your drafts is plum (work that is yours and unsubmitted), the approved-standards summary is sage
    (what agents may read). Tinted surfaces carry no shadow and keep their hairlines in the tint's own ink. */
@@ -1383,7 +1538,7 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .note { white-space: pre-wrap; }
 /* Change detail: the diffs lead; the review sits in a sticky column beside them on wide screens. */
 .change-page { display: grid; gap: var(--space-4); min-width: 0; }
-.change-layout { --review-column: 20rem; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-4); }
+.change-layout { --review-column: clamp(20rem, 22vw, 26rem); display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-4); }
 .change-main { display: grid; gap: var(--space-4); min-width: 0; }
 .change-review { container: change-review / inline-size; display: grid; align-content: start; gap: var(--space-4); }
 .change-review-body, .change-review-context, .change-review-decision { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
@@ -1508,7 +1663,7 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .workspace-view { animation: view-enter var(--motion-route) var(--motion-ease); }
 @keyframes content-enter { from { opacity: 0; } }
 /* A list, table or page that replaces its loading state fades in once as it mounts instead of popping in. */
-:is(.catalog-records:not(.catalog-skeleton), .workflow-records:not(.workflow-skeleton), .table-scroll:not(.changes-skeleton), .records, .empty,
+:is(.catalog-records:not(.catalog-skeleton), .workflow-records:not(.workflow-skeleton), .table-scroll:not(.changes-skeleton, [aria-hidden]), .records:not([aria-hidden]), .empty,
   .catalog-detail > :is(.detail-heading, .item-layout), .version-card:not([data-skeleton]), .change-page:not([data-skeleton]),
   .workflow-editor:not([data-skeleton])) {
   animation: content-enter var(--motion-route) var(--motion-ease);
@@ -1799,24 +1954,14 @@ a.pagination-control:hover, button.pagination-control:hover:not(:disabled) { bac
 .empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-block-start: var(--space-2); }
 .list-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* Quiet loader: two thin rings in the muted tone, and the label. */
-.loading-quiet { display: grid; place-items: center; min-block-size: 7rem; }
 /* Inside a panel that already frames it: two skeleton records, the shape of the list that replaces them. */
 .loading-records { display: grid; min-width: 0; }
 .loading-record-name { inline-size: 8rem; }
 .loading-record-meta { inline-size: 14rem; max-inline-size: 100%; }
-.loader { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--muted); animation: loader-enter var(--motion-route) var(--motion-ease) 120ms both; }
-.loader-rings { position: relative; flex: none; inline-size: 1.5rem; aspect-ratio: 1; color: var(--accent); }
-.loader-ring { position: absolute; inset: 0; border-radius: 50%; animation: loader-spin linear infinite; }
-.loader-label { font-size: var(--text-label); }
-@keyframes loader-spin { to { rotate: 360deg; } }
-@keyframes loader-enter { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .command-button, .keycap, .command-button-keys, .account-menu, .account-menu > *, .account-theme-option, .workspace-search-dialog,
   .toaster, .toast-icon, .toast-dismiss, .hold-button, .hold-button-fill { transition: none; }
-  .loader { animation: none; }
-  .loader-ring { animation: none; }
   .save-status-spinner, .inline-alert-spinner { animation: none; }
   .inline-alert, .inline-alert-icon, .inline-alert-chevron { transition: none; }
 }

@@ -4,7 +4,8 @@ import type { RegisterDepartureGuard } from "../../app/use-workspace-navigation.
 import type { Identity } from "../../shared/api/authoring.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { displayDate, visibleText } from "../../shared/text.ts";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { TokenRowsSkeleton } from "../../shared/ui/skeletons.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button } from "../../shared/ui/primitives.tsx";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
@@ -16,7 +17,7 @@ const AssignedTokens = () => {
   const { state, reload } = useResource<{ tokens: McpToken[] }>(tokenPath);
   return <section className="panel flow" aria-labelledby="assigned-heading">
     <h2 id="assigned-heading">Tokens assigned to you</h2>
-    {"loading" in state ? <Loading what="assigned tokens" framed={false} /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
+    {"loading" in state ? <TokenRowsSkeleton admin={false} /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
       state.data.tokens.length === 0 ? <EmptyState framed={false} title="No active tokens."
         description="Ask a workspace admin to issue one, then set it as MUSTER_MCP_TOKEN in your client." /> :
         <ul className="records">
@@ -71,7 +72,7 @@ const ClientSetup = ({ issuesTokens }: { issuesTokens: boolean }) => {
       </div>
     </div>
     <ol className="setup-steps">
-      <li>{issuesTokens ? "Issue a token above and hand it over privately." : "Get a token privately from an admin."}</li>
+      <li>{issuesTokens ? "Issue a token on this page and hand it over privately." : "Get a token privately from an admin."}</li>
       <li>Set <code>MUSTER_MCP_TOKEN</code> in your client’s environment.</li>
       <li>For Claude Code, paste the configuration into <code>.mcp.json</code>.</li>
     </ol>
@@ -84,8 +85,11 @@ const ClientSetup = ({ issuesTokens }: { issuesTokens: boolean }) => {
 export const ConnectMcp = ({ identity, registerDepartureGuard }: { identity: Identity; registerDepartureGuard: RegisterDepartureGuard }) => (
   <>
     <PageHeading title="Connect MCP" />
-    {identity.role === "admin" && <AdminMcpTokens registerDepartureGuard={registerDepartureGuard} />}
-    <ClientSetup issuesTokens={identity.role === "admin"} />
-    {identity.role !== "admin" && <AssignedTokens />}
+    {/* Stacked on narrow screens; on wide ones the tokens take the main column and the client setup a side column. */}
+    <div className="mcp-layout">
+      {identity.role === "admin" && <AdminMcpTokens registerDepartureGuard={registerDepartureGuard} />}
+      <ClientSetup issuesTokens={identity.role === "admin"} />
+      {identity.role !== "admin" && <AssignedTokens />}
+    </div>
   </>
 );

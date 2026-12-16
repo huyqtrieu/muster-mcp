@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { catalogDigest } from "@std/core/catalog";
+import { withLinks } from "../src/catalog/linked-standard.ts";
 import { createStandardsServer } from "../src/mcp/standards-tools.ts";
 
 const pageSize = 50;
@@ -20,7 +21,10 @@ export async function startStubMcp({ items, token, onExport }) {
       const { items: rows, next } = page(items.filter((row) => !kind || row.item.kind === kind), after);
       return { items: rows.map(({ key, item, version }) => ({ key, kind: item.kind, id: item.id, version })), next };
     },
-    async get(key) { return items.find((row) => row.key === key) ?? null; },
+    async getStandard(key) {
+      const row = items.find((entry) => entry.key === key);
+      return row ? withLinks(row, items) : null;
+    },
     async listWorkflows(after) {
       const { items: rows, next } = page(items.filter((row) => row.item.kind === "workflow"), after);
       return {

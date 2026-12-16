@@ -429,7 +429,7 @@ const manyChanges = (count, status = "open") => Array.from({ length: count }, (_
   reviewer: status === "open" ? null : "admin@example.test", note: null, createdAt,
 }));
 
-test("the Changes queue pages 25 at a time and keeps status counts", async (t) => {
+test("the Changes queue pages 10 at a time and keeps status counts", async (t) => {
   const changes = [...manyChanges(40), ...manyChanges(5, "approved").map((change) => ({ ...change, id: `done-${change.id}`, title: `Done ${change.title}` }))];
   const requests = [];
   const page = await openConsole(t, identityFixture({
@@ -444,34 +444,34 @@ test("the Changes queue pages 25 at a time and keeps status counts", async (t) =
   await page.getByRole("link", { name: "Changes", exact: true }).click();
   const table = page.getByRole("table", { name: "Submitted changes" });
   await table.getByRole("link", { name: "Change number 1", exact: true }).waitFor();
-  assert.equal(await table.getByRole("row").count(), 26, "a header and 25 rows");
-  assert.ok(requests.includes("?limit=25&offset=0"), requests.join(" "));
+  assert.equal(await table.getByRole("row").count(), 11, "a header and 10 rows");
+  assert.ok(requests.includes("?limit=10&offset=0"), requests.join(" "));
   const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
-  await pagination.getByText("1–25 of 45", { exact: true }).waitFor();
+  await pagination.getByText("1–10 of 45", { exact: true }).waitFor();
   for (const name of ["All 45", "Open 40", "Approved 5", "Rejected 0"]) {
     assert.equal(await page.getByRole("radio", { name, exact: true }).count(), 1, name);
   }
   await pagination.getByRole("link", { name: "Page 2", exact: true }).click();
   await page.waitForURL(`${base}#/changes?page=2`);
-  await pagination.getByText("26–45 of 45", { exact: true }).waitFor();
-  await table.getByRole("link", { name: "Change number 26", exact: true }).waitFor();
-  assert.ok(requests.includes("?limit=25&offset=25"), requests.join(" "));
-  assert.equal(await table.getByRole("row").count(), 21);
+  await pagination.getByText("11–20 of 45", { exact: true }).waitFor();
+  await table.getByRole("link", { name: "Change number 11", exact: true }).waitFor();
+  assert.ok(requests.includes("?limit=10&offset=10"), requests.join(" "));
+  assert.equal(await table.getByRole("row").count(), 11);
   assert.equal(await page.getByRole("radio", { name: "Open 40", exact: true }).count(), 1, "counts stay for the whole queue");
   await page.getByRole("radio", { name: "Open 40", exact: true }).click();
   await page.waitForURL(`${base}#/changes?status=open`);
-  await pagination.getByText("1–25 of 40", { exact: true }).waitFor();
-  assert.ok(requests.includes("?limit=25&offset=0&status=open"), requests.join(" "));
+  await pagination.getByText("1–10 of 40", { exact: true }).waitFor();
+  assert.ok(requests.includes("?limit=10&offset=0&status=open"), requests.join(" "));
   await pagination.getByRole("link", { name: "Next", exact: true }).click();
   await page.waitForURL(`${base}#/changes?status=open&page=2`);
-  await table.getByRole("link", { name: "Change number 26", exact: true }).click();
-  await page.waitForURL(`${base}#/changes/change-26?status=open&page=2`);
+  await table.getByRole("link", { name: "Change number 11", exact: true }).click();
+  await page.waitForURL(`${base}#/changes/change-11?status=open&page=2`);
   assert.equal(await page.getByRole("link", { name: "Back to changes", exact: true }).getAttribute("href"), "#/changes?status=open&page=2");
 });
 
 test("the All tab lists open Changes first even when reviewed ones are newer", async (t) => {
   const reviewed = manyChanges(5, "approved").map((change) => ({ ...change, id: `done-${change.id}`, title: `Done ${change.title}` }));
-  const changes = [...reviewed, ...manyChanges(25)];
+  const changes = [...reviewed, ...manyChanges(10)];
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname !== "/api/changes") return false;
@@ -481,33 +481,33 @@ test("the All tab lists open Changes first even when reviewed ones are newer", a
   }), { initialHash: "#/changes" });
   const table = page.getByRole("table", { name: "Submitted changes" });
   await table.getByRole("link", { name: "Change number 1", exact: true }).waitFor();
-  assert.equal(await table.getByRole("link", { name: "Change number 25", exact: true }).count(), 1, "every open Change is on page 1");
+  assert.equal(await table.getByRole("link", { name: "Change number 10", exact: true }).count(), 1, "every open Change is on page 1");
   assert.equal(await table.getByRole("link", { name: "Done Change number 1", exact: true }).count(), 0, "reviewed Changes follow on page 2");
   await page.getByRole("navigation", { name: "Pagination", exact: true }).getByRole("link", { name: "Next", exact: true }).click();
   await table.getByRole("link", { name: "Done Change number 1", exact: true }).waitFor();
 });
 
 test("approving the last Change on a page moves back a page", async (t) => {
-  let changes = manyChanges(26);
+  let changes = manyChanges(11);
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
       if (url.pathname === "/api/changes") reply(res, 200, changePage(changes, url));
-      else if (url.pathname === "/api/changes/change-26") reply(res, 200, { ...changes[25], items: openChange.items });
+      else if (url.pathname === "/api/changes/change-11") reply(res, 200, { ...changes[10], items: openChange.items });
       else return false;
       return true;
     },
   }), { initialHash: "#/changes?status=open&page=2" });
   const base = page.url().split("#")[0];
   const table = page.getByRole("table", { name: "Submitted changes" });
-  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByText("26–26 of 26", { exact: true }).waitFor();
-  await table.getByRole("link", { name: "Change number 26", exact: true }).click();
-  await page.waitForURL(`${base}#/changes/change-26?status=open&page=2`);
+  await page.getByRole("navigation", { name: "Pagination", exact: true }).getByText("11–11 of 11", { exact: true }).waitFor();
+  await table.getByRole("link", { name: "Change number 11", exact: true }).click();
+  await page.waitForURL(`${base}#/changes/change-11?status=open&page=2`);
   const back = page.getByRole("link", { name: "Back to changes", exact: true });
   await back.waitFor();
-  // Approving it leaves 25 open Changes, so page 2 no longer exists.
-  changes = changes.map((change) => change.id === "change-26" ? { ...change, status: "approved", reviewer: "admin@example.test" } : change);
+  // Approving it leaves 10 open Changes, so page 2 no longer exists.
+  changes = changes.map((change) => change.id === "change-11" ? { ...change, status: "approved", reviewer: "admin@example.test" } : change);
   await back.click();
-  await table.getByRole("link", { name: "Change number 25", exact: true }).waitFor();
+  await table.getByRole("link", { name: "Change number 10", exact: true }).waitFor();
   await page.waitForURL(`${base}#/changes?status=open`);
   assert.equal(await page.getByRole("navigation", { name: "Pagination", exact: true }).count(), 0, "one page needs no control");
 });

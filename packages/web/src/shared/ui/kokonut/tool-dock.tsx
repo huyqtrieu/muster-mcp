@@ -109,6 +109,8 @@ export const ToolDock = ({ orientation = "horizontal", tipSide = orientation ===
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
     if (event.key === "Escape" && tip) {
+      // That Escape only hides the tooltip; the page's own Escape (such as leaving full screen) waits for the next one.
+      event.preventDefault();
       hideTip();
       return;
     }

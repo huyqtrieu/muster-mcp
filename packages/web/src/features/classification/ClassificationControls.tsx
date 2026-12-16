@@ -1,11 +1,11 @@
 import { useId } from "react";
 import { classificationFacets, classificationSelectionLimit, type Classification, type ClassificationLabel } from "@std/core/classification";
 import { useResource } from "../../shared/hooks/use-resource.ts";
-import { visibleText } from "../../shared/text.ts";
 import { Failure } from "../../shared/ui/feedback.tsx";
-import { Badge, ChoiceMultiSelect } from "../../shared/ui/primitives.tsx";
+import { Badge, ChoiceMultiSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { LoadingStatus } from "../../shared/ui/skeletons.tsx";
 import { facetNames, labelsPath } from "./classification.ts";
-import { ClassificationLabelText, StackIcon } from "./StackIcon.tsx";
+import { classificationLabelName, ClassificationLabelText, StackIcon } from "./StackIcon.tsx";
 
 export const classificationCount = (value?: Classification) =>
   classificationFacets.reduce((total, facet) => total + (value?.[facet]?.length ?? 0), 0);
@@ -22,7 +22,7 @@ export const ClassificationChips = ({ value, selected, limit = 3 }: {
   const chips = [...prioritized, ...selections.filter((entry) => !prioritized.includes(entry))];
   return <span className="classification-chips">
     {chips.slice(0, limit).map(({ facet, label }) => <Badge key={`${facet}:${label}`} variant="outline"
-      title={`${facetNames[facet]}: ${visibleText(label)}`}><ClassificationLabelText facet={facet} value={label} /></Badge>)}
+      title={`${facetNames[facet]}: ${classificationLabelName(facet, label)}`}><ClassificationLabelText facet={facet} value={label} /></Badge>)}
     {selections.length > limit && <Badge>+{selections.length - limit}</Badge>}
   </span>;
 };
@@ -32,7 +32,14 @@ export const ClassificationControls = ({ value, onChange, disabled }: {
 }) => {
   const { state, reload } = useResource<{ labels: ClassificationLabel[] }>(labelsPath);
   const id = useId();
-  if ("loading" in state) return <p className="muted text-sm" role="status">Loading labels…</p>;
+  // One field per group, its label in place, so the fields land where their shapes were.
+  if ("loading" in state) return <div className="classification-controls" aria-busy="true">
+    <LoadingStatus what="labels" />
+    {classificationFacets.map((facet) => <div className="field" key={facet} aria-hidden="true">
+      <span>{facetNames[facet]}</span>
+      <Skeleton className="skeleton-control" />
+    </div>)}
+  </div>;
   if ("error" in state) return <Failure error={state.error} retry={reload} />;
   if (!state.data.labels.length && !classificationCount(value)) {
     return <p className="muted text-sm">No labels yet. An admin can add them in Classification.</p>;
@@ -50,7 +57,7 @@ export const ClassificationControls = ({ value, onChange, disabled }: {
           value={current} disabled={disabled || !choices.length}
           placeholder={choices.length ? "Select labels" : "No labels"}
           options={choices.map((choice) => ({
-            value: choice, label: visibleText(choice), disabled: limitReached && !current.includes(choice),
+            value: choice, label: classificationLabelName(facet, choice), disabled: limitReached && !current.includes(choice),
             icon: facet === "stacks" ? <StackIcon value={choice} /> : undefined,
           }))}
           onValueChange={(selected) => onChange({ ...value, [facet]: [...selected].sort() })} />

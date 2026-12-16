@@ -69,6 +69,7 @@ const subscribeNarrow = (onChange: () => void) => {
   return () => query.removeEventListener("change", onChange);
 };
 const isNarrow = () => window.matchMedia(narrowQuery).matches;
+const minimapSize = (narrow: boolean) => (narrow ? { width: 128, height: 80 } : { width: 160, height: 100 });
 
 /** Zoom out, the zoom level (a menu of levels), zoom in, fit and the minimap switch, along the canvas's bottom left. */
 const ViewControls = ({ minimap, onToggleMinimap, onFit }: { minimap: boolean; onToggleMinimap: () => void; onFit: () => void }) => {
@@ -462,8 +463,10 @@ export const Canvas = ({ state, dispatch, issues, canvasRef, commands, renaming,
         ariaLabelConfig={ariaLabels} attributionPosition="bottom-right">
         <Background gap={GRID} />
         <ViewControls minimap={minimap} onToggleMinimap={onToggleMinimap} onFit={() => onFit()} />
-        {minimap && <MiniMap pannable zoomable position="bottom-right" className="workflow-minimap" ariaLabel="Minimap"
-          nodeBorderRadius={8} nodeStrokeWidth={0} style={narrow ? { width: 128, height: 80 } : { width: 160, height: 100 }} />}
+        {minimap ? <MiniMap pannable zoomable position="bottom-right" className="workflow-minimap" ariaLabel="Minimap"
+          nodeBorderRadius={8} nodeStrokeWidth={0} style={minimapSize(narrow)} />
+          // The minimap's room while it's off, so the opening fit can keep steps clear of it before it shows.
+          : <Panel position="bottom-right" className="workflow-minimap workflow-minimap-slot" aria-hidden="true" style={minimapSize(narrow)} />}
         {/* Where each dragged step will land: the step follows the pointer, and snaps to this outline on release. */}
         {dragging && <ViewportPortal>
           {[...dragging].map(([id, point]) => {

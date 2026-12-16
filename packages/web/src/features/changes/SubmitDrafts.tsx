@@ -7,7 +7,9 @@ import { changeTitleFromLabel } from "../../shared/standards/change-title.ts";
 import { links } from "../../app/routes.ts";
 import { visibleText } from "../../shared/text.ts";
 import { Badge, Button, buttonVariants } from "../../shared/ui/primitives.tsx";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { SubmitDraftsSkeleton } from "../../shared/ui/skeletons.tsx";
+import { pageNotes } from "../../shared/page-notes.ts";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
@@ -109,8 +111,8 @@ export const SubmitDrafts = ({ identity }: { identity: Identity }) => {
 
   return <>
     <PageHeading title="Submit drafts" />
-    <p className="page-note">Put several of your saved drafts into one Change. Another maintainer or admin must review it.</p>
-    {"loading" in loaded ? <Loading what="your drafts" /> : "error" in loaded ? <Failure error={loaded.error} retry={() => { setLoaded({ loading: true }); setRevision((n) => n + 1); }} /> :
+    <p className="page-note">{pageNotes.submitDrafts}</p>
+    {"loading" in loaded ? <SubmitDraftsSkeleton /> : "error" in loaded ? <Failure error={loaded.error} retry={() => { setLoaded({ loading: true }); setRevision((n) => n + 1); }} /> :
       drafts.length === 0 && !changed ? <EmptyState title="No drafts ready to submit."
         description="Drafts already in review or approved aren’t listed."
         action={<a className={buttonVariants()} href={links.newDraft}><Plus aria-hidden="true" />New draft</a>} /> :

@@ -18,7 +18,7 @@ const pages = ({ identity, mcpConnect, classificationEnabled }: {
     ({ id: `page:${id}`, label, href, icon, group: "Pages", keywords });
   return [
     page("dashboard", "Dashboard", links.dashboard, <LayoutDashboard {...iconProps} />, ["home"]),
-    page("standards", "Standards", links.standards, <Boxes {...iconProps} />, ["catalog", "rules"]),
+    page("library", "Library", links.library, <Boxes {...iconProps} />, ["standards", "catalog", "rules"]),
     page("changes", "Changes", links.changes, <GitPullRequest {...iconProps} />, ["reviews", "queue"]),
     page("workflows", "Workflows", links.workflows, <Workflow {...iconProps} />),
     ...admin ? [page("members", "Members", links.members, <Users {...iconProps} />, ["people", "roles"])] : [],

@@ -25,6 +25,18 @@ export const template = (overrides = {}) => ({
   ...overrides,
 });
 
+/** A sample Command: a prompt an agent runs by name, with CRLF and trailing spaces that canonical text drops. */
+export const command = (overrides = {}) => ({
+  kind: "command",
+  id: "review-pr",
+  name: "Review a pull request",
+  description: "Review a pull request against the team standards.",
+  argument_hint: "[pr-number]",
+  body: "Review pull request $ARGUMENTS. \r\n\r\nList blocking findings first.\r\n",
+  classification: { tags: ["delivery"] },
+  ...overrides,
+});
+
 export function goldenStandards() {
   const root = fileURLToPath(new URL("standards/", golden));
   return readdirSync(root, { recursive: true, withFileTypes: true })

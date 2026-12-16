@@ -37,7 +37,7 @@ Use `std` from the plugin. If it is not on the PATH, run `node "${CLAUDE_PLUGIN_
 6. **Work each ready step.** Repeat until validation prints `Next step: complete`:
    1. Read `RUNBOOK.md` for the step: what to do, what to submit and where it goes next.
    2. Read the step's Brief, `steps/<id>/BRIEF.md`, and the `REFERENCES.md` beside it.
-   3. Read the step's Skills, `steps/<id>/skills/<skill>/SKILL.md`, before you work, and follow them for the step's work. Write the step's output in the format of its Templates, `steps/<id>/templates/<template>.md`. The step's section of `RUNBOOK.md` lists them; many steps have none.
+   3. Read the step's Skills, `steps/<id>/skills/<skill>/SKILL.md`, before you work, and follow them for the step's work. Write the step's output in the format of its Templates, `steps/<id>/templates/<template>.md`. The step's section of `RUNBOOK.md` lists them, including the ones its Agent Profile brings (`Agent Profile Skills:` and `Agent Profile Templates:`); many steps have none.
    4. Pull standards from the bundle as you work. Give `--path` relative to the repository root, wherever in the repository you run `std pull`, and give the step's Role, the one named in the step's Brief or the `RUNBOOK.md`:
 
       ```sh

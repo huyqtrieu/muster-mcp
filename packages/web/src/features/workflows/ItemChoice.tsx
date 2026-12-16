@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { itemPath, request, type ItemDetail, type ItemPage } from "../../shared/api/authoring.ts";
-import { visibleText } from "../../shared/text.ts";
-import { Badge } from "../../shared/ui/primitives.tsx";
+import { ItemChoice as SharedItemChoice } from "../../shared/standards/item-choice.tsx";
 
 /** The workspace kinds an agent step names by ID. */
 export type StepItemKind = "skill" | "template";
@@ -76,50 +75,21 @@ export const useApprovedItemsCheck = (kind: StepItemKind, revision: number): { i
   return state;
 };
 
-/**
- * Ticks the approved items of one kind a step uses, by name with the ID in mono. A stored ID that isn't approved stays
- * listed and flagged, so a draft written elsewhere still reads true; one unticked here stays listed to tick again.
- */
+/** Ticks the approved items of one kind a step uses; a stored ID that isn't approved stays listed and flagged. */
 export function ItemChoice({ kind, value, approved, onChange }: {
   kind: StepItemKind;
   value: readonly string[] | undefined;
   approved: ApprovedItems;
   onChange: (next: string[] | undefined) => void;
 }) {
-  const id = useId();
   const { legend, hint } = copy[kind];
-  const [opened] = useState(() => value ?? []);
-  const chosen = value ?? [];
-  const offered = Array.isArray(approved) ? approved : [];
-  const known = new Set(offered.map((entry) => entry.id));
-  const others = [...new Set([...opened, ...chosen])].filter((entry) => !known.has(entry));
-  const full = chosen.length >= maxStepItems;
-  // Ticking adds to the end, so the stored order of the others never changes.
-  const toggle = (item: string, on: boolean) => {
-    const next = on ? [...chosen.filter((entry) => entry !== item), item] : chosen.filter((entry) => entry !== item);
-    onChange(next.length ? next : undefined);
-  };
-  const status = approved === null ? `Loading approved ${legend}…`
-    : approved === "failed" ? `Approved ${legend} couldn’t load, so only the current choices are listed.`
-    : offered.length === 0 ? `No approved ${legend} yet.`
-    : full ? `A step uses at most ${maxStepItems} ${legend}.` : undefined;
-  const row = (item: string, name: string | undefined, flagged: boolean) => <label key={item} className="checkbox">
-    <input type="checkbox" checked={chosen.includes(item)} disabled={full && !chosen.includes(item)}
-      onChange={(event) => toggle(item, event.target.checked)} />
-    <span>
-      {name !== undefined && <>{visibleText(name)}{" "}</>}
-      <code>{visibleText(item)}</code>
-      {flagged && <>{" "}<Badge variant="warning">Not approved</Badge></>}
-    </span>
-  </label>;
-
-  return <fieldset className="workflow-choices" aria-describedby={`${id}-hint`}>
-    <legend>{legend}</legend>
-    <small id={`${id}-hint`}>{hint}{status && <> {status}</>}</small>
-    {offered.length + others.length > 0 && <div className="workflow-choices-list">
-      {offered.map((entry) => row(entry.id, entry.name, false))}
-      {/* Whether these are approved is known only once the list has loaded. */}
-      {others.map((entry) => row(entry, undefined, Array.isArray(approved)))}
-    </div>}
-  </fieldset>;
+  const options = Array.isArray(approved) ? approved.map((entry) => ({ ...entry, approved: true })) : approved;
+  return <SharedItemChoice value={value} options={options} max={maxStepItems} onChange={onChange} copy={{
+    legend, hint,
+    loading: `Loading approved ${legend}…`,
+    failed: `Approved ${legend} couldn’t load, so only the current choices are listed.`,
+    empty: `No approved ${legend} yet.`,
+    full: `A step uses at most ${maxStepItems} ${legend}.`,
+    unlisted: "Not approved",
+  }} />;
 }

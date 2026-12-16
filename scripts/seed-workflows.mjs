@@ -1,10 +1,11 @@
 import { parseArgs } from "node:util";
 import fixtures from "../fixtures/authoring-preview.json" with { type: "json" };
 
-// Adds the sample Skills, Templates and workflows from fixtures/authoring-preview.json to a running local console,
-// through its HTTP API and the demo personas: the member authors and submits, the maintainer reviews. Skills and
-// Templates come first, so the workflows that use them are approved after them. Keys that already exist are skipped,
-// so running it again changes nothing.
+// Adds the sample Skills, Templates, Commands and workflows from fixtures/authoring-preview.json to a running local console,
+// with the Rules those Skills and Commands link, through its HTTP API and the demo personas: the member authors and
+// submits, the maintainer reviews. Linked Rules and Templates come first, because a draft save refuses a link to an item
+// the workspace doesn't have, and the workflows that use Skills and Templates are approved after them. Keys that already
+// exist are skipped, so running it again changes nothing.
 const usage = "Usage: node scripts/seed-workflows.mjs [--origin http://127.0.0.1:8787]";
 const keyFor = ({ kind, id }) => `${kind}:${id}`;
 const itemPath = (key) => `/api/items/${encodeURIComponent(key)}`;
@@ -57,11 +58,16 @@ async function seed(origin) {
     return cookie;
   };
 
-  const order = ["skill", "template", "workflow"];
-  const seeded = fixtures.items.filter(({ kind }) => order.includes(kind))
+  const order = ["rule", "template", "skill", "command", "workflow"];
+  // Only the Rules a seeded Skill or Command links; the rest of the preview's Rules aren't part of this sample.
+  const linkedRules = new Set(fixtures.items.flatMap((item) => item.kind === "skill" || item.kind === "command" ? item.rules ?? [] : []));
+  // The Worker has no Classification, so the sample items go in without their stack labels.
+  const seeded = fixtures.items.filter(({ kind, id }) => order.includes(kind) && (kind !== "rule" || linkedRules.has(id)))
+    .map(({ classification: _classification, ...item }) => item)
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const keys = new Set(seeded.map(keyFor));
-  const changes = fixtures.actions.filter(({ type, keys: listed }) => type === "change" && listed.every((key) => keys.has(key)));
+  // A Change is submitted with the seeded items it selects, so a Rule approved beside a Skill comes too.
+  const changes = fixtures.actions.filter(({ type, keys: listed }) => type === "change" && listed.some((key) => keys.has(key)));
   const sessions = [];
   try {
     const member = await signIn("member");

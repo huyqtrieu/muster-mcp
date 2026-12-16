@@ -56,7 +56,7 @@ const bulkRules = (count) => Array.from({ length: count }, (_, index) => {
     draftVersion: 12, approvedVersion: 12, etag: `"bulk-${number}"` };
 });
 
-test("pagination and the version badges in the Standards list use tabular numbers", async (t) => {
+test("pagination and the version badges in the Library list use tabular numbers", async (t) => {
   const rows = bulkRules(60);
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) {
@@ -66,11 +66,11 @@ test("pagination and the version badges in the Standards list use tabular number
     },
   }), { viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
   const pagination = page.getByRole("navigation", { name: "Pagination", exact: true });
-  await pagination.getByText("1–25 of 60", { exact: true }).waitFor();
+  await pagination.getByText("1–10 of 60", { exact: true }).waitFor();
   assert.equal(await tabular(pagination), true);
-  assert.equal(await tabular(pagination.getByText("1–25 of 60", { exact: true })), true);
+  assert.equal(await tabular(pagination.getByText("1–10 of 60", { exact: true })), true);
   assert.equal(await tabular(pagination.getByRole("link", { name: "Page 2", exact: true })), true);
-  const badge = page.getByRole("list", { name: "Standards items", exact: true }).locator("[data-slot=badge]").first();
+  const badge = page.getByRole("list", { name: "Library items", exact: true }).locator("[data-slot=badge]").first();
   assert.equal(await tabular(badge), true);
 });
 
@@ -131,7 +131,7 @@ test("a loader inside a panel is not a second panel", async (t) => {
   await page.getByRole("status").getByText("Loading labels…", { exact: true }).waitFor();
   assert.equal(await page.locator(".panel .panel").count(), 0, "no card in a card on Classification");
   release();
-  await page.getByText("No shared labels yet.", { exact: true }).waitFor();
+  await page.getByRole("table", { name: "Shared labels", exact: true }).getByText("No labels yet").first().waitFor();
 });
 
 test("a Project's usage loads in skeleton records inside its section, not a second panel", async (t) => {
@@ -145,12 +145,14 @@ test("a Project's usage loads in skeleton records inside its section, not a seco
     if (url.pathname === "/api/standards/approved") return reply(res, 200, { items: [], next: null, catalog: "c1" }), true;
     return false;
   } }));
-  const page = await openConsole(t, held.fixture, { initialHash: "#/standards/items/project%3Ashop", reducedMotion: "reduce" });
+  const page = await openConsole(t, held.fixture, { initialHash: "#/library/items/project%3Ashop", reducedMotion: "reduce" });
   await held.arrived;
   const usage = page.getByRole("region", { name: "Used by this Project" });
   await usage.getByRole("status").getByText("Loading approved standards…", { exact: true }).waitFor();
   assert.equal(await usage.locator(".panel").count(), 0, "no card inside the section");
   assert.equal(await usage.locator(".loading-records .record").count(), 2, "two skeleton records");
+  const bars = await usage.locator('.loading-records [data-slot="skeleton"]').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
+  assert.ok(bars.every((width) => width >= 24), "each bar takes its line's width: " + bars.join(", "));
   held.release();
   await usage.locator(".loading-records").waitFor({ state: "detached" });
 });
@@ -188,7 +190,7 @@ test("an item page shows its shape while it loads, and the editor lands where th
       return true;
     },
   }));
-  const page = await openConsole(t, held.fixture, { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}`, ...wide });
+  const page = await openConsole(t, held.fixture, { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}`, ...wide });
   const skeleton = page.locator('[data-skeleton="item"]');
   await skeleton.waitFor();
   await page.getByRole("status").getByText("Loading item…", { exact: true }).waitFor({ state: "attached" });
@@ -294,7 +296,7 @@ test("the workspace frame appears while the session loads and the sidebar holds 
   const sidebar = page.locator(".workspace-sidebar");
   const before = await sidebar.boundingBox();
   assert.ok(before.width > 150 && before.height > 400, `the sidebar shape is ${before.width}×${before.height}`);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Standards" }).waitFor({ timeout: 5000 });
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Library" }).waitFor({ timeout: 5000 });
   assert.deepEqual(await sidebar.boundingBox(), before, "the sidebar doesn't move when the session arrives");
 });
 
@@ -361,9 +363,10 @@ test("the Dashboard shows its body while the changes load", async (t) => {
   await held.arrived;
   await page.getByText("1 approved", { exact: false }).waitFor();
   assert.equal(await page.getByRole("status").getByText("Loading dashboard…", { exact: true }).count(), 1);
-  for (const name of ["Waiting for your review", "Recently decided"]) {
+  // Recently decided holds its full five rows, so what sits under it stays put when they land.
+  for (const [name, count] of [["Waiting for your review", 3], ["Recently decided", 5]]) {
     const rows = page.getByRole("region", { name, exact: true }).locator(".record");
-    assert.equal(await rows.count(), 3, name + " shows three skeleton rows");
+    assert.equal(await rows.count(), count, name + " shows " + count + " skeleton rows");
     assert.ok((await rows.first().boundingBox()).height >= 56, "at the record height");
   }
   held.release();
@@ -450,7 +453,7 @@ const itemRoute = (draftVersion = 2, saved) => async (req, res, url) => {
 
 test("the version history switch sits in the editor's tab row and still shows the history", async (t) => {
   const page = await openConsole(t, identityFixture({ route: itemRoute() }),
-    { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}`, ...wide });
+    { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}`, ...wide });
   const form = page.getByRole("form", { name: "Rule editor" });
   const history = form.getByRole("button", { name: "Version history (2)", exact: true });
   await history.waitFor();
@@ -467,7 +470,7 @@ test("someone with no draft to edit finds the version history switch at the top 
   const page = await openConsole(t, identityFixture({
     route(_req, res, url) { return url.pathname === ruleUrl ? (reply(res, 200, { ...ruleDetail(2), draft: null }), true) : false; },
   }),
-    { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}`, ...wide });
+    { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}`, ...wide });
   const panel = page.locator(".item-main .panel");
   const history = panel.getByRole("button", { name: "Version history (2)", exact: true });
   await history.waitFor();
@@ -478,7 +481,7 @@ test("someone with no draft to edit finds the version history switch at the top 
 test("a save is confirmed by the status pill and the toast, with warnings above the draft actions", async (t) => {
   const warnings = [{ kind: "rule", id: "paging/orders", severity: "warning", code: "check_context", field: "when.paths", message: "Check the paths." }];
   const page = await openConsole(t, identityFixture({ route: itemRoute(2, warnings) }),
-    { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}`, ...wide });
+    { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}`, ...wide });
   const form = page.getByRole("form", { name: "Rule editor" });
   await page.getByRole("tab", { name: "Content", exact: true }).click();
   await page.getByLabel("Summary", { exact: true }).fill("Refine the page bounds");
@@ -516,14 +519,14 @@ test("an empty catalog says what a standard is and offers one New draft", async 
     if (url.pathname !== "/api/items") return false;
     reply(res, 200, { items: [], next: null });
     return true;
-  } }), { initialHash: "#/standards", ...wide });
+  } }), { initialHash: "#/library", ...wide });
   const empty = page.locator(".empty-state");
   await empty.getByText("No standards yet.", { exact: true }).waitFor();
   await empty.getByText("A standard reaches agents once someone drafts it and a maintainer or admin approves it.", { exact: true }).waitFor();
   assert.equal(await empty.getByRole("link").count(), 1);
   // One New draft on the whole page, and it is the page's only primary: the heading's steps aside for the empty state's.
   const newDraft = page.getByRole("link", { name: "New draft", exact: true });
-  assert.equal(await newDraft.getAttribute("href"), "#/standards/new");
+  assert.equal(await newDraft.getAttribute("href"), "#/library/new");
   assert.equal(await page.locator(".page-heading").getByRole("link").count(), 0, "the heading offers no second New draft");
   assert.deepEqual(await primaries(page), ["New draft"]);
 });
@@ -533,8 +536,8 @@ test("a catalog with standards keeps New draft in the heading as the page's one 
     if (url.pathname !== "/api/items") return false;
     reply(res, 200, { items: [{ key: "rule:a/b", kind: "rule", id: "a/b", summary: "A", draftVersion: 1, approvedVersion: 1, draftAuthor: null }], next: null });
     return true;
-  } }), { initialHash: "#/standards", ...wide });
-  await page.getByRole("list", { name: "Standards items", exact: true }).getByRole("link").waitFor();
+  } }), { initialHash: "#/library", ...wide });
+  await page.getByRole("list", { name: "Library items", exact: true }).getByRole("link").waitFor();
   await page.locator(".page-heading").getByRole("link", { name: "New draft", exact: true }).waitFor();
   assert.deepEqual(await primaries(page), ["New draft"]);
 });

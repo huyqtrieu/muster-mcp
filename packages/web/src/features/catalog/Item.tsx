@@ -13,6 +13,7 @@ import { Badge } from "../../shared/ui/primitives.tsx";
 import { links } from "../../app/routes.ts";
 import type { CatalogFilters } from "../../app/routes.ts";
 import { ProjectUsage } from "./ProjectUsage.tsx";
+import { DeliveredWith, hasLinks, isLinkable, UsedBy } from "./LinkedStandards.tsx";
 import { SubmitDraft } from "./SubmitDraft.tsx";
 import { displayDate, visibleText } from "../../shared/text.ts";
 import { DetailHeading } from "../../shared/ui/page-heading.tsx";
@@ -35,8 +36,8 @@ export const Item = ({ itemKey, identity, mcpConnect, filters, neighbors, onSave
   const { state, reload } = useResource<ItemDetail>(itemPath(itemKey));
   return <>
     <div className="detail-nav">
-      <a className="detail-link back-link" href={links.catalog(filters)}><ArrowLeft size={15} aria-hidden="true" />Back to standards</a>
-      {(neighbors.previous || neighbors.next) && <nav className="detail-pager" aria-label="Standards in this list">
+      <a className="detail-link back-link" href={links.catalog(filters)}><ArrowLeft size={15} aria-hidden="true" />Back to the Library</a>
+      {(neighbors.previous || neighbors.next) && <nav className="detail-pager" aria-label="Library items in this list">
         {neighbors.previous && <a className="detail-link" href={neighbors.previous}><ChevronLeft size={15} aria-hidden="true" />Previous</a>}
         {neighbors.next && <a className="detail-link" href={neighbors.next}>Next<ChevronRight size={15} aria-hidden="true" /></a>}
       </nav>}
@@ -44,7 +45,7 @@ export const Item = ({ itemKey, identity, mcpConnect, filters, neighbors, onSave
     {"loading" in state ? <ItemSkeleton /> : "error" in state
       ? isNotFound(state.error)
         ? <NotFound what={<>No standard has the key <code>{visibleText(itemKey)}</code>.</>}>
-          <p><a href={links.catalog(filters)}>Browse standards</a> or check the link you followed.</p>
+          <p><a href={links.catalog(filters)}>Browse library</a> or check the link you followed.</p>
         </NotFound>
         : <Failure error={state.error} retry={reload} />
       : <ItemWorkspace item={state.data} identity={identity} mcpConnect={mcpConnect} filters={filters} reload={reload}
@@ -88,6 +89,10 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
   const summary = savedContent && itemTitle(savedContent);
   // Skills, Templates, Fixtures and Workflows never affect rule selection, so there is nothing to preview for them.
   const previewable = ["rule", "agent", "stack", "kit", "project", "settings"].includes(item.kind);
+  // What agents get with a Skill, Command or Agent Profile: its approved version's links, and a saved draft's when they
+  // differ. An item that can be linked always lists what links it, so the rail holds its place while that loads.
+  const delivered = hasLinks(approved?.item) || hasLinks(pending?.item);
+  const usage = item.kind === "project" || delivered || isLinkable(item.kind);
   const editing = !!draft && editable;
   // What saving does here, said once in the plum cell beside the draft it is about.
   const note = !editing ? pending && <>Draft by {visibleText(pending.author)}.</>
@@ -99,7 +104,7 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
   return <>
     <DetailHeading title={visibleText(summary || item.id)} icon={kindIcons[item.kind]}
       identity={summary && summary !== item.id ? visibleText(item.id) : undefined} />
-    <div className={["item-layout", item.kind === "project" && "has-usage", (item.kind === "project" || canSubmit) && "has-rail"].filter(Boolean).join(" ")}>
+    <div className={["item-layout", usage && "has-usage", (usage || canSubmit) && "has-rail"].filter(Boolean).join(" ")}>
     {/* The two states are live, so an approval or a review found after submitting is announced. */}
     <div className="item-status">
       <StateStrip live
@@ -133,7 +138,12 @@ const ItemWorkspace = ({ item, identity, mcpConnect, filters, reload, onSaved, o
         {draft ? <JsonSource value={draft.item} label="Draft source" /> : <Empty>No saved draft is available to edit.</Empty>}
       </ReadOnlyWorkspace>}
     </div>
-    {item.kind === "project" && <div className="item-usage"><ProjectUsage projectId={item.id} /></div>}
+    {usage && <div className="item-usage">
+      {item.kind === "project" && <ProjectUsage projectId={item.id} />}
+      {delivered && <DeliveredWith kind={item.kind} approved={approved?.item}
+        draft={pending ? { item: pending.item, version: pending.version, own: ownsDraft } : undefined} />}
+      {isLinkable(item.kind) && <UsedBy itemKey={item.key} kind={item.kind} />}
+    </div>}
     {canSubmit && <div className="item-submit"><SubmitDraft key={pending.etag} itemKey={item.key} draft={pending}
       suggestedTitle={changeTitleFor(pending.item, approved !== null)}
       onReviewFound={(found) => setReview((current) => current && current.version > found.version ? current : found)}

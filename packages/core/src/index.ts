@@ -1,5 +1,6 @@
 export {
-  authoredItemSchema, claudeEffortLevels, readLegacyInput, snapshotSchema, workspaceId, type AuthoredItem, type Snapshot,
+  authoredItemSchema, claudeEffortLevels, linkFields, linkedKeys, readLegacyInput, snapshotCompatibility, snapshotSchema, usesLinks, workspaceId,
+  type AuthoredItem, type Snapshot,
 } from "./schema.ts";
 export {
   classificationFacets, isClassifiable, type Classification, type ClassificationFacet, type ClassificationLabel,
@@ -7,6 +8,10 @@ export {
 export { classificationFields, classificationSchema, classificationValue } from "./classification-schema.ts";
 export { loadStandards, type StandardsFile } from "./layout.ts";
 export { renderAgentSkill, renderStandards } from "./export-standards.ts";
+export {
+  renderDelivered, resolveLinks,
+  type CatalogItem, type LinkedRule, type LinkedSkill, type LinkedTemplate, type Linking, type ResolvedLinks, type ResolvedSkill,
+} from "./linked.ts";
 export { findNativeRuleDuplicates, renderClaudeMd, renderNativeLean, renderNativeRules } from "./export-native.ts";
 export { branchName, branchPattern, matchesBranchPattern } from "./branch.ts";
 export { canonicalize } from "./canonical.ts";

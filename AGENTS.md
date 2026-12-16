@@ -7,9 +7,9 @@ Guidance for coding agents working in this repository. Read this first, then the
 Muster keeps a team's coding standards for AI agents in one versioned, reviewed place and delivers the **approved** standards to whichever agent client each developer uses (Claude Code today; Copilot CLI, Codex CLI and Antigravity are being verified). It has two independent workflows:
 
 - **Authoring and review (online):** a React console where any member drafts standards and submits a Change. A maintainer or admin reviews it, and the author can't approve their own Change. Approved versions are exposed read-only over MCP.
-- **Offline runtime:** the `std` CLI compiles a YAML standards directory into a local snapshot, explains rule selection, composes task Briefs, exports native Claude Code files, and prepares portable workflow bundles. Workflow runs come in two formats: format 1 is the fixed plan, implement and review run, and format 2 runs the configured step graph from the console. A format 2 agent step can use approved Skills and Templates, and one step can open the pull request. Format 2 is not yet release-verified.
+- **Offline runtime:** the `std` CLI compiles a YAML standards directory into a local snapshot, explains rule selection, composes task Briefs, exports native Claude Code files, and prepares portable workflow bundles. Workflow runs come in two formats: format 1 is the fixed plan, implement and review run, and format 2 runs the configured step graph from the console. A format 2 agent step can use approved Skills and Templates, and one step can open the pull request. A Command is another item kind: approved text an agent runs by name, exported to `.claude/commands/<id>.md` (snapshot format 6). Format 2 is not yet release-verified.
 
-Read before domain work: [PRODUCT.md](PRODUCT.md) (users, positioning, principles), [docs/architecture.md](docs/architecture.md), [docs/glossary.md](docs/glossary.md), [docs/portable-agent-workflow.md](docs/portable-agent-workflow.md). Use the glossary terms (Role, Agent Profile, Brief, Skill, Template, Discovery Tag, MCP Token). "Template" means only the item kind; the workflow editor's starter workflows are examples. Avoid "per-task profile" and "policy enforcement".
+Read before domain work: [PRODUCT.md](PRODUCT.md) (users, positioning, principles), [docs/architecture.md](docs/architecture.md), [docs/glossary.md](docs/glossary.md), [docs/portable-agent-workflow.md](docs/portable-agent-workflow.md). Use the glossary terms (Role, Agent Profile, Brief, Skill, Template, Command, Discovery Tag, MCP Token). The console's catalog is called the **Library** (`#/library`; the old `#/standards` addresses redirect), and its list pages ten rows at a time. "Template" means only the item kind; the workflow editor's starter workflows are examples. Avoid "per-task profile" and "policy enforcement".
 
 ## Repository layout
 
@@ -42,13 +42,15 @@ Read before domain work: [PRODUCT.md](PRODUCT.md) (users, positioning, principle
 - **Web:** React 19, Vite 8, Tailwind 4 (theme only, `@tailwindcss/vite`), Base UI primitives in `src/shared/ui/primitives.tsx` (shadcn-style `cva` variants), lucide-react icons, `@xyflow/react` for the workflow canvas.
   - Styling lives in `src/style.css` CSS custom properties and component classes.
   - Use tokens (`var(--accent)`, `--space-*`, `--radius-control`, …); never hard-code colors.
+  - Every route has a layout skeleton (`src/app/route-skeleton.tsx`, `src/shared/ui/skeletons.tsx`) built from the page's own layout classes; loaders never collapse to 0px. A page that gains a column gains it in its skeleton.
+  - Wide pages switch to two columns at `@container workspace (min-width: 75rem)`. The workflow canvas fills the window and has a Full screen mode (button, `F`, `Esc`).
   - Every color needs a dark-theme counterpart under `:root[data-theme="dark"]`.
 - **Domain invariants:** don't break these.
   - Item keys are `kind:id` and stable.
   - Drafts and approved pointers are separate; approval is the only thing that moves approved.
   - MCP never exposes drafts or open Changes.
   - Briefs are advisory.
-  - Classification, Discovery Tags, Skills and Templates never affect rule selection.
+  - Classification, Discovery Tags, Skills, Templates and Commands never affect rule *selection*. A Skill, Command or Agent Profile may *link* Rules and Templates (an Agent Profile also Skills), which are delivered with it, one hop deep, approved versions only. A link to something not approved is listed as not included and never fails delivery. Items without links keep their digests, and a catalog that uses links compiles to snapshot format 7 (min_runtime 0.0.6).
   - A Project's Git workflow (`git`: base branch and protected branches) never affects rule selection. It is pinned into a bundle (runbook revision 5) and guards the pull request step; it catches mistakes and does not replace branch protection on the Git host.
   - Canonical digests exclude owner, review date and classification.
   - Changing `packages/core/src/canonical.ts` requires updating its golden test deliberately.
@@ -72,10 +74,10 @@ Run the app locally:
 - `pnpm preview:nest` runs Nest + Postgres in Docker on **http://127.0.0.1:8789**, seeded, with MCP at `/mcp`.
 - `pnpm preview:worker` runs the Worker in Docker on **http://127.0.0.1:8788**.
 - The console's Brief preview lives at `#/preview` (for example `http://127.0.0.1:8787/#/preview`, with `role`, `project`, `path`, `task`, `stacks` and `with` query parameters). It reads approved standards from `GET /api/standards/approved?after=`, a signed-in endpoint on both backends that never returns drafts.
-- `node scripts/seed-workflows.mjs --origin http://127.0.0.1:8787` adds the sample Skill and Template (approved) and then the sample workflows (approved, in review, draft) to a running local console through the demo personas; it skips keys that exist and refuses non-loopback origins.
+- `node scripts/seed-workflows.mjs --origin http://127.0.0.1:8787` adds the sample Skill and Template and the Rules the sample Skill and Command link (approved) and then the sample workflows (approved, in review, draft) to a running local console through the demo personas; it skips keys that exist and refuses non-loopback origins.
 - Offline CLI: `STD_HOME="$(mktemp -d)" node plugin/dist/std.mjs build fixtures/corpus-acme`
 - Pull a workflow: `MUSTER_MCP_TOKEN=… node plugin/dist/std.mjs workflow pull <key> --server http://127.0.0.1:8789 --dest <new-dir> --task-file <file>` (paths are optional; none means any repository file) reads the approved workflow and standards from the Nest preview's MCP endpoint into a bundle. The Worker preview has no MCP.
-- Pull standards from a bundle: `node plugin/dist/std.mjs pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>))`, run from the repository root. It reads only the standards the bundle pinned and never contacts a server.
+- Pull standards from a bundle: `node plugin/dist/std.mjs pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id|command:id> | --role <role> (--path <file> | --task <text>))`, run from the repository root. It reads only the standards the bundle pinned and never contacts a server.
 
 CI (`.github/workflows/ci.yml`) runs `build:app → typecheck → test → build`, fails if `plugin/dist` differs from a fresh build, and runs the Postgres suite separately. Run the same steps before claiming work is done.
 

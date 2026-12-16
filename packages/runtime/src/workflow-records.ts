@@ -6,7 +6,7 @@ export const inventoryPath = "asset-inventory.json";
 export const manifest = z.strictObject({
   format: z.literal(1),
   assignment: z.strictObject({ project: text, role: text, task: z.string(), paths: z.array(pathInRoot) }),
-  snapshot: z.strictObject({ org: text, version: z.int().positive(), format: z.literal([2, 3, 4, 5]), sha256: digest }),
+  snapshot: z.strictObject({ org: text, version: z.int().positive(), format: z.literal([2, 3, 4, 5, 6, 7]), sha256: digest }),
   runbook: artifact.extend({ path: z.literal("RUNBOOK.md"), revision: z.int().positive() }),
   brief: artifact.extend({ path: z.literal("BRIEF.md") }),
   inventory: artifact.extend({ path: z.literal(inventoryPath) }),

@@ -5,11 +5,30 @@ import { stepBriefPath, stepSkillPath, stepTemplatePath, type BundleGit } from "
 
 /**
  * The runbook revision new bundles get. Revisions 1 (without step Briefs), 2 (step Briefs, "pull" resolved to the staged
- * references), 3 (std pull answers from the bundle) and 4 (staged Skills and Templates, pull-request steps) are frozen:
- * their text must not change.
+ * references), 3 (std pull answers from the bundle), 4 (staged Skills and Templates, pull-request steps) and 5 (the
+ * Project's Git workflow) are frozen: their text must not change.
  */
-export const graphRunbookRevision = 5;
-type Revision = 1 | 2 | 3 | 4 | typeof graphRunbookRevision;
+export const graphRunbookRevision = 6;
+type Revision = 1 | 2 | 3 | 4 | 5 | typeof graphRunbookRevision;
+
+/** Per agent step, the IDs of the Skills and Templates its Agent Profile brings that the step doesn't name itself. */
+export type ProfileItems = Record<string, { skills: readonly string[]; templates: readonly string[] }>;
+
+/**
+ * From revision 6, the Skills and Templates bundle.json records for each agent step beyond those the step names: the ones
+ * its Agent Profile links, in the order recorded. Staging and validation both read them from the recorded steps, so the
+ * runbook renders the same bytes at both.
+ */
+export function profileItems(config: Pick<WorkflowConfigurationV2, "steps">,
+                             steps: Partial<Record<string, { skills?: Record<string, unknown>; templates?: Record<string, unknown> }>> = {}): ProfileItems {
+  return Object.fromEntries(config.steps.flatMap((step) => {
+    const recorded = steps[step.id];
+    if (step.type !== "agent" || !recorded) return [];
+    const beyond = (staged: Record<string, unknown> = {}, named: readonly string[] = []) =>
+      Object.keys(staged).filter((id) => !named.includes(id));
+    return [[step.id, { skills: beyond(recorded.skills, step.agent?.skills), templates: beyond(recorded.templates, step.agent?.templates) }]];
+  }));
+}
 
 /** A step's `review` asset is the inventory's `reviewer` slot; every other asset name is its slot. */
 export const assetSlot = (asset: string) => asset === "review" ? "reviewer" : asset;
@@ -163,7 +182,7 @@ function agentLines({ agent }: Step): string[] {
 }
 
 function stepSection(config: WorkflowConfigurationV2, step: Step, position: number, back: Set<WorkflowEdge>, revision: Revision,
-                     git: BundleGit | undefined): string {
+                     git: BundleGit | undefined, profile: ProfileItems[string] | undefined): string {
   const kind = producedKind(step);
   if (kind === "pull-request" && revision < 4) throw new Error(`Runbook revision ${revision} has no pull-request step; prepare a new bundle.`);
   const type = step.type === "agent"
@@ -182,6 +201,12 @@ function stepSection(config: WorkflowConfigurationV2, step: Step, position: numb
   }
   if (revision >= 4 && step.agent?.templates?.length) {
     lines.push(`- Templates: ${step.agent.templates.map((id) => stepTemplatePath(step.id, id)).join(", ")}`);
+  }
+  if (revision >= 6 && profile?.skills.length) {
+    lines.push(`- Agent Profile Skills: ${profile.skills.map((id) => stepSkillPath(step.id, id)).join(", ")}`);
+  }
+  if (revision >= 6 && profile?.templates.length) {
+    lines.push(`- Agent Profile Templates: ${profile.templates.map((id) => stepTemplatePath(step.id, id)).join(", ")}`);
   }
   lines.push(...agentLines(step));
   lines.push(`- Inputs: ${inputs.length ? inputs.join(", ") : "none"}`);
@@ -235,7 +260,10 @@ pull again during a run. Prepare a new bundle if the assignment, target paths,
 workflow or standards change. Briefs are advisory and grant no permissions.`;
   }
   const paragraphs = [briefs];
-  if (revision >= 4) {
+  if (revision >= 6) {
+    paragraphs.push(`Before a step's work, read its Skills and its Agent Profile's Skills; write
+the step's output in the format of its Templates and its Agent Profile's.`);
+  } else if (revision >= 4) {
     paragraphs.push(`Before a step's work, read its Skills; write the step's output in the format
 of its Templates.`);
   }
@@ -266,14 +294,17 @@ patch against the plan's list.`);
  * Revision 2 sends each agent step to its own Brief; revision 3 also sends the agent to std pull for the standards of
  * each file and for every pull a Brief asks for; revision 4 also lists each agent step's staged Skills and Templates;
  * revision 5 also states, in a pull-request step, the branch to open it against and the branches it may not push to,
- * from the Project's Git workflow when the bundle pins one. Revisions 1 to 4 are kept for bundles prepared before them,
- * and ignore git.
+ * from the Project's Git workflow when the bundle pins one; revision 6 also lists, in an agent step, the Skills and
+ * Templates its Agent Profile brings (profile, from profileItems). Revisions 1 to 5 are kept for bundles prepared before
+ * them; revisions 1 to 4 ignore git and revisions 1 to 5 ignore profile.
  */
-export function renderGraphRunbook(config: WorkflowConfigurationV2, revision: Revision = graphRunbookRevision, git?: BundleGit): string {
+export function renderGraphRunbook(config: WorkflowConfigurationV2, revision: Revision = graphRunbookRevision, git?: BundleGit,
+                                   profile: ProfileItems = {}): string {
   const { workflow } = config;
   const back = new Set(workflowEdges(config).back);
   const steps = new Map(config.steps.map((step) => [step.id, step]));
-  const sections = workflowOrder(config).map((id, index) => stepSection(config, steps.get(id)!, index + 1, back, revision, git));
+  const sections = workflowOrder(config).map((id, index) => stepSection(config, steps.get(id)!, index + 1, back, revision, git,
+    profile[id]));
   return `# Muster workflow runbook — revision ${revision}
 
 Workflow ${quote(config.name)}: ${quote(workflow.key)} version ${workflow.version},
@@ -353,7 +384,8 @@ it reviews or any patch that patch was built from, and any session that already
 reviewed for that step; every review needs a fresh session. A patch step
 rejects a patch a back edge sent back; submit a revised one. Do not supply an
 implementer's transcript to a reviewer. The assignment Role does not change
-between steps${revision === 1 ? "" : "; an Agent Profile only chooses its step's Brief"}.
+between steps${revision === 1 ? "" : revision >= 6
+  ? "; an Agent Profile chooses its step's Brief and brings the\nSkills and Templates it links" : "; an Agent Profile only chooses its step's Brief"}.
 
 ## Steps
 

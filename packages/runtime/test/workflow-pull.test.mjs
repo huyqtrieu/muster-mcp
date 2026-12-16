@@ -158,7 +158,7 @@ test("pull stages a step's Skills and Templates from the pinned standards", asyn
   const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
   const snapshot = JSON.parse(readFileSync(join(dest, "snapshot.json"), "utf8"));
   assert.equal(manifest.snapshot.format, 4);
-  assert.equal(manifest.runbook.revision, 5);
+  assert.equal(manifest.runbook.revision, 6);
   const skillPath = "steps/implement/skills/create-pr/SKILL.md";
   const templatePath = "steps/implement/templates/pr-description.md";
   const skill = readFileSync(join(dest, skillPath), "utf8");
@@ -178,6 +178,120 @@ test("pull stages a step's Skills and Templates from the pinned standards", asyn
   assert.equal(started.stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n", started.stderr);
 });
 
+test("pull stages a linked Skill with its Rules and Templates, and a Template the step also names once", async (t) => {
+  const reviewNotes = { kind: "template", id: "review-notes", name: "Review notes", description: "What a review hands on.",
+    body: "## Blocking\n\n## Suggestions" };
+  const linked = { ...createPr, rules: ["python/tooling"], templates: ["pr-description", "review-notes"] };
+  const origin = await stub(t, [...corpus().map(approved), approved(linked), approved(prDescription), approved(reviewNotes),
+    approved(withWorkspaceItems())]);
+  const space = workspace(t);
+  const dest = join(space.cwd, "bundle");
+  const result = await space.pull(origin, dest);
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+  const snapshot = JSON.parse(readFileSync(join(dest, "snapshot.json"), "utf8"));
+  assert.equal(snapshot.format, 7);
+  assert.equal(snapshot.min_runtime, "0.0.6");
+  assert.equal(manifest.snapshot.format, 7);
+  const skillPath = "steps/implement/skills/create-pr/SKILL.md";
+  const templatePath = "steps/implement/templates/pr-description.md";
+  const skill = readFileSync(join(dest, skillPath), "utf8");
+  const tooling = snapshot.items.find(({ kind, id }) => kind === "rule" && id === "python/tooling");
+  // The step's own Template is staged once and named by ID; the other linked Template comes in full.
+  assert.equal(skill, "---\nname: create-pr\ndescription: Use when a step opens the pull request.\n---\n\n" +
+    "Push a branch and open the pull request.\n\n## Rules to follow first\nFollow these approved Rules before you start.\n" +
+    `### python/tooling (must)\n${tooling.body}\n\n## Output format\nWrite your output in this format.\n` +
+    "### pr-description — Pull request description\nGiven with this step as template:pr-description; not repeated here.\n\n" +
+    "### review-notes — Review notes\n## Blocking\n\n## Suggestions\n");
+  assert.equal(readFileSync(join(dest, templatePath), "utf8"), "## Summary\n\n## Why\n");
+  assert.deepEqual(manifest.steps.implement.skills, { "create-pr": { path: skillPath, sha256: sha256(skill) } });
+  assert.deepEqual(Object.keys(manifest.steps.implement.templates), ["pr-description"]);
+  assert.deepEqual(filesIn(join(dest, "steps/implement")).filter((path) => path.startsWith("templates")), ["templates/pr-description.md"]);
+
+  const pinned = join(dest, "asset-inventory.json");
+  const started = await space.run(["workflow", "start", "--bundle", dest, "--run", join(space.cwd, "run"), "--inventory", pinned]);
+  assert.equal(started.stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n", started.stderr);
+});
+
+test("pull stages the Skills and Templates a step's Agent Profile links, each once beside the step's own", async (t) => {
+  // Review Focus 3: the profile links a Skill that links a Template the step also names; its body is staged once.
+  const reviewNotes = { kind: "template", id: "review-notes", name: "Review notes", description: "What a review hands on.",
+    body: "## Blocking\n\n## Suggestions" };
+  const linked = { ...createPr, rules: ["python/tooling"], templates: ["pr-description"] };
+  const items = corpus().map((item) => item.kind === "agent" && item.id === "coder"
+    ? { ...item, skills: ["create-pr"], templates: ["review-notes", "pr-description"] } : item);
+  const onlyTemplate = workflow("feature", (steps) => steps.map((step) => step.id === "implement"
+    ? { ...step, agent: { ...step.agent, templates: ["pr-description"] } } : step));
+  const origin = await stub(t, [...items.map(approved), approved(linked), approved(prDescription), approved(reviewNotes), approved(onlyTemplate)]);
+  const space = workspace(t);
+  const dest = join(space.cwd, "bundle");
+  const result = await space.pull(origin, dest);
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
+  assert.equal(manifest.runbook.revision, 6);
+  const skillPath = "steps/implement/skills/create-pr/SKILL.md";
+  const ownTemplate = "steps/implement/templates/pr-description.md";
+  const profileTemplate = "steps/implement/templates/review-notes.md";
+  const skill = readFileSync(join(dest, skillPath), "utf8");
+  // The profile's Skill comes with its Rule, and names the Template staged for the step instead of repeating it.
+  assert.match(skill, /\n## Rules to follow first\n[\s\S]*### python\/tooling \(must\)\n/u);
+  assert.ok(skill.endsWith("### pr-description — Pull request description\nGiven with this step as template:pr-description; not repeated here.\n"), skill);
+  assert.deepEqual(manifest.steps.implement.skills, { "create-pr": { path: skillPath, sha256: sha256(skill) } });
+  assert.deepEqual(manifest.steps.implement.templates, {
+    "pr-description": { path: ownTemplate, sha256: sha256(readFileSync(join(dest, ownTemplate))) },
+    "review-notes": { path: profileTemplate, sha256: sha256(readFileSync(join(dest, profileTemplate))) },
+  });
+  for (const path of [skillPath, ownTemplate, profileTemplate]) assert.ok(manifest.artifacts.some((artifact) => artifact.path === path), path);
+  // The Template's body appears once in what the bundle stages for the agent.
+  const staged = filesIn(dest).filter((path) => path !== "snapshot.json");
+  assert.equal(staged.filter((path) => readFileSync(join(dest, path), "utf8").includes(prDescription.body)).length, 1);
+  // Steps without an Agent Profile stage only what they name.
+  for (const id of ["plan", "review"]) assert.deepEqual([manifest.steps[id].skills, manifest.steps[id].templates], [{}, {}], id);
+  const runbook = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
+  assert.match(runbook, new RegExp(`\n- Templates: ${ownTemplate}\n- Agent Profile Skills: ${skillPath}\n- Agent Profile Templates: ${profileTemplate}\n`, "u"));
+
+  const pinned = join(dest, "asset-inventory.json");
+  const start = (run) => space.run(["workflow", "start", "--bundle", dest, "--run", join(space.cwd, run), "--inventory", pinned]);
+  const started = await start("run");
+  assert.equal(started.stdout, "Next step: plan (brief: steps/plan/BRIEF.md)\n", started.stderr);
+  // A bundle.json that drops what the profile brings no longer matches the pinned snapshot, and one that gives a step
+  // without a profile more than it names no longer matches its workflow.
+  const write = (edit) => writeFileSync(join(dest, "bundle.json"), JSON.stringify(edit(structuredClone(manifest)), null, 2) + "\n");
+  const planSkill = { path: "steps/plan/skills/create-pr/SKILL.md", sha256: sha256(skill) };
+  mkdirSync(join(dest, "steps/plan/skills/create-pr"), { recursive: true });
+  writeFileSync(join(dest, planSkill.path), skill);
+  write((data) => {
+    data.steps.plan.skills = { "create-pr": planSkill };
+    data.artifacts.push(planSkill);
+    return data;
+  });
+  refused(await start("added"), "bundle.json: step Skills or Templates differ from the workflow's agent steps; prepare a new bundle.");
+  rmSync(join(dest, "steps/plan/skills"), { recursive: true });
+  rmSync(join(dest, profileTemplate));
+  write((data) => {
+    delete data.steps.implement.templates["review-notes"];
+    data.artifacts = data.artifacts.filter(({ path }) => path !== profileTemplate);
+    return data;
+  });
+  refused(await start("dropped"),
+    'bundle.json: step "implement" stages other Skills or Templates than its Agent Profile links in the pinned snapshot; prepare a new bundle.');
+});
+
+test("pull delivers a Skill whose linked Rule is not approved and lists the Rule as not included", async (t) => {
+  // team/draft-only exists only as a draft, so the approved catalog lacks it: a warning, never a failed pull.
+  const linked = { ...createPr, rules: ["python/tooling", "team/draft-only"] };
+  const origin = await stub(t, [...corpus().map(approved), approved(linked), approved(prDescription), approved(withWorkspaceItems())]);
+  const space = workspace(t);
+  const dest = join(space.cwd, "bundle");
+  const result = await space.pull(origin, dest);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes(
+    "warning: skill create-pr (rules.1): No Rule team/draft-only in this catalog; delivery lists it as not included.\n"), result.stderr);
+  const skill = readFileSync(join(dest, "steps/implement/skills/create-pr/SKILL.md"), "utf8");
+  assert.match(skill, /\n### python\/tooling \(must\)\n/u);
+  assert.ok(skill.endsWith("\n\nNot yet approved, so not included: rule:team/draft-only.\n"), skill);
+});
+
 test("pull pins the Git workflow of a Git flow project and its pull request targets the base branch", async (t) => {
   const gitFlow = { base_branch: "develop", protected_branches: ["main", "develop", "release/*", "hotfix/*"] };
   const items = corpus().map((item) => item.kind === "project" && item.id === "acme-api" ? { ...item, git: gitFlow } : item);
@@ -194,7 +308,7 @@ test("pull pins the Git workflow of a Git flow project and its pull request targ
   const snapshot = JSON.parse(readFileSync(join(dest, "snapshot.json"), "utf8"));
   assert.equal(snapshot.format, 5);
   assert.equal(manifest.snapshot.format, 5);
-  assert.equal(manifest.runbook.revision, 5);
+  assert.equal(manifest.runbook.revision, 6);
   const pinned = { baseBranch: "develop", protectedBranches: ["develop", "hotfix/*", "main", "release/*"] };
   assert.deepEqual(manifest.git, pinned);
   assert.deepEqual(snapshot.projects.find(({ id }) => id === "acme-api").git,
@@ -469,9 +583,19 @@ test("every approved workflow of the seeded preview pulls without compile errors
   assert.equal(manifest.steps["open-pr"].templates["pr-description"].path, template);
   const byId = (kind, id) => items.find((item) => item.kind === kind && item.id === id);
   assert.match(readFileSync(join(bundle, skill), "utf8"), /^---\nname: create-pr\n/u);
-  assert.ok(readFileSync(join(bundle, skill), "utf8").endsWith(`${byId("skill", "create-pr").body}\n`));
+  // The Skill arrives with the approved Rule it links; the Template the step also stages is named, not repeated, and the
+  // rejected review Rule is listed as not included.
+  const decisions = byId("rule", "demo/docs/decision-records");
+  const skillText = readFileSync(join(bundle, skill), "utf8");
+  const links = skillText.indexOf("\n\n## Rules to follow first\n");
+  assert.ok(skillText.slice(0, links).endsWith(byId("skill", "create-pr").body), "the Skill's own text comes first");
+  assert.equal(skillText.slice(links), "\n\n" +
+    `## Rules to follow first\nFollow these approved Rules before you start.\n### ${decisions.id} (${decisions.level})\n${decisions.body}\n\n` +
+    "## Output format\nWrite your output in this format.\n### pr-description — Pull request description\n" +
+    "Given with this step as template:pr-description; not repeated here.\n\n" +
+    "Not yet approved, so not included: rule:demo/review/visible-diffs.\n");
   assert.equal(readFileSync(join(bundle, template), "utf8"), `${byId("template", "pr-description").body}\n`);
   const runbook = readFileSync(join(bundle, "RUNBOOK.md"), "utf8");
-  assert.match(runbook, /^# Muster workflow runbook — revision 5$/mu);
+  assert.match(runbook, /^# Muster workflow runbook — revision 6$/mu);
   assert.match(runbook, /^### 6\. Open pull request \(open-pr\)\n\n- Type: agent step that opens a pull request$/mu);
 });

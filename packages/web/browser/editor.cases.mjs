@@ -248,7 +248,7 @@ test("a delayed save cannot replace edits after a confirmed Kind switch", async 
   await (await previousResponse).finished();
   await save.click();
   const savedLink = page.getByRole("link", { name: "Open draft", exact: true });
-  assert.equal(await savedLink.getAttribute("href"), "#/standards/items/project%3Aexample-app");
+  assert.equal(await savedLink.getAttribute("href"), "#/library/items/project%3Aexample-app");
 });
 
 test("the nine draft kinds are available and an Agent Profile can be saved from corrected JSON", async (t) => {
@@ -271,7 +271,7 @@ test("the nine draft kinds are available and an Agent Profile can be saved from 
   await page.getByRole("combobox", { name: "More kinds", exact: true }).click();
   const choices = page.getByRole("listbox");
   await choices.waitFor();
-  assert.deepEqual(await choices.getByRole("option").allTextContents(), ["Stack", "Kit", "Settings", "Fixture", "Skill", "Template"]);
+  assert.deepEqual(await choices.getByRole("option").allTextContents(), ["Stack", "Kit", "Settings", "Fixture", "Skill", "Template", "Command"]);
   await page.keyboard.press("Escape");
   await choices.waitFor({ state: "hidden" });
   await tray.getByRole("radio", { name: "Agent Profile", exact: true }).click();
@@ -371,7 +371,7 @@ test("Agent Profile model and effort use the same picker", async (t) => {
       } else return false;
       return true;
     },
-  }), { initialHash: "#/standards/items/agent%3Areviewer" });
+  }), { initialHash: "#/library/items/agent%3Areviewer" });
   const settings = page.getByRole("region", { name: "Claude Code settings" });
   const model = settings.getByRole("combobox", { name: "Model", exact: true });
   const effort = settings.getByRole("combobox", { name: "Effort", exact: true });

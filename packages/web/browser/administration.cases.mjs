@@ -197,8 +197,8 @@ test("a keyboard token handoff announces readiness and allows manual selection a
   await reveal.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await token.waitFor({ state: "detached" });
   await page.getByLabel("Token name", { exact: true }).and(focused).waitFor();
-  await page.getByRole("link", { name: "Standards", exact: true }).press("Enter");
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  await page.getByRole("link", { name: "Library", exact: true }).press("Enter");
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
 });
 
 test("Done preserves the one-time token while a pending clipboard write can still fail", async (t) => {
@@ -287,13 +287,13 @@ test("the one-time reveal survives canceled workspace links, hash changes, and B
   await page.setViewportSize({ width: 360, height: 640 });
   await page.getByRole("button", { name: "Open workspace menu", exact: true }).press("Enter");
   const menu = page.getByRole("dialog", { name: "Workspace navigation", exact: true, includeHidden: true });
-  await menu.getByRole("link", { name: "Standards", exact: true }).press("Enter");
+  await menu.getByRole("link", { name: "Library", exact: true }).press("Enter");
   await stay("Escape");
   await menu.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 1280, height: 720 });
   await endDemoSession(page, { keyboard: true });
   await stay("Escape");
-  await page.evaluate(() => { location.hash = "#/standards"; });
+  await page.evaluate(() => { location.hash = "#/library"; });
   await stay("Enter");
   await page.evaluate(() => { history.back(); });
   await stay("Enter");
@@ -565,7 +565,7 @@ test("narrow Members rows expose current access and editable permissions by keyb
 
 
 // UI polish: administration pages say what they do, stay compact when empty, and fit at 768.
-test("Classification says labels never change Rule selection, and is compact with no labels", async (t) => {
+test("Classification says labels never change Rule selection, and lists every group with no labels", async (t) => {
   let labels = [];
   const page = await openConsole(t, identityFixture({
     persona: "admin", classificationEnabled: true,
@@ -576,15 +576,16 @@ test("Classification says labels never change Rule selection, and is compact wit
     },
   }), { initialHash: "#/classification" });
   await page.getByText("Labels group standards for browsing and filtering. They never change which Rules a Brief selects.", { exact: true }).waitFor();
-  await page.getByText("No shared labels yet.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("table", { name: "Shared labels" }).count(), 0, "no table of empty groups");
-  assert.equal(await page.getByText("No labels", { exact: true }).count(), 0);
-
-  labels = [{ facet: "stacks", value: "nestjs" }];
-  await page.reload();
   const table = page.getByRole("table", { name: "Shared labels", exact: true });
   await table.waitFor();
   assert.deepEqual(await table.getByRole("columnheader").allInnerTexts(), ["Group", "Labels"]);
+  assert.equal(await table.getByText("No labels yet", { exact: true }).count(), 3, "each empty group says so");
+  assert.equal(await page.getByText("No shared labels yet.", { exact: true }).count(), 0, "no empty state in place of the table");
+
+  labels = [{ facet: "stacks", value: "nestjs" }];
+  await page.reload();
+  await table.getByText("nestjs").waitFor();
+  assert.equal(await table.getByText("No labels yet", { exact: true }).count(), 2);
 });
 
 test("Connect MCP has no preview badge and tells an admin to issue the token", async (t) => {
@@ -598,7 +599,7 @@ test("Connect MCP has no preview badge and tells an admin to issue the token", a
     },
   }), { initialHash: "#/connect-mcp" });
   await page.getByRole("heading", { name: "Connect MCP", exact: true }).waitFor();
-  await page.getByText("Issue a token above and hand it over privately.", { exact: true }).waitFor();
+  await page.getByText("Issue a token on this page and hand it over privately.", { exact: true }).waitFor();
   await page.getByText("No active tokens.", { exact: true }).waitFor();
   assert.equal(await page.getByText("Local preview", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Get a token privately from an admin.").count(), 0);

@@ -15,6 +15,7 @@ import { ClassificationLabels1797087000000 } from "../migrations/classification-
 import { LiveReviewIndex1797087060000 } from "../migrations/live-review-index.ts";
 import { WorkflowKind1797200000000 } from "../migrations/workflow-kind.ts";
 import { SkillTemplateKinds1797300000000 } from "../migrations/skill-template-kinds.ts";
+import { CommandKind1797400000000 } from "../migrations/command-kind.ts";
 import { Audits } from "./audit.entity.ts";
 
 export const databaseOptions = (databaseUrl: string, schema = "public"): DataSourceOptions => {
@@ -28,6 +29,7 @@ export const databaseOptions = (databaseUrl: string, schema = "public"): DataSou
       InitialAuthoring1797033600000, McpTokens1797058050000, McpAdminCutover1797086040000,
       ClassificationLabels1797087000000, LiveReviewIndex1797087060000, WorkflowKind1797200000000,
       SkillTemplateKinds1797300000000,
+      CommandKind1797400000000,
     ],
     migrationsTableName: "authoring_migrations",
     synchronize: false,

@@ -2,6 +2,7 @@ import { claudeEffortLevels, type AuthoredItem } from "@std/core";
 import { ChevronDown } from "lucide-react";
 import { ListField, TextField } from "../../../shared/ui/fields.tsx";
 import { AgentChoice } from "../../workflows/AgentChoice.tsx";
+import { LinkFields } from "./LinkFields.tsx";
 
 type Agent = Extract<AuthoredItem, { kind: "agent" }>;
 type Native = NonNullable<Agent["native"]>;
@@ -46,6 +47,7 @@ export const AgentFields = ({ agent, setAgent, locked }: { agent: Agent; setAgen
         onChange={(description) => updateNative({ description })}
         hint="Optional. The export supplies a default description if left blank." />
     </section>
+    <LinkFields item={agent} setItem={setAgent} links={["skills", "templates"]} />
     <details className="fold">
       <summary>Rule and Kit selection<ChevronDown className="disclosure-arrow" aria-hidden="true" /></summary>
       <div className="field-grid">

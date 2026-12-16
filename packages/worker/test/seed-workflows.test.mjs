@@ -13,7 +13,7 @@ const run = (...args) => promisify(execFile)(process.execPath, [script, ...args]
   ({ code, stdout, stderr }) => ({ code, stdout, stderr }),
 );
 
-test("the workflow seeder adds the sample Skill, Template and workflows with their statuses once", async (t) => {
+test("the workflow seeder adds the sample Skill, Template, the Rules they link and the workflows with their statuses once", async (t) => {
   const api = await backend(t);
   const origin = new URL(api.url).origin;
   const member = await api.signIn("member");
@@ -25,19 +25,27 @@ test("the workflow seeder adds the sample Skill, Template and workflows with the
   const first = await run("--origin", origin);
   assert.equal(first.code, 0, first.stderr);
   assert.deepEqual(first.stdout.trim().split("\n"), [
-    "Created skill:create-pr (approved)",
+    "Created rule:demo/docs/decision-records (approved)",
+    "Created rule:demo/review/visible-diffs (rejected)",
+    "Created rule:demo/testing/boundary-cases (approved)",
     "Created template:pr-description (approved)",
+    "Created skill:create-pr (approved)",
+    "Created command:review-pr (approved)",
     "Created workflow:demo/feature-delivery (approved)",
     "Created workflow:demo/parallel-implementation (approved)",
     "Created workflow:demo/research-first (in review)",
     "Created workflow:demo/hotfix-fast-path (draft)",
     "Skipped workflow:demo/issue-triage (already exists)",
-    `Created 6 and skipped 1 of 7 items on ${origin}.`,
+    `Created 10 and skipped 1 of 11 items on ${origin}.`,
   ]);
   const detail = async (id) => read(await api.request(itemPath(`workflow:${id}`), member));
-  for (const key of ["skill:create-pr", "template:pr-description"]) {
+  for (const key of ["skill:create-pr", "template:pr-description", "command:review-pr", "rule:demo/docs/decision-records",
+    "rule:demo/testing/boundary-cases"]) {
     assert.equal((await read(await api.request(itemPath(key), member))).approved.version, 1, key);
   }
+  // The Skill keeps the Rules and Template it links, which the seeder added first.
+  const createPr = (await read(await api.request(itemPath("skill:create-pr"), member))).approved.item;
+  assert.deepEqual([createPr.rules, createPr.templates], [["demo/review/visible-diffs", "demo/docs/decision-records"], ["pr-description"]]);
   const delivery = (await detail("demo/feature-delivery")).approved.item;
   assert.deepEqual(delivery.steps.at(-1).agent.skills, ["create-pr"]);
   const approved = await detail("demo/parallel-implementation");
@@ -54,9 +62,9 @@ test("the workflow seeder adds the sample Skill, Template and workflows with the
 
   const second = await run("--origin", origin);
   assert.equal(second.code, 0, second.stderr);
-  assert.match(second.stdout, /Created 0 and skipped 7 of 7 items/u);
+  assert.match(second.stdout, /Created 0 and skipped 11 of 11 items/u);
   const { changes } = await read(await api.request("/api/changes", member));
-  assert.deepEqual(changes.map(({ status }) => status).sort(), ["approved", "approved", "open"]);
+  assert.deepEqual(changes.map(({ status }) => status).sort(), ["approved", "approved", "approved", "open", "rejected"]);
 });
 
 test("the workflow seeder refuses an origin that isn't loopback", async () => {

@@ -1,12 +1,12 @@
 import { classificationSchema, type AuthoredItem } from "@std/core";
 import { catalogSummaryText } from "@std/core/catalog";
 import { isClassifiable } from "@std/core/classification";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronRight, Plus, RotateCcw } from "lucide-react";
-import { canAuthor, kindNames } from "../../shared/api/authoring.ts";
+import { canAuthor, kindNames, kindPlurals } from "../../shared/api/authoring.ts";
 import type { Draft, Identity, ItemPage, ItemSummary, Kind, SavedDraft } from "../../shared/api/authoring.ts";
 import { Item, Version } from "./Item.tsx";
-import { Button, buttonVariants, ChoiceSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { Button, buttonVariants, ChoiceSelect } from "../../shared/ui/primitives.tsx";
 import { pageSize, paginate } from "../../shared/ui/paginate.ts";
 import { Pagination } from "../../shared/ui/pagination.tsx";
 import { SearchField } from "../../shared/ui/search-field.tsx";
@@ -27,6 +27,8 @@ import { ClassificationEnabled } from "../classification/classification.ts";
 import { ClassificationChips, classificationCount } from "../classification/ClassificationControls.tsx";
 import { StackIcon } from "../classification/StackIcon.tsx";
 import { AppliedFilters, ClassificationFilter } from "./ClassificationFilter.tsx";
+import { StackRow } from "./StackRow.tsx";
+import { CatalogHeading, CatalogSkeleton } from "./catalog-records.tsx";
 
 const listPath = (filters: CatalogFilters, after?: string) => {
   const params = catalogParams(filters);
@@ -43,8 +45,14 @@ const shownKinds = [
 const moreKinds = [
   { value: "stack", label: "Stacks" }, { value: "kit", label: "Kits" }, { value: "settings", label: "Settings" },
   { value: "fixture", label: "Fixtures" }, { value: "skill", label: "Skills" }, { value: "template", label: "Templates" },
+  { value: "command", label: "Commands" },
 ] as const satisfies readonly { value: Kind; label: string }[];
 type MoreKind = (typeof moreKinds)[number]["value"];
+/** The order of the kind groups under a chosen stack: what a stack mostly holds first, then the kind filter's order. */
+const groupOrder: readonly Kind[] = [...new Set<Kind>([
+  "rule", "skill", "template", "command", ...shownKinds.flatMap((option) => option.value ? [option.value] : []),
+  ...moreKinds.map((option) => option.value), "workflow",
+])];
 const isMoreKind = (kind: Kind | ""): kind is MoreKind => moreKinds.some((option) => option.value === kind);
 type VersionUpdate = { draft?: number; approved?: number };
 type VersionUpdates = ReadonlyMap<string, VersionUpdate>;
@@ -55,7 +63,7 @@ const catalogListFields = (item: AuthoredItem, classificationEnabled: boolean) =
 
 export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: Identity; mcpConnect: boolean; route: CatalogRoute }) => {
   const { filters } = route;
-  const detail = route.view !== "standards";
+  const detail = route.view !== "library";
   const classificationEnabled = useContext(ClassificationEnabled);
   const [listRevision, setListRevision] = useState(0);
   const [versionUpdates, setVersionUpdates] = useState<VersionUpdates>(() => new Map());
@@ -64,7 +72,7 @@ export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: 
   const listed = useCallback((keys: readonly string[]) => setOrder((previous) =>
     previous.length === keys.length && previous.every((key, index) => key === keys[index]) ? previous : keys), []);
   // One catalog page: the kind is a filter on it, so the title stays put whatever is filtered.
-  const title = "Standards";
+  const title = "Library";
   // An empty catalog's own empty state offers New draft, so the heading's steps aside and the page has one primary action.
   const [firstRun, setFirstRun] = useState(false);
   const newDraftLink = (primary: boolean) => canAuthor(identity) && <a className={buttonVariants({ variant: primary ? "default" : "outline" })}
@@ -99,7 +107,7 @@ export const StandardsWorkspace = ({ identity, mcpConnect, route }: { identity: 
     {!detail && <PageHeading title={title} action={newDraft} />}
     {detail && <JumpLink target="catalog-detail" className="detail-skip">Skip to item detail</JumpLink>}
     <div className="catalog-layout" data-detail={detail || undefined}>
-      <section className="catalog-browser" aria-label="Standards catalog">
+      <section className="catalog-browser" aria-label="Library catalog">
         {detail && <div className="catalog-panel-heading">
           <p className="catalog-panel-title">{title}</p>{newDraft}
         </div>}
@@ -176,13 +184,19 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
   const inputs = form.path === path ? form.inputs : filters;
   const setInputs = (next: CatalogFilters) => setForm({ path, inputs: next });
   const classificationEnabled = useContext(ClassificationEnabled);
+  // The stacks the Stack row offers, undefined while its labels load. A single stack the row shows as chosen isn't also an
+  // applied chip; one it can't show (several from Add filter, or one without a label) keeps its chip.
+  const [rowStacks, setRowStacks] = useState<readonly string[]>();
+  const chosenStacks = filters.classification?.stacks ?? [];
+  const rowChosen = chosenStacks.length === 1 && (rowStacks === undefined || rowStacks.includes(chosenStacks[0]!));
+  const { stacks: _rowStack, ...appliedClassification } = filters.classification ?? {};
   // Any change to the filters starts again from the first page.
   const submit = ({ page: _page, ...next }: CatalogFilters, replace = false) => onFilter({ ...next, query: next.query.trim() }, replace);
-  return <form className="catalog-toolbar" role="search" aria-label="Standards filters" onSubmit={(event) => {
+  return <form className="catalog-toolbar" role="search" aria-label="Library filters" onSubmit={(event) => {
     event.preventDefault();
     submit(inputs);
   }}>
-    <SearchField label="Search standards" hideLabel value={inputs.query} placeholder="Search" inputRef={searchInput} clearable={!emptyResult}
+    <SearchField label="Search library" hideLabel value={inputs.query} placeholder="Search" inputRef={searchInput} clearable={!emptyResult}
       applied={filters.query} pending={pending} onValueChange={(query) => setInputs({ ...inputs, query })}
       onSearch={(query) => {
         typed.current = query;
@@ -195,6 +209,10 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
           submit({ ...inputs, classification });
         }} />
     </div>}
+    {classificationEnabled && <StackRow value={filters.classification?.stacks} onStacks={setRowStacks} onChange={(stacks) => {
+      const { stacks: _stacks, ...rest } = filters.classification ?? {};
+      submit({ ...inputs, classification: stacks.length ? { ...rest, stacks } : rest });
+    }} />}
     <p className="catalog-result-status" role="status" aria-atomic="true">{resultStatus}</p>
     <div className="catalog-filter-row">
       <KindFilter value={inputs.kind} onChange={(kind) => {
@@ -214,7 +232,7 @@ const FilterForm = ({ path, filters, onFilter, onClear, filterTrigger, searchInp
           onClear();
         }}><RotateCcw aria-hidden="true" />Clear</Button>}
     </div>
-    {classificationEnabled && <AppliedFilters value={filters.classification} onRemove={(facet, label) => {
+    {classificationEnabled && <AppliedFilters value={rowChosen ? appliedClassification : filters.classification} onRemove={(facet, label) => {
       const current = filters.classification;
       const classification = { ...current, [facet]: (current?.[facet] ?? []).filter((entry) => entry !== label) };
       filterTrigger.current?.focus({ preventScroll: true });
@@ -266,7 +284,13 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, pageHref, c
   const shown = page ? all.items && { items: all.items } : "loading" in state ? complete.current ? { items: complete.current } : stale : undefined;
   const refreshing = !page && shown !== undefined;
   // The review state is read here, over every page already loaded, since the item API has no such filter.
-  const matching = (shown?.items ?? []).filter((item) => !filters.status || rowVersions(item, versionUpdates.get(item.key)).status === filters.status);
+  // With a stack chosen and every kind listed, the rows are grouped by kind under headings that count the whole group,
+  // so a group continued from the previous page repeats its heading. Pages still count rows, not groups.
+  const grouped = classificationEnabled && !filters.kind && !!filters.classification?.stacks?.length;
+  const filteredRows = (shown?.items ?? []).filter((item) => !filters.status || rowVersions(item, versionUpdates.get(item.key)).status === filters.status);
+  // Grouped, the kinds follow groupOrder (Rules, Skills, Templates, Commands first), each still sorted by ID; the item's
+  // neighbours read the same order.
+  const matching = grouped ? [...filteredRows].sort((a, b) => groupOrder.indexOf(a.kind) - groupOrder.indexOf(b.kind)) : filteredRows;
   const count = page ? matching.length : 0;
   const paged = paginate(matching, filters.page ?? 1);
   const listedKeys = matching.map((item) => item.key).join("\n");
@@ -281,6 +305,51 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, pageHref, c
   useEffect(() => onStatus(statusText), [statusText, onStatus]);
   // The Tech stack column only earns its space when something on the page has a label.
   const showStacks = classificationEnabled && !!paged.rows.some((item) => item.classification?.stacks?.length);
+  const groupId = useId();
+  const kindCounts = new Map<Kind, number>();
+  if (grouped) for (const item of matching) kindCounts.set(item.kind, (kindCounts.get(item.kind) ?? 0) + 1);
+  const groups = grouped ? paged.rows.reduce<{ kind: Kind; rows: ItemSummary[] }[]>((all, item) => {
+    const last = all.at(-1);
+    if (last?.kind === item.kind) last.rows.push(item);
+    else all.push({ kind: item.kind, rows: [item] });
+    return all;
+  }, []) : undefined;
+  const row = (item: ItemSummary) => {
+    const { approvedVersion, draftVersion, inReview } = rowVersions(item, versionUpdates.get(item.key));
+    const summary = catalogSummaryText(item);
+    const id = visibleText(item.id);
+    const title = summary ? visibleText(summary) : id;
+    const Icon = kindIcons[item.kind];
+    const { stacks, roles, tags } = item.classification ?? {};
+    return <li key={item.key}>
+      <a className="catalog-record" href={links.item(item.key, filters)}
+        aria-current={activeKey === item.key ? "page" : undefined}>
+        <span className="catalog-item">
+          <span className="catalog-icon">
+            {item.kind === "stack" ? <StackIcon value={item.id} size={16} /> : <Icon size={16} aria-hidden="true" />}
+          </span>
+          <span className="catalog-copy">
+            <strong>{title}</strong>
+            <small>{summary && <>{id} · </>}{kindNames[item.kind]}</small>
+          </span>
+          <ClassificationChips value={{ roles, tags }} selected={selected} />
+        </span>
+        {showStacks && <span className="catalog-stack" data-empty={!stacks?.length || undefined}>
+          {stacks?.length ? <>
+            <small className="catalog-stack-label" aria-hidden="true">Tech stack</small>
+            <span className="sr-only">Tech stack:</span>
+            <ClassificationChips value={{ stacks }} selected={selected} />
+          </> : <span className="muted" aria-hidden="true">&mdash;</span>}
+        </span>}
+        <span className="catalog-status">
+          <VersionState approvedVersion={approvedVersion || undefined}
+            draftVersion={draftVersion !== approvedVersion ? draftVersion : undefined}
+            inReview={inReview} />
+        </span>
+        <ChevronRight className="catalog-arrow" aria-hidden="true" size={16} />
+      </a>
+    </li>;
+  };
   return <>
     {"loading" in state && !shown && <CatalogSkeleton classification={classificationEnabled} />}
     {"error" in state && <CatalogFailure error={state.error} retry={retry} />}
@@ -293,83 +362,16 @@ const Results = ({ state, stale, filters, activeKey, versionUpdates, pageHref, c
       <div className="catalog-records" data-classification={showStacks || undefined} aria-busy={all.busy || refreshing}
         data-refreshing={refreshing || undefined}>
         <CatalogHeading stacks={showStacks} sortedBy={filters.kind ? "Sorted by ID" : "Sorted by kind, then ID"} />
-        <ul className="catalog-list" aria-label="Standards items">
-          {paged.rows.map((item) => {
-            const { approvedVersion, draftVersion, inReview } = rowVersions(item, versionUpdates.get(item.key));
-            const summary = catalogSummaryText(item);
-            const id = visibleText(item.id);
-            const title = summary ? visibleText(summary) : id;
-            const Icon = kindIcons[item.kind];
-            const { stacks, roles, tags } = item.classification ?? {};
-            return <li key={item.key}>
-              <a className="catalog-record" href={links.item(item.key, filters)}
-                aria-current={activeKey === item.key ? "page" : undefined}>
-                <span className="catalog-item">
-                  <span className="catalog-icon">
-                    {item.kind === "stack" ? <StackIcon value={item.id} size={16} /> : <Icon size={16} aria-hidden="true" />}
-                  </span>
-                  <span className="catalog-copy">
-                    <strong>{title}</strong>
-                    <small>{summary && <>{id} · </>}{kindNames[item.kind]}</small>
-                  </span>
-                  <ClassificationChips value={{ roles, tags }} selected={selected} />
-                </span>
-                {showStacks && <span className="catalog-stack" data-empty={!stacks?.length || undefined}>
-                  {stacks?.length ? <>
-                    <small className="catalog-stack-label" aria-hidden="true">Tech stack</small>
-                    <span className="sr-only">Tech stack:</span>
-                    <ClassificationChips value={{ stacks }} selected={selected} />
-                  </> : <span className="muted" aria-hidden="true">&mdash;</span>}
-                </span>}
-                <span className="catalog-status">
-                  <VersionState approvedVersion={approvedVersion || undefined}
-                    draftVersion={draftVersion !== approvedVersion ? draftVersion : undefined}
-                    inReview={inReview} />
-                </span>
-                <ChevronRight className="catalog-arrow" aria-hidden="true" size={16} />
-              </a>
-            </li>;
-          })}
-        </ul>
+        {groups ? groups.map(({ kind, rows }) => <div className="catalog-group" key={kind}>
+          <h2 className="catalog-group-heading" id={`${groupId}-${kind}`}>{kindPlurals[kind][1]} · {kindCounts.get(kind) ?? rows.length}</h2>
+          <ul className="catalog-list" aria-labelledby={`${groupId}-${kind}`}>{rows.map(row)}</ul>
+        </div>) : <ul className="catalog-list" aria-label="Library items">{paged.rows.map(row)}</ul>}
       </div>)}
     {all.error !== undefined && <CatalogFailure error={all.error} retry={all.retry} more />}
     {all.capped && <p className="muted">Showing the first {maxListRows.toLocaleString("en-US")}. Refine the search to see the rest.</p>}
     {paged.pages > 1 && <Pagination {...paged} hrefFor={pageHref} compact={compact} />}
   </>;
 };
-
-/** Column headings for the list; the version columns line up with each row's VersionState slots. */
-const CatalogHeading = ({ stacks, sortedBy }: { stacks: boolean; sortedBy?: string }) => (
-  <div className="catalog-table-heading" aria-hidden="true">
-    <span>Standard{sortedBy && <span className="catalog-sort">{sortedBy}</span>}</span>
-    {stacks && <span>Tech stack</span>}
-    <span className="catalog-status-heading">
-      <span className="catalog-status-wide"><span>Approved</span><span>Draft</span></span>
-      <span className="catalog-status-narrow">Versions</span>
-    </span>
-  </div>
-);
-
-/** Placeholder rows in the list's own frame, so the first results replace them without moving the page. */
-const CatalogSkeleton = ({ classification }: { classification: boolean }) => (
-  <div className="catalog-records catalog-skeleton" data-classification={classification || undefined} aria-hidden="true">
-    <CatalogHeading stacks={classification} />
-    <ul className="catalog-list">
-      {["58%", "44%", "66%", "38%"].map((width) => <li key={width}><span className="catalog-record">
-        <span className="catalog-item">
-          <Skeleton className="catalog-icon" />
-          <span className="catalog-copy">
-            <strong className="skeleton-line"><Skeleton style={{ inlineSize: width }} /></strong>
-            <small className="skeleton-line"><Skeleton style={{ inlineSize: "6rem" }} /></small>
-          </span>
-        </span>
-        {classification && <span className="catalog-stack" />}
-        <span className="catalog-status"><Skeleton className="skeleton-badge" /></span>
-        <span />
-      </span></li>)}
-    </ul>
-  </div>
-);
 
 const CatalogFailure = ({ error, retry, more = false }: { error: unknown; retry: () => void; more?: boolean }) =>
   <Failure error={error} retry={retry} collection fallback={more ? "Couldn't load more standards." : "Couldn't load standards."} />;

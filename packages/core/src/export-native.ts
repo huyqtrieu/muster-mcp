@@ -1,5 +1,7 @@
 import { isMap, parseDocument, stringify, YAMLSeq } from "yaml";
+import { renderAgentSkill } from "./export-standards.ts";
 import type { StandardsFile } from "./layout.ts";
+import { ownLinks, renderDelivered, renderLinkSections } from "./linked.ts";
 import { normalizeText } from "./normalize.ts";
 import { projectConfigLines } from "./project.ts";
 import type { Snapshot } from "./schema.ts";
@@ -30,7 +32,10 @@ function ruleSections(rules: readonly Rule[]): string[] {
   return rules.map(({ level, id, body }) => `## ${level} ${id}\n\n${body}`);
 }
 
-/** Stage all Rules once, in native path files or in the shared skill. */
+/**
+ * Stage all Rules once, in native path files or in the shared skill, each Skill and Command as a native skill or command
+ * file with the Rules and Templates it links, and each Agent Profile preloading the shared skill and its linked Skills.
+ */
 export function renderNativeLean(snapshot: Snapshot): StandardsFile[] {
   const pathRules: Rule[] = [];
   const sharedRules: Rule[] = [];
@@ -47,12 +52,19 @@ export function renderNativeLean(snapshot: Snapshot): StandardsFile[] {
     ...ruleSections(sharedRules),
   ].join("\n\n"));
 
-  const skills = new YAMLSeq<string>();
-  skills.items = [name];
-  skills.flow = true;
-  const roles = snapshot.items.flatMap((item) => {
+  const { items } = snapshot;
+  // A Skill with the reserved ID (lint warns about it) is left out, so the generated team standards keep their path.
+  const workspaceSkills = items.flatMap((item) => item.kind === "skill" && item.id !== name
+    ? [{ path: `.claude/skills/${item.id}/SKILL.md`, text: renderAgentSkill({ ...item, body: renderDelivered(item, items) }) }] : []);
+  const roles = items.flatMap((item) => {
     if (item.kind !== "agent" || item.skip) return [];
     const { id, native } = item;
+    // Linked Skills are preloaded and bring their own links; the profile itself adds its output format.
+    const linked = ownLinks(item, items);
+    const skills = new YAMLSeq<string>();
+    skills.items = [name, ...linked.skills.flatMap(({ id }) => id === name ? [] : [id])];
+    skills.flow = true;
+    const body = ["Carry out the assigned task using the preloaded team standards.", ...renderLinkSections(linked)].join("\n\n");
     return [markdown(`.claude/agents/${id}.md`, {
       name: id,
       description: native?.description || "Performs this team Role using the generated standards.",
@@ -62,9 +74,17 @@ export function renderNativeLean(snapshot: Snapshot): StandardsFile[] {
       disallowedTools: native?.disallowedTools,
       omitClaudeMd: true,
       skills,
-    }, "Carry out the assigned task using the preloaded team standards.")];
+    }, body)];
   });
-  return [...renderNativeRules(pathRules), skill, ...roles];
+  const commands = items.flatMap((item) => item.kind === "command" ? [renderNativeCommand(item, items)] : []);
+  return [...renderNativeRules(pathRules), skill, ...workspaceSkills, ...roles, ...commands];
+}
+
+/** A Command as Claude Code reads it from .claude/commands; Claude spells the hint key argument-hint. */
+function renderNativeCommand(command: Extract<Snapshot["items"][number], { kind: "command" }>, items: Snapshot["items"]) {
+  const { id, description, argument_hint } = command;
+  return markdown(`.claude/commands/${id}.md`,
+    argument_hint === undefined ? { description } : { description, "argument-hint": argument_hint }, renderDelivered(command, items));
 }
 
 /** Self-contained fallback; include full bodies even for task- or keyword-gated Rules. */

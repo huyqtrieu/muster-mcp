@@ -21,6 +21,11 @@ export class CatalogController {
     return this.catalog.get(key.normalize("NFC"));
   }
 
+  @Get(":key/used-by")
+  usedBy(@Param("key") key: string) {
+    return this.catalog.usedBy(key.normalize("NFC"));
+  }
+
   @Get(":key/versions/:version")
   version(@Param("key") key: string, @Param("version") version: string) {
     return this.catalog.version(key.normalize("NFC"), version);

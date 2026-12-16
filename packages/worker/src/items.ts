@@ -1,4 +1,5 @@
 import { classificationFacets, isClassifiable, type AuthoredItem } from "@std/core";
+import { usedByFrom, usedByQuery, type LinkingVersionRow } from "@std/core/authoring";
 import { decodeCatalogSummary, readCatalogPage } from "@std/core/catalog";
 import { activeActor, actorStatement, type Actor } from "./auth.ts";
 import { checkLint, itemKey, keyFor, parseCatalogQuery, parseItem, versionContent } from "./authored.ts";
@@ -79,6 +80,20 @@ export async function getItem(db: D1Database, key: string) {
     review: draft?.changeId ? { changeId: draft.changeId, version: draft.version } : null,
     versions: results.map(history),
   };
+}
+
+/** The Skills, Commands and Agent Profiles whose approved version or pending draft links the item. */
+export async function getUsedBy(db: D1Database, key: string) {
+  if (!await db.prepare("SELECT 1 FROM item WHERE key = ?").bind(key).first()) throw new ApiError(404, "not_found");
+  const query = usedByQuery(key);
+  if (!query) return { key, usedBy: [] };
+  // Only current versions that contain the ID's JSON text are read; usedByFrom keeps the ones that link it.
+  const { results } = await db.prepare(`
+    SELECT i.key, i.kind, i.id, i.draft_version AS draftVersion, i.approved_version AS approvedVersion, v.version, v.body
+    FROM item i JOIN item_version v ON v.item_key = i.key AND v.version IN (i.draft_version, i.approved_version)
+    WHERE i.kind IN (SELECT value FROM json_each(?)) AND instr(v.body, ?) > 0
+  `).bind(JSON.stringify(query.kinds), query.needle).all<LinkingVersionRow>();
+  return { key, usedBy: usedByFrom(key, results) };
 }
 
 export async function getItemVersion(db: D1Database, key: string, version: string) {

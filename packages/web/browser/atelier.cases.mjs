@@ -11,7 +11,7 @@ const itemRoute = (_req, res, url) => {
   reply(res, 200, ruleDetail(2));
   return true;
 };
-const itemHash = `#/standards/items/${encodeURIComponent(ruleKey)}`;
+const itemHash = `#/library/items/${encodeURIComponent(ruleKey)}`;
 const palettes = {
   light: { ground: "rgb(232, 236, 230)", accent: "rgb(123, 46, 102)", ink: "rgb(28, 38, 31)" },
   dark: { ground: "rgb(17, 21, 18)", accent: "rgb(228, 163, 208)", ink: "rgb(234, 240, 233)" },
@@ -262,7 +262,7 @@ test("tinted dashboard panels keep readable text in both themes", async (t) => {
     await readable(page.locator("#summary-standards"), "the summary heading");
     await readable(page.locator("#summary-standards + .summary-value"), "the summary value");
     await readable(page.locator("#summary-standards ~ .summary-detail"), "the summary detail");
-    await readable(page.getByRole("link", { name: "View all standards", exact: true }), "the summary link");
+    await readable(page.getByRole("link", { name: "View all in the Library", exact: true }), "the summary link");
   }
 });
 
@@ -303,7 +303,7 @@ test("a chosen segment stays 3:1 against its tray and keeps readable text in bot
 
 test("a field on the page ground keeps its border 3:1 against that ground in both themes", async (t) => {
   const page = await openConsole(t, catalogFixture, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  const search = page.getByRole("searchbox", { name: "Search standards", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search library", exact: true });
   await search.waitFor();
   for (const theme of ["light", "dark"]) {
     await setTheme(page, theme);
@@ -339,7 +339,7 @@ const scanScales = () => {
 test("type, weight and radius scales stay on the system", async (t) => {
   const route = (_req, res, url) => { if (url.pathname !== ruleUrl) return false; reply(res, 200, ruleDetail(2)); return true; };
   const page = await openConsole(t, identityFixture({ persona: "maintainer", route }), { initialHash: "#/dashboard", viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  for (const [hash, heading] of [["#/dashboard", "Dashboard"], ["#/standards", "Standards"], [itemHash, "Check page bounds"]]) {
+  for (const [hash, heading] of [["#/dashboard", "Dashboard"], ["#/library", "Library"], [itemHash, "Check page bounds"]]) {
     await page.goto(new URL("/" + hash, page.url()).href);
     await page.getByRole("heading", { level: 1, name: heading }).waitFor();
     for (const theme of ["light", "dark"]) {
@@ -354,7 +354,7 @@ test("type, weight and radius scales stay on the system", async (t) => {
 });
 
 test("the current nav item and the chosen segment have no glow", async (t) => {
-  const page = await openConsole(t, identityFixture({ route: itemRoute }), { initialHash: "#/standards", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await openConsole(t, identityFixture({ route: itemRoute }), { initialHash: "#/library", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   await page.getByRole("navigation", { name: "Workspace", exact: true }).locator("a[aria-current]").waitFor();
   const segment = page.locator('.smooth-tab-list[data-variant="segments"] .smooth-tabs-indicator').first();
   await segment.waitFor();

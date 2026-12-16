@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LayoutGroup, m } from "motion/react";
 import {
@@ -70,7 +70,7 @@ const NavigationGroup = ({ label, children }: { label: string; children: ReactNo
 
 const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail = false }:
   Pick<NavigationProps, "route" | "identity" | "mcpConnect"> & { reviewCount: number; onNavigate?: () => void; rail?: boolean }) => {
-  // Every catalog route is the one Standards page; its kind is an on-page filter, not a destination.
+  // Every catalog route is the one Library page; its kind is an on-page filter, not a destination.
   const catalog = "filters" in route || route.view === "new-draft";
   const changes = route.view === "changes" || route.view === "change" || route.view === "submit-drafts";
   const workflows = route.view === "workflows" || route.view === "workflow" || route.view === "new-workflow";
@@ -83,7 +83,7 @@ const Navigation = ({ route, identity, mcpConnect, onNavigate, reviewCount, rail
   return <LayoutGroup id={group}><nav className="workspace-links" aria-label="Workspace">
     <div className="workspace-link-group">
       <NavigationLink icon={LayoutDashboard} href={links.dashboard} current={route.view === "dashboard"} {...link}>Dashboard</NavigationLink>
-      <NavigationLink icon={Boxes} href={links.standards} current={catalog} {...link}>Standards</NavigationLink>
+      <NavigationLink icon={Boxes} href={links.library} current={catalog} {...link}>Library</NavigationLink>
       <NavigationLink icon={GitPullRequest} href={changes && "queueStatus" in route ? links.changeList(route.queueStatus, route.page) : links.changes}
         current={changes} count={reviewCount} {...link}
         countLabel={`${reviewCount} open ${reviewCount === 1 ? "change" : "changes"} to review`}>Changes</NavigationLink>
@@ -111,7 +111,7 @@ export const locationLabel = (route: Route) => {
   if (route.view === "connect-mcp") return "Connect MCP";
   if (route.view === "not-found") return "Page not found";
   if (route.view === "new-draft") return "New draft";
-  return "Standards";
+  return "Library";
 };
 
 /** Open Changes this person may review; reviewers can't review their own submissions. */
@@ -180,6 +180,16 @@ const useCollapsedSidebar = () => {
   return { collapsed, toggle };
 };
 
+/**
+ * The workflow editor's full screen: the shell's sidebar and top bar step aside (`data-full-screen` on the frame) so a
+ * page can take the whole window. It is in-app rather than the browser's Fullscreen API, so dialogs, menus and toasts
+ * keep working and no permission is asked. The page that turns it on turns it off when it unmounts.
+ */
+const FullScreen = createContext<{ fullScreen: boolean; setFullScreen: (on: boolean) => void }>({
+  fullScreen: false, setFullScreen: () => undefined,
+});
+export const useFullScreen = () => useContext(FullScreen);
+
 /** Another dialog (the navigation sheet, a confirmation, the workflow editor's palette) keeps ⌘K to itself. */
 const otherDialogOpen = () => document.querySelector('[role="dialog"]:not([data-app-palette]), [role="alertdialog"]') !== null;
 
@@ -189,6 +199,8 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
   const { preference, theme, choose } = useTheme();
   const { collapsed, toggle } = useCollapsedSidebar();
   const { count: reviewCount, refresh: refreshReviewCount } = useReviewCount(navigation.identity, navigation.route.view);
+  const [fullScreen, setFullScreen] = useState(false);
+  const fullScreenValue = useMemo(() => ({ fullScreen, setFullScreen }), [fullScreen]);
   const classificationEnabled = useContext(ClassificationEnabled);
   const shared = { route: navigation.route, identity: navigation.identity, mcpConnect: navigation.mcpConnect, reviewCount };
   useEffect(() => {
@@ -202,7 +214,7 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
   const editorOpen = navigation.route.view === "workflow";
 
   return <TipProvider><ToastProvider>
-    <div className="workspace-frame" data-sidebar={collapsed ? "collapsed" : undefined}>
+    <div className="workspace-frame" data-sidebar={collapsed ? "collapsed" : undefined} data-full-screen={fullScreen ? "" : undefined}>
       <aside data-slot="sidebar" id="workspace-sidebar" className="workspace-sidebar">
         <Brand /><Navigation {...shared} rail={collapsed} />
       </aside>
@@ -213,7 +225,7 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
               aria-label="Open workspace menu"><PanelLeft aria-hidden="true" /></SheetTrigger>
             <SheetContent className="workspace-sheet">
               <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-              <SheetDescription className="sr-only">Navigate standards, reviews and team settings.</SheetDescription>
+              <SheetDescription className="sr-only">Navigate the library, reviews and team settings.</SheetDescription>
               <SheetClose render={<Button className="absolute top-2 right-2" variant="ghost" size="icon" />}
                 aria-label="Close workspace menu"><X aria-hidden="true" /></SheetClose>
               <Brand />
@@ -241,7 +253,7 @@ export const WorkspaceShell = ({ children, ...navigation }: NavigationProps & { 
           </div>
         </header>
         <main id="content" className="main" tabIndex={-1}>
-          <RefreshReviewCount value={refreshReviewCount}>{children}</RefreshReviewCount>
+          <RefreshReviewCount value={refreshReviewCount}><FullScreen value={fullScreenValue}>{children}</FullScreen></RefreshReviewCount>
         </main>
       </div>
     </div>

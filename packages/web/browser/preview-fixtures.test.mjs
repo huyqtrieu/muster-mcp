@@ -47,6 +47,16 @@ test("the preview workflows cover the shapes the canvas shows, with one draft th
   assert.equal(workflows.find(({ id }) => id === "demo/issue-triage").steps.length, 2);
 });
 
+test("the preview approves a sample Command and registers Tech stack labels that its items carry", () => {
+  assert.equal(statusOf("command:review-pr"), "approved");
+  assert.deepEqual(fixtures.labels.map(({ facet, value }) => `${facet}:${value}`),
+    ["stacks:TypeScript", "stacks:React", "stacks:NestJS", "stacks:Python"]);
+  const registered = new Set(fixtures.labels.map(({ value }) => value));
+  const labelled = fixtures.items.filter(({ classification }) => classification);
+  for (const item of labelled) for (const stack of item.classification.stacks) assert.ok(registered.has(stack), `${keyFor(item)}: ${stack}`);
+  assert.deepEqual([...new Set(labelled.map(({ kind }) => kind))].sort(), ["command", "rule", "skill", "template", "workflow"]);
+});
+
 test("the preview approves the pull request Skill and Template before the workflow that uses them", () => {
   const position = (key) => changes.findIndex(({ keys }) => keys.includes(key));
   for (const key of ["skill:create-pr", "template:pr-description"]) {
@@ -74,6 +84,33 @@ test("the preview approves the pull request Skill and Template before the workfl
   assert.doesNotMatch(skill, /git push (?:-f|--force)|\+refs|gh pr merge|git merge/u);
   const template = fixtures.items.find(({ kind, id }) => kind === "template" && id === "pr-description").body;
   assert.deepEqual(template.match(/^## .+$/gmu), ["## Summary", "## Why", "## How it was tested", "## Risks"]);
+});
+
+test("the preview links the pull request Skill, the review Command and the reviewer profile to items it has", () => {
+  const find = (kind, id) => fixtures.items.find((item) => item.kind === kind && item.id === id);
+  const linksOf = ({ rules, skills, templates }) => ({ rules, skills, templates });
+  assert.deepEqual(linksOf(find("skill", "create-pr")),
+    { rules: ["demo/review/visible-diffs", "demo/docs/decision-records"], skills: undefined, templates: ["pr-description"] });
+  assert.deepEqual(linksOf(find("command", "review-pr")),
+    { rules: ["demo/review/visible-diffs", "demo/testing/boundary-cases"], skills: undefined, templates: undefined });
+  assert.deepEqual(linksOf(find("agent", "demo-reviewer")), { rules: ["demo/**"], skills: ["create-pr"], templates: ["pr-description"] });
+  // Every link names an item the preview has, as a draft save checks against the workspace.
+  const errors = lintStandards(fixtures.items, { workspace: fixtures.items.map(keyFor) }).filter(({ severity }) => severity === "error");
+  assert.deepEqual(errors, []);
+  // The Skill's Rule about decisions is approved with it; the review Rule stays rejected, so the preview shows both states.
+  assert.equal(statusOf("rule:demo/docs/decision-records"), "approved");
+  assert.ok(changes.find(({ keys }) => keys.includes("skill:create-pr")).keys.includes("rule:demo/docs/decision-records"));
+  assert.equal(statusOf("rule:demo/review/visible-diffs"), "rejected");
+  // The review Command delivers one approved Rule, approved with it, and still shows the rejected one as not included.
+  assert.equal(statusOf("rule:demo/testing/boundary-cases"), "approved");
+  assert.ok(changes.find(({ keys }) => keys.includes("command:review-pr")).keys.includes("rule:demo/testing/boundary-cases"));
+  // A seeder saves items in order, and a draft save refuses a link to an item that doesn't exist yet.
+  const position = new Map(fixtures.items.map((item, index) => [keyFor(item), index]));
+  for (const item of fixtures.items) {
+    const linked = [...(item.kind === "agent" ? [] : (item.rules ?? []).map((id) => `rule:${id}`)),
+      ...(item.skills ?? []).map((id) => `skill:${id}`), ...(item.templates ?? []).map((id) => `template:${id}`)];
+    for (const key of linked) assert.ok(position.get(key) < position.get(keyFor(item)), `${keyFor(item)} comes after ${key}`);
+  }
 });
 
 test("the preview projects declare a Git workflow each: GitHub flow for demo-api and Git flow for demo-console", () => {

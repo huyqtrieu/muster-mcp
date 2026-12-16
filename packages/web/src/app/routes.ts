@@ -61,9 +61,9 @@ const previewPath = (params: Partial<PreviewParams> = {}) => {
 
 export const links = {
   dashboard: "#/dashboard",
-  standards: "#/standards",
-  catalog: (filters?: CatalogFilters) => `#/standards${suffix(filters)}`,
-  newDraft: "#/standards/new",
+  library: "#/library",
+  catalog: (filters?: CatalogFilters) => `#/library${suffix(filters)}`,
+  newDraft: "#/library/new",
   preview: previewPath,
   workflows: "#/workflows",
   workflowList: (page?: number, status?: StatusFilter) => {
@@ -76,9 +76,9 @@ export const links = {
   duplicateWorkflow: (key: string) => `#/workflows/new?duplicate=${encodeURIComponent(key)}`,
   // Workflows are edited on their own screen, so every link to one lands there.
   item: (key: string, filters?: CatalogFilters) => key.startsWith("workflow:") ? workflowPath(key)
-    : `#/standards/items/${encodeURIComponent(key)}${suffix(filters)}`,
+    : `#/library/items/${encodeURIComponent(key)}${suffix(filters)}`,
   version: (key: string, version: number, filters?: CatalogFilters) =>
-    `#/standards/items/${encodeURIComponent(key)}/versions/${version}${suffix(filters)}`,
+    `#/library/items/${encodeURIComponent(key)}/versions/${version}${suffix(filters)}`,
   changes: changesPath,
   submitDrafts: `${changesPath}/new`,
   changeList: (status?: QueueStatus, page?: number) => `${changesPath}${changeSuffix(status, page)}`,
@@ -89,7 +89,7 @@ export const links = {
 };
 
 export type CatalogRoute =
-  | { view: "standards"; filters: CatalogFilters }
+  | { view: "library"; filters: CatalogFilters }
   | { view: "item"; key: string; filters: CatalogFilters }
   | { view: "version"; key: string; version: number; filters: CatalogFilters };
 
@@ -97,6 +97,8 @@ export type Route = CatalogRoute | { view: "workflows"; page: number; status: St
   | { view: "preview"; params: PreviewParams } | { view: "workflow"; key: string } | { view: "new-workflow"; importBrowser: boolean; duplicate?: string }
   | { view: "changes"; queueStatus: QueueStatus; page: number } | { view: "submit-drafts" }
   | { view: "change"; id: string; queueStatus: QueueStatus; page: number };
+
+export { legacyLibraryHash } from "./legacy-hash.ts";
 
 export const routePath = (hash: string) => {
   const path = hash.split("?", 1)[0];
@@ -119,7 +121,7 @@ export const readRoute = (hash: string): Route => {
     ...(readStatus(search.get("status")) ? { status: readStatus(search.get("status")) } : {}),
     ...(readPage(search) ? { page: readPage(search) } : {}),
   };
-  if (path === links.standards) return { view: "standards", filters };
+  if (path === links.library) return { view: "library", filters };
   if (path === links.newDraft) return { view: "new-draft" };
   if (path === "#/preview") return { view: "preview", params: {
     role: search.get("role") ?? "", project: search.get("project") ?? "", path: search.get("path") ?? "",
@@ -134,7 +136,7 @@ export const readRoute = (hash: string): Route => {
   if (path === links.classification) return { view: "classification" };
   if (path === links.connectMcp) return { view: "connect-mcp" };
   if (path === links.submitDrafts) return { view: "submit-drafts" };
-  const [, encodedKey, number] = /^#\/standards\/items\/([^/]+)(?:\/versions\/([1-9]\d*))?$/u.exec(path) ?? [];
+  const [, encodedKey, number] = /^#\/library\/items\/([^/]+)(?:\/versions\/([1-9]\d*))?$/u.exec(path) ?? [];
   const [, encodedWorkflow] = /^#\/workflows\/items\/([^/]+)$/u.exec(path) ?? [];
   const [, encodedChange] = /^#\/changes\/([^/]+)$/u.exec(path) ?? [];
   try {

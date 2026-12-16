@@ -64,6 +64,7 @@ function identity(path: string): Identity | undefined {
     ["kit", /^kits\/([^/]+)\/kit\.yaml$/u],
     ["skill", /^skills\/([^/]+)\/SKILL\.md$/u],
     ["template", /^templates\/([^/]+)\.md$/u],
+    ["command", /^commands\/([^/]+)\.md$/u],
   ] as const;
   for (const [kind, pattern] of patterns) {
     const id = pattern.exec(path)?.[1];
@@ -72,7 +73,7 @@ function identity(path: string): Identity | undefined {
 }
 
 /**
- * A Skill or Template file: YAML front matter between "---" lines, a blank line, then the Markdown body. The blank line
+ * A Skill, Template or Command file: YAML front matter between "---" lines, a blank line, then the Markdown body. The blank line
  * and one final line break belong to the file, not the body, so export writes the same bytes back.
  */
 function parseMarkdown(path: string, text: string): Record<string, unknown> {
@@ -141,7 +142,7 @@ export async function loadStandards(files: readonly StandardsFile[]): Promise<Au
     const item = identity(path);
     if (!item) throw new Error(`${path}: unknown standards file`);
     const text = sources.get(path)!;
-    const markdown = item.kind === "skill" || item.kind === "template";
+    const markdown = item.kind === "skill" || item.kind === "template" || item.kind === "command";
     const value = withIdentity(markdown ? parseMarkdown(path, text) : parseYaml(path, text), item, path);
     if (item.kind !== "kit") {
       items.push(validate(authoredItemSchema, value, path));

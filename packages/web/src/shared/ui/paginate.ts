@@ -1,4 +1,4 @@
-export const pageSize = 25;
+export const pageSize = 10;
 
 export type Paged<T> = { rows: T[]; page: number; pages: number; from: number; to: number; total: number };
 

@@ -123,7 +123,7 @@ test("prepare writes a format 2 bundle", (t) => {
     workflow: value.workflow,
     assignment: { project: "acme-api", role: "coder", task, paths: ["app/api/orders.py"] },
     snapshot: { org: "local", version: 1, format: 2, sha256: sha256(readFileSync(join(space.home, "snapshots/1.json"))) },
-    runbook: { revision: 5, path: "RUNBOOK.md", sha256: sha256(runbook) },
+    runbook: { revision: 6, path: "RUNBOOK.md", sha256: sha256(runbook) },
     brief: { path: "BRIEF.md", sha256: sha256(brief) },
     inventory: { path: "asset-inventory.json", sha256: sha256(reviewed) },
     artifacts: [
@@ -142,7 +142,7 @@ test("prepare writes a format 2 bundle", (t) => {
   });
 
   const text = runbook.toString();
-  assert.match(text, /^# Muster workflow runbook — revision 5\n/u);
+  assert.match(text, /^# Muster workflow runbook — revision 6\n/u);
   assert.match(text, /At the start of\nevery agent step, read that step's Brief, steps\/<step-id>\/BRIEF\.md/u);
   assert.match(text, /Never run std workflow pull\nduring a run/u);
   assert.match(text, /### 3\. Implement \(implement\)\n\n- Type: agent step that produces a patch\n- Brief: steps\/implement\/BRIEF\.md and the REFERENCES\.md beside it, for Role "coder"\n/u);
@@ -158,7 +158,7 @@ test("prepare writes a format 2 bundle", (t) => {
   for (const command of ["start", "validate"]) assert.match(text, new RegExp(`std workflow ${command} --bundle "\\$bundle"`, "u"));
 });
 
-test("new bundles use runbook revision 5", (t) => {
+test("new bundles use runbook revision 6", (t) => {
   const space = workspace(t);
   const scoped = prepare(space, "scoped", config());
   const value = config();
@@ -166,11 +166,12 @@ test("new bundles use runbook revision 5", (t) => {
   const open = prepare(space, "open", value);
   for (const { result } of [scoped, open]) assert.equal(result.status, 0, result.stderr);
   for (const { dest } of [scoped, open]) {
-    assert.equal(JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8")).runbook.revision, 5);
+    assert.equal(JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8")).runbook.revision, 6);
     const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
-    assert.match(text, /^# Muster workflow runbook — revision 5\n/u);
-    assert.match(text, /\n\nBefore a step's work, read its Skills; write the step's output in the format\nof its Templates\.\n\n/u);
-    assert.doesNotMatch(text, /- (Skills|Templates):/u);
+    assert.match(text, /^# Muster workflow runbook — revision 6\n/u);
+    assert.match(text, /\n\nBefore a step's work, read its Skills and its Agent Profile's Skills; write\nthe step's output in the format of its Templates and its Agent Profile's\.\n\n/u);
+    assert.match(text, /The assignment Role does not change\nbetween steps; an Agent Profile chooses its step's Brief and brings the\nSkills and Templates it links\.\n/u);
+    assert.doesNotMatch(text, /- (Skills|Templates|Agent Profile Skills|Agent Profile Templates):/u);
     assert.match(text, /\n {4}std pull --bundle "\$bundle" --role "\$role" --path "\$file"\n {4}std pull --bundle "\$bundle" --id "\$id"\n/u);
     assert.match(text, /\n {4}std pull --bundle "\$bundle" --role "\$role" --task "\$task"\n/u);
     assert.match(text, /Before editing a file, run the first command with the Role your step's Brief\nwas composed for and that file/u);
@@ -196,7 +197,7 @@ function withPullRequest() {
   return value;
 }
 
-test("runbook revisions 1 to 4 are frozen", () => {
+test("runbook revisions 1 to 5 are frozen", () => {
   const value = config();
   const open = config();
   open.assignment.paths = [];
@@ -214,7 +215,15 @@ test("runbook revisions 1 to 4 are frozen", () => {
   // A Git workflow changes only a revision 5 runbook.
   const git = { baseBranch: "develop", protectedBranches: ["develop", "main"] };
   assert.equal(renderGraphRunbook(withPullRequest(), 4, git), renderGraphRunbook(withPullRequest(), 4));
-  assert.equal(renderGraphRunbook(value), renderGraphRunbook(value, 5));
+  // Revision 5 shipped too; these are the digests it rendered before revision 6, which never list an Agent Profile's items.
+  const profile = { implement: { skills: ["create-pr"], templates: ["pr-description"] } };
+  assert.equal(sha256(renderGraphRunbook(value, 5, undefined, profile)), "74a1e9592d693e68e41428d4717608e77266c34debd5801012f7780016512c00");
+  assert.equal(sha256(renderGraphRunbook(open, 5)), "4a99dd08c6f446d10971afad5d61b2606a1dceb3a24c1efca82e31cc295fb5e8");
+  assert.equal(sha256(renderGraphRunbook(withPullRequest(), 5)), "fa2f2e3ad2cbd40eefc3c260b437047bdb60819305d4cb9c0639eab32f26d84f");
+  assert.equal(sha256(renderGraphRunbook(withPullRequest(), 5, git)), "f9101ee4196d7195149d9a77c9a1b830131497d3fc3be2d3f743adf954151ddf");
+  assert.equal(renderGraphRunbook(value), renderGraphRunbook(value, 6));
+  // Revision 6 lists them in the step's section.
+  assert.match(renderGraphRunbook(value, 6, undefined, profile), /\n- Brief: steps\/implement\/BRIEF\.md and the REFERENCES\.md beside it, for Role "coder"\n- Agent Profile Skills: steps\/implement\/skills\/create-pr\/SKILL\.md\n- Agent Profile Templates: steps\/implement\/templates\/pr-description\.md\n/u);
 });
 
 /** Reads bundle.json and checks every step Brief it records is a bundle artifact with that digest. */
@@ -235,7 +244,7 @@ test("prepare writes a Brief for each agent step", (t) => {
   const { dest, result } = prepare(space, "steps", config());
   assert.equal(result.status, 0, result.stderr);
   const manifest = stepBriefs(dest);
-  assert.equal(manifest.runbook.revision, 5);
+  assert.equal(manifest.runbook.revision, 6);
   assert.deepEqual(manifest.source, { kind: "local" });
   assert.deepEqual(Object.keys(manifest.steps), ["plan", "implement", "review"]);
   assert.equal(manifest.steps.implement.role, "coder");
@@ -279,7 +288,7 @@ test("a manifest lists step Briefs and a source from runbook revision 2", (t) =>
     assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision } }).success, false);
   }
   assert.equal(manifestV2.safeParse({ ...manifest, steps: briefsOnly }).success, false);
-  assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision: 6 } }).success, false);
+  assert.equal(manifestV2.safeParse({ ...manifest, runbook: { ...manifest.runbook, revision: 7 } }).success, false);
   // A Git workflow is recorded only from revision 5, as a base branch and protected branches the console allows.
   const git = { baseBranch: "develop", protectedBranches: ["develop", "release/*"] };
   assert.equal(manifestV2.safeParse({ ...manifest, git }).success, true);
@@ -352,7 +361,7 @@ test("a pull-request step's runbook section names its capabilities, its effect o
   const { dest, result } = prepare(space, "pull-request", withPullRequest());
   assert.equal(result.status, 0, result.stderr);
   const manifest = JSON.parse(readFileSync(join(dest, "bundle.json"), "utf8"));
-  assert.equal(manifest.runbook.revision, 5);
+  assert.equal(manifest.runbook.revision, 6);
   // The Project declares no Git workflow, so the bundle pins none and the pull request targets the start branch.
   assert.equal(Object.hasOwn(manifest, "git"), false);
   const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
@@ -394,11 +403,11 @@ test("prepare pins the Project's Git workflow from the snapshot and the runbook 
   // Copied from the snapshot's project, whose protected branches are stored sorted.
   assert.deepEqual(manifest.git, pinned);
   assert.equal(manifest.snapshot.format, 5);
-  assert.equal(manifest.runbook.revision, 5);
+  assert.equal(manifest.runbook.revision, 6);
 
   const text = readFileSync(join(dest, "RUNBOOK.md"), "utf8");
   assert.equal(sha256(text), manifest.runbook.sha256);
-  assert.equal(text, renderGraphRunbook(withPullRequest(), 5, pinned));
+  assert.equal(text, renderGraphRunbook(withPullRequest(), 6, pinned));
   const section = text.slice(text.indexOf("### 6. Open pull request (open-pr)"));
   assert.ok(section.includes("\n- Git workflow: the Project's base branch is \"develop\" and its protected\n" +
     "  branches are \"develop\", \"hotfix/**\", \"main\", \"release/*\". Open the pull\n" +

@@ -2,15 +2,15 @@
 
 @layer components {
   .workflow-editor {
-    /* The page chrome above the canvas: back link, heading and the action bar. */
-    --workflow-chrome: calc(var(--space-16) * 3 + var(--space-3));
-    /* As tall as the workflow (its laid-out height, set by the editor) plus room for the palette and the view controls,
-       between 22rem and the screen less the chrome. An open details drawer takes the full height, so its form has room. */
-    --workflow-canvas-full: max(28rem, calc(100dvh - var(--topbar-height) - var(--workflow-chrome)));
-    --workflow-canvas-height: clamp(22rem, calc(var(--workflow-content-height, 100dvh) + 12rem), var(--workflow-canvas-full));
+    /*
+     * The canvas runs from below the toolbar to the window's bottom less --space-6, which the page keeps as its bottom
+     * padding, so the editor never scrolls the page. --fill-top is where the canvas starts on the page, measured by the
+     * editor (useWindowFill) whatever shows above it; the fallback is the usual heading and toolbar. A window too short
+     * for 22rem scrolls instead.
+     */
+    --workflow-canvas-height: max(22rem, calc(100dvh - var(--fill-top, 18rem) - var(--space-6)));
     display: grid; gap: var(--space-3); min-width: 0;
   }
-  .workflow-editor:has(.workflow-drawer[data-open]) { --workflow-canvas-height: var(--workflow-canvas-full); }
   /* The actions are a tool dock: one framed row; the sliding plate and tooltips come from shared/ui/kokonut/tool-dock.tsx. */
   /*
    * One row: editing on the left, the command palette and the primary Save draft on the right, last. Labels give way to
@@ -26,7 +26,8 @@
   .workflow-dirty { color: var(--muted); font-size: var(--text-meta); }
   .workflow-dirty:empty { display: none; }
 
-  .workflow-workbench { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+  /* Its own stacking context under the toolbar, so the toolbar's tooltips and the findings list lie over the drawer. */
+  .workflow-workbench { position: relative; z-index: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: start; }
   /* The step palette lies over the canvas's top left on wide screens; narrower ones add steps from the Add step menu. */
   .workflow-palette {
     display: none; position: absolute; z-index: 1; inset-block-start: var(--space-3); inset-inline-start: var(--space-3);
@@ -116,6 +117,8 @@
   .workflow-view-controls [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
   .workflow-zoom-level { min-inline-size: 4.75rem; padding-inline: var(--space-2); gap: var(--space-1); font-variant-numeric: tabular-nums; }
   .workflow-zoom-level svg { color: var(--muted); }
+  /* The minimap's room while it's off: measured by the opening fit, never seen or hit. */
+  .workflow-minimap-slot { visibility: hidden; pointer-events: none; }
   .workflow-minimap { margin-block-end: var(--space-8); border: 1px solid var(--panel-border); border-radius: var(--radius-soft); overflow: hidden; box-shadow: var(--elevation-float); }
   /* On a phone the view controls take most of the bottom edge, so the (smaller) minimap sits above them. */
   @media (max-width: 40rem) { .workflow-minimap { margin-block-end: calc(var(--control-height) + var(--space-8)); } }
@@ -237,7 +240,7 @@
    * editor's right edge without widening the page, while its shadow still falls on the canvas.
    */
   .workflow-drawer-track {
-    position: absolute; z-index: 6; inset-block-start: 0; inset-inline: 0; block-size: var(--workflow-canvas-height);
+    position: absolute; z-index: 6; inset-block: 0; inset-inline: 0;
     overflow-x: clip; pointer-events: none;
   }
   .workflow-drawer {
@@ -363,23 +366,36 @@
     color: var(--muted); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums;
   }
 
-  /* The validation panel follows the canvas, under it at every width. With nothing found it is one quiet line. */
-  .workflow-validation-clean {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-block-size: 2.25rem; padding-inline: var(--space-3);
-    color: var(--ink-2); font-size: var(--text-label);
+  /*
+   * Validation sits in the toolbar, before the save actions: a glyph in the success, warning or danger role, the count
+   * and one line, Show findings and Re-validate. The findings drop below the toolbar, over the canvas, as a list.
+   */
+  /*
+   * It takes the room between the editing and the save actions without pushing either to a second row: it starts from
+   * nothing, grows into the free space and sits against the save actions, and its line gives way first, then hides.
+   */
+  .workflow-validation {
+    position: relative; display: flex; flex: 1 1 0; justify-content: flex-end; align-items: center; gap: var(--space-1);
+    min-inline-size: min-content;
   }
-  .workflow-validation-clean > svg { flex: none; inline-size: 1rem; block-size: 1rem; color: var(--success); }
-  .workflow-validation-clean > .workflow-validation-busy { color: var(--muted); animation: save-status-spin .8s linear infinite; }
-  .workflow-validation-clean p { margin: 0; }
-  .workflow-validation-clean:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 0; border-radius: var(--radius-control); }
-  .workflow-validation { display: grid; gap: var(--space-2); align-content: start; max-block-size: 16rem; overflow: auto; overscroll-behavior: contain; }
-  .workflow-validation-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
-  .workflow-validation h2 { font-size: var(--text-section); }
-  .workflow-validation p { margin: 0; font-size: var(--text-meta); }
-  .workflow-validation-count { color: var(--muted); font-size: var(--text-meta); }
-  .workflow-validation-list {
-    display: grid; gap: var(--space-1); max-block-size: 14rem; margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain; list-style: none;
+  .workflow-validation + .workflow-actions-save { margin-inline-start: 0; }
+  .workflow-validation:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 0; border-radius: var(--radius-control); }
+  .workflow-validation-summary { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+  .workflow-validation-summary > svg, .workflow-findings-toggle > svg:first-child { flex: none; inline-size: 1rem; block-size: 1rem; }
+  .workflow-validation-ok { color: var(--success); }
+  .workflow-validation-busy { color: var(--muted); animation: save-status-spin .8s linear infinite; }
+  .workflow-findings-toggle { gap: var(--space-2); }
+  .workflow-validation-count { font-weight: var(--weight-emphasis); white-space: nowrap; }
+  .workflow-validation-line {
+    min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink-2); font-size: var(--text-label); white-space: nowrap; text-overflow: ellipsis;
   }
+  .workflow-findings {
+    position: absolute; z-index: 2; inset-block-start: calc(100% + var(--space-3)); inset-inline-end: 0;
+    inline-size: min(30rem, 100vw - 2 * var(--page-gutter)); max-block-size: min(24rem, 60dvh); overflow: auto; overscroll-behavior: contain;
+    padding: var(--space-1); border: 1px solid var(--panel-border); border-radius: var(--radius-soft); background: var(--surface);
+    box-shadow: var(--elevation-overlay);
+  }
+  .workflow-validation-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
   .workflow-validation-row {
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; justify-content: stretch; gap: var(--space-2);
     inline-size: 100%; min-height: 0; padding: var(--space-2);
@@ -404,6 +420,23 @@
   .workflow-submit-dialog > .submit-draft { box-shadow: var(--elevation-overlay); padding-inline-end: calc(var(--control-height) + var(--space-3)); }
   .workflow-submit-close { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }
 
+  /*
+   * Full screen: the shell's sidebar and top bar and the page header step aside (data-full-screen on the shell's frame),
+   * the canvas takes the whole window and the toolbar floats over its top, with the palette and the drawer below it.
+   * --workflow-bar-height is the toolbar's height, measured by the editor.
+   */
+  [data-full-screen] :is(.workflow-back, .workflow-editor > :not(.workflow-bar, .workflow-workbench, .sr-only)) { display: none; }
+  [data-full-screen] .workflow-editor {
+    --workflow-canvas-height: max(22rem, 100dvh);
+    --workflow-overlay-top: calc(var(--workflow-bar-height, 3.5rem) + 2 * var(--space-3));
+    position: relative; display: block;
+  }
+  [data-full-screen] .workflow-bar { position: absolute; z-index: 1; inset-block-start: var(--space-3); inset-inline: var(--space-3); }
+  [data-full-screen] .workflow-canvas { border: 0; border-radius: 0; }
+  [data-full-screen] .workflow-palette { inset-block-start: var(--workflow-overlay-top); }
+  [data-full-screen] .workflow-drawer-track { inset-block: var(--workflow-overlay-top) var(--space-3); }
+  [data-full-screen] .workflow-drawer { inset-inline-end: var(--space-3); }
+
   @container workspace (min-width: 75rem) {
     .workflow-palette { display: block; }
     .workflow-add-step { display: none; }
@@ -411,6 +444,8 @@
   /* With Submit for review in the row as well, the palette's key hint and the details label stay in their tooltips. */
   @container workspace (max-width: 72rem) {
     .workflow-actions:has([data-submit]) .workflow-key-hint { display: none; }
+    /* With Submit for review or a count of findings as well, the line waits in the glyph and count. */
+    .workflow-actions:is(:has([data-submit]), :has(.workflow-findings-toggle)) .workflow-validation-line { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .workflow-actions:has([data-submit]) .workflow-details-label {
       position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
@@ -418,6 +453,8 @@
   /* Narrower, the less used labels give way to icons; each keeps its name for assistive technology and in its tooltip. */
   @container workspace (max-width: 60rem) {
     .workflow-key-hint { display: none; }
+    /* The validation line waits in its glyph and count (and is still read out); the check alone means nothing found. */
+    .workflow-validation-line { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .workflow-action-label[data-early] {
       position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
@@ -443,7 +480,7 @@
   @media (prefers-reduced-motion: reduce) {
     .workflow-node, .react-flow__node:hover .workflow-node, .workflow-canvas .workflow-node-add, .workflow-command-palette, .workflow-drawer, .workflow-drawer[data-open],
     .workflow-drawer-resize::after { transition: none; }
-    .workflow-validation-clean > .workflow-validation-busy { animation: none; }
+    .workflow-validation-busy { animation: none; }
     .react-flow__node:hover .workflow-node { translate: none; }
   }
 }

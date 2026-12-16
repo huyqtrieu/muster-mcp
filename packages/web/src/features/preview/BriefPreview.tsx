@@ -10,7 +10,9 @@ import type { PreviewParams } from "../../app/routes.ts";
 import { useApprovedSnapshot } from "../../shared/standards/approved-snapshot.ts";
 import type { SnapshotDiagnostic } from "../../shared/standards/approved-snapshot.ts";
 import { visibleText } from "../../shared/text.ts";
-import { Empty, Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Empty, Failure } from "../../shared/ui/feedback.tsx";
+import { PreviewSkeleton } from "../../shared/ui/skeletons.tsx";
+import { pageNotes } from "../../shared/page-notes.ts";
 import { TextField } from "../../shared/ui/fields.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { levelName } from "../../shared/standards/item-record.tsx";
@@ -20,8 +22,6 @@ import { SourceBlock } from "../../shared/ui/source.tsx";
 
 type Rule = Extract<Snapshot["items"][number], { kind: "rule" }>;
 type Project = Snapshot["projects"][number];
-
-const boundary = "Shows what std would select from the approved standards for a Role, a Project and a file. A Brief is advisory, and nothing here changes a standard.";
 
 /** What made a selected Rule apply, in the words an author uses for its scope. */
 const appliesParts = ({ when, tasks, keywords }: Rule, roles?: readonly string[]) => [
@@ -40,8 +40,8 @@ export const BriefPreview = ({ params }: { params: PreviewParams }) => {
   const state = useApprovedSnapshot(params.with || undefined);
   return <>
     <PageHeading title="Preview a Brief" />
-    <p className="page-note">{boundary}</p>
-    {"loading" in state ? <Loading what="approved standards" />
+    <p className="page-note">{pageNotes.preview}</p>
+    {"loading" in state ? <PreviewSkeleton />
       : "error" in state ? <Failure error={state.error} retry={state.retry}
         fallback={state.error instanceof Error && !(state.error instanceof ApiError) ? state.error.message : undefined} />
       : <>
@@ -111,7 +111,7 @@ const Preview = ({ snapshot, params }: { snapshot: Snapshot; params: PreviewPara
   </Empty>;
   const role = roles.includes(inputs.role) ? inputs.role : roles[0]!;
   if (!project) return null;
-  return <>
+  return <div className="preview-layout">
     <section className="panel preview-form" aria-label="Assignment">
       <div className="configuration-grid">
         <label className="field"><span>Role</span>
@@ -137,8 +137,10 @@ const Preview = ({ snapshot, params }: { snapshot: Snapshot; params: PreviewPara
           : "The console can’t read your repository, so it assumes the Stacks you choose here are present."}</small>
       </label>}
     </section>
-    <Results snapshot={snapshot} role={role} project={project} path={path} task={inputs.task} stacks={pinned ? pinned.stacks : inputs.stacks} />
-  </>;
+    <div className="preview-results">
+      <Results snapshot={snapshot} role={role} project={project} path={path} task={inputs.task} stacks={pinned ? pinned.stacks : inputs.stacks} />
+    </div>
+  </div>;
 };
 
 const levels = ["must", "should"] as const;

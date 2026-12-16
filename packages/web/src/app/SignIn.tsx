@@ -2,13 +2,9 @@ import { useState } from "react";
 import { request, type Identity, type TeamRole } from "../shared/api/authoring.ts";
 import { Failure } from "../shared/ui/feedback.tsx";
 import { Button } from "../shared/ui/primitives.tsx";
+import { roleAbilities, teamRoles } from "../shared/roles.ts";
 
-const demoRoles = ["member", "maintainer", "admin"] as const satisfies readonly TeamRole[];
-const roleAbilities: Record<(typeof demoRoles)[number], string> = {
-  member: "Draft standards and submit them for review.",
-  maintainer: "Draft standards and review teammates’ changes.",
-  admin: "Review changes and manage team members.",
-};
+const demoRoles = teamRoles;
 const demoNotice = "Local demo identities are not a login or security configuration for deployment.";
 
 export const SignIn = ({ devSignIn, checkSession }: { devSignIn: boolean; checkSession: () => void }) => {

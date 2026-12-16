@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { AuthoredItem } from "@std/core";
+import { classificationFacets, classificationValue, type AuthoredItem } from "@std/core";
 import { itemKey, keyFor, lintAuthoredItems, parseItem, versionContent } from "@std/core/authoring";
 import type { DataSource } from "typeorm";
 import { z } from "zod";
@@ -8,9 +8,12 @@ import { Versions } from "../catalog/item-version.entity.ts";
 import { Items } from "../catalog/item.entity.ts";
 import { ChangeItems } from "../changes/change-item.entity.ts";
 import { Changes } from "../changes/change.entity.ts";
+import { ClassificationLabels } from "../classification/classification-label.entity.ts";
 import { Audits } from "./audit.entity.ts";
 
 const fixtures = z.strictObject({
+  /** Tech stack and other labels the preview registers, so the items below can carry them. */
+  labels: z.array(z.strictObject({ facet: z.enum(classificationFacets), value: classificationValue })).default([]),
   items: z.array(z.unknown()).min(1),
   actions: z.array(z.discriminatedUnion("type", [
     z.strictObject({
@@ -46,6 +49,7 @@ export const seedPreview = async (db: DataSource) => {
       drafts.set(key, { item, version, approved: previous?.approved ?? null });
     };
 
+    if (dataset.labels.length) await tx.insert(ClassificationLabels, dataset.labels);
     for (const raw of dataset.items) await save(parseItem(raw));
     for (const action of dataset.actions) {
       if (action.type === "revise-rule") {

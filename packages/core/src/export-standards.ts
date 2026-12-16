@@ -28,6 +28,9 @@ export function renderStandards(snapshot: Snapshot, workflows: readonly Workflow
       case "template":
         files.push(markdown(`templates/${id}.md`, item));
         break;
+      case "command":
+        files.push(markdown(`commands/${id}.md`, item));
+        break;
       case "settings":
         files.push(yaml("settings.yaml", fields));
         break;
@@ -51,7 +54,18 @@ export function renderAgentSkill({ id, description, body }: { id: string; descri
   return `---\n${yaml("SKILL.md", { name: id, description }).text}---\n\n${body}\n`;
 }
 
-/** Front matter, a blank line, then the body, as `loadStandards` reads a Skill or Template. */
-function markdown(path: string, { name, description, body }: { name: string; description: string; body: string }): StandardsFile {
-  return { path, text: `---\n${yaml(path, { name, description }).text}---\n\n${body}\n` };
+/**
+ * Front matter, a blank line, then the body, as `loadStandards` reads a Skill, Template or Command. Link lists follow the
+ * other fields and are left out when empty.
+ */
+function markdown(path: string, { name, description, argument_hint, body, rules, templates }: {
+  name: string; description: string; argument_hint?: string; body: string; rules?: string[]; templates?: string[];
+}): StandardsFile {
+  const meta = {
+    name, description,
+    ...argument_hint === undefined ? {} : { argument_hint },
+    ...rules?.length ? { rules } : {},
+    ...templates?.length ? { templates } : {},
+  };
+  return { path, text: `---\n${yaml(path, meta).text}---\n\n${body}\n` };
 }

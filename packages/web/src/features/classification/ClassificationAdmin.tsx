@@ -4,14 +4,16 @@ import { Plus } from "lucide-react";
 import { request } from "../../shared/api/authoring.ts";
 import { visibleText } from "../../shared/text.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
-import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { ClassificationTableSkeleton } from "../../shared/ui/skeletons.tsx";
+import { pageNotes } from "../../shared/page-notes.ts";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button, ChoiceSelect, Input } from "../../shared/ui/primitives.tsx";
 import { facetNames, labelsPath } from "./classification.ts";
 import { ClassificationLabelText } from "./StackIcon.tsx";
 
 const groups = classificationFacets.map((facet) => ({ value: facet, label: facetNames[facet] }));
+const groupNames = groups.map(({ label }) => label);
 /** A label sent to the server and not yet answered, shown in its group at once. */
 type PendingLabel = ClassificationLabel & { attempt: number };
 /** An add the server refused, kept with its label so each failure line says which label it is about. */
@@ -66,45 +68,47 @@ export const ClassificationAdmin = () => {
   const example = { stacks: "e.g. NestJS", roles: "e.g. reviewer", tags: "e.g. logging" }[facet];
   return <>
     <PageHeading title="Classification" />
-    <p className="page-note">Labels group standards for browsing and filtering. They never change which Rules a Brief selects.</p>
+    <p className="page-note">{pageNotes.classification}</p>
     <section className="panel classification-manager" aria-label="Manage shared labels">
-      <form className="classification-form" aria-label="Add a shared label" onSubmit={(event) => { event.preventDefault(); void add(); }}>
-        <div className="field">
-          <label htmlFor="label-facet">Label group</label>
-          <ChoiceSelect id="label-facet" label="Label group" value={facet} options={groups} onValueChange={setFacet} />
-        </div>
-        <label className="field"><span>Label</span>
-          <Input ref={field} value={value} onChange={(event) => { setValue(event.target.value); setAdded(false); setRefusals([]); }}
-            maxLength={128} placeholder={example} required />
-        </label>
-        <Button type="submit" disabled={!value.trim()}><Plus aria-hidden="true" />Add label</Button>
-      </form>
-      {added && <div role="status" className="classification-feedback"><span>Label added.</span></div>}
-      {refusals.map(({ label, problem }) => <div key={label.attempt} className="classification-feedback"><Failure error={problem}>
-        <p>“{visibleText(label.value)}” wasn’t added to {facetNames[label.facet]}.</p>
-      </Failure></div>)}
-      {"error" in state ? <div className="classification-feedback"><Failure error={state.error} retry={reload} /></div> :
-        data === undefined ? <div className="classification-feedback"><Loading what="labels" framed={false} /></div> :
-        listed.length === 0 && pending.length === 0 ? <EmptyState framed={false} title="No shared labels yet."
-          description="Add the first label above." /> :
-        <table className="data-table classification-table" aria-label="Shared labels" aria-busy={refreshing || undefined}>
-          <thead><tr><th scope="col">Group</th><th scope="col">Labels</th></tr></thead>
-          <tbody>{classificationFacets.map((group) => {
-            const values = listed.filter((label) => label.facet === group).map(({ value }) => value);
-            const adding = pending.filter((label) => label.facet === group);
-            return <tr key={group}>
-              <th scope="row">{facetNames[group]}</th>
-              <td>{values.length || adding.length ? <ul className="classification-chips">
-                {values.map((value) => <li key={value}><Badge variant="outline">
-                  <ClassificationLabelText facet={group} value={value} />
-                </Badge></li>)}
-                {adding.map((label) => <li key={`pending-${label.attempt}`} className="classification-chip-pending"><Badge variant="outline">
-                  <ClassificationLabelText facet={group} value={label.value} /><span className="sr-only"> (adding)</span>
-                </Badge></li>)}
-              </ul> : <span className="muted">No labels</span>}</td>
-            </tr>;
-          })}</tbody>
-        </table>}
+      <div className="classification-side">
+        <form className="classification-form" aria-label="Add a shared label" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+          <div className="field">
+            <label htmlFor="label-facet">Label group</label>
+            <ChoiceSelect id="label-facet" label="Label group" value={facet} options={groups} onValueChange={setFacet} />
+          </div>
+          <label className="field"><span>Label</span>
+            <Input ref={field} value={value} onChange={(event) => { setValue(event.target.value); setAdded(false); setRefusals([]); }}
+              maxLength={128} placeholder={example} required />
+          </label>
+          <Button type="submit" disabled={!value.trim()}><Plus aria-hidden="true" />Add label</Button>
+        </form>
+        {added && <div role="status" className="classification-feedback"><span>Label added.</span></div>}
+        {refusals.map(({ label, problem }) => <div key={label.attempt} className="classification-feedback"><Failure error={problem}>
+          <p>“{visibleText(label.value)}” wasn’t added to {facetNames[label.facet]}.</p>
+        </Failure></div>)}
+      </div>
+      <div className="classification-main">
+        {"error" in state ? <div className="classification-feedback"><Failure error={state.error} retry={reload} /></div> :
+          data === undefined ? <ClassificationTableSkeleton groups={groupNames} /> :
+          <table className="data-table classification-table" aria-label="Shared labels" aria-busy={refreshing || undefined}>
+            <thead><tr><th scope="col">Group</th><th scope="col">Labels</th></tr></thead>
+            <tbody>{classificationFacets.map((group) => {
+              const values = listed.filter((label) => label.facet === group).map(({ value }) => value);
+              const adding = pending.filter((label) => label.facet === group);
+              return <tr key={group}>
+                <th scope="row">{facetNames[group]}</th>
+                <td>{values.length || adding.length ? <ul className="classification-chips">
+                  {values.map((value) => <li key={value}><Badge variant="outline">
+                    <ClassificationLabelText facet={group} value={value} literal />
+                  </Badge></li>)}
+                  {adding.map((label) => <li key={`pending-${label.attempt}`} className="classification-chip-pending"><Badge variant="outline">
+                    <ClassificationLabelText facet={group} value={label.value} literal /><span className="sr-only"> (adding)</span>
+                  </Badge></li>)}
+                </ul> : <span className="muted">No labels yet</span>}</td>
+              </tr>;
+            })}</tbody>
+          </table>}
+      </div>
     </section>
   </>;
 };

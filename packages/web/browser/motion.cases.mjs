@@ -70,7 +70,7 @@ test("segmented filters are radio groups that select as focus moves", async (t) 
 
   await radio("All").focus();
   await page.keyboard.press("ArrowRight");
-  await page.waitForURL(/#\/standards\?kind=rule$/);
+  await page.waitForURL(/#\/library\?kind=rule$/);
   await radio("Rules").and(page.locator('[aria-checked="true"]:focus')).waitFor();
   await page.keyboard.press("End");
   await radio("Agent Profiles").and(page.locator('[aria-checked="true"]:focus')).waitFor();
@@ -111,11 +111,11 @@ test("dragging the tab indicator chooses where it is let go, and the keyboard ca
   const radio = (name) => kinds.getByRole("radio", { name, exact: true });
   await radio("All").waitFor();
   assert.notEqual(await dragBetween(page, radio("All"), radio("Projects")), "none", "the indicator follows the pointer");
-  await page.waitForURL(/#\/standards\?kind=project$/);
+  await page.waitForURL(/#\/library\?kind=project$/);
   await radio("Projects").and(page.locator('[aria-checked="true"]:focus')).waitFor();
   assert.deepEqual(await tabStops(kinds), ["Projects"]);
   await page.keyboard.press("ArrowRight");
-  await page.waitForURL(/#\/standards\?kind=agent$/);
+  await page.waitForURL(/#\/library\?kind=agent$/);
   await radio("Agent Profiles").and(page.locator('[aria-checked="true"]:focus')).waitFor();
 
   await page.getByRole("link", { name: "New draft" }).click();
@@ -171,7 +171,7 @@ test("a sideways swipe across a tab panel on touch moves to the neighbouring tab
 test("a route change does not swallow a click made while the page cross-fades", async (t) => {
   const page = await openConsole(t, catalogFixture(), { viewport: { width: 1440, height: 900 } });
   const navigation = page.getByRole("navigation", { name: "Workspace" });
-  await page.getByRole("heading", { name: "Standards", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
   const workflows = await navigation.getByRole("link", { name: "Workflows", exact: true }).boundingBox();
   await page.evaluate(() => {
     // Any running page-level fade: View Transition pseudo-elements or a hidden picture of the old page.

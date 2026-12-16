@@ -109,14 +109,14 @@ const RuleContext = ({ rule, summaryChanged }: { rule: Extract<ChangeItem["after
  * One changed field as a dense row: its label, then the approved and proposed values. Each side keeps its own
  * heading for screen readers; when the sides sit in columns, one shared column header names them visually.
  */
-const FieldDiff = ({ path, before, after, approved, proposed }: Field & { approved: string; proposed: string }) => {
+const FieldDiff = ({ path, before, after, approved, proposed, kind }: Field & { approved: string; proposed: string; kind: string }) => {
   const heading = useId();
   const text = typeof before === "string" && typeof after === "string" ? compareText(before, after) : undefined;
   const list = Array.isArray(before) || Array.isArray(after) ?
     compareLists(Array.isArray(before) ? before : [], Array.isArray(after) ? after : []) : undefined;
   return <section className="diff-field" aria-labelledby={heading}>
     <div className="diff-field-label">
-      <h3 id={heading}>{fieldLabel(path)}</h3>
+      <h3 id={heading}>{fieldLabel(path, kind)}</h3>
       {list?.reordered && <p className="muted">Order changed.</p>}
     </div>
     <div className="diff">
@@ -161,7 +161,8 @@ export const ItemDiff = ({ item, id, status = "open" }: { item: ChangeItem; id?:
       {after.kind === "rule" && <RuleContext rule={after} summaryChanged={summaryChanged} />}
       {changed.length > 0 && <div className="diff-fields">
         <div className="diff-columns" aria-hidden="true"><span /><span>{approved}</span><span>{proposed}</span></div>
-        {changed.map((field) => <FieldDiff key={JSON.stringify(field.path)} {...field} approved={approved} proposed={proposed} />)}
+        {changed.map((field) => <FieldDiff key={JSON.stringify(field.path)} {...field} approved={approved} proposed={proposed}
+          kind={after.kind} />)}
       </div>}
     </>}
     <SourceDisclosure label="Show full source">

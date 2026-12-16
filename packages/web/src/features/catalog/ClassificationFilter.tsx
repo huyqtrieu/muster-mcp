@@ -3,11 +3,11 @@ import { classificationFacets, classificationSelectionLimit, type Classification
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode, type Ref } from "react";
 import { useResource } from "../../shared/hooks/use-resource.ts";
-import { visibleText } from "../../shared/text.ts";
 import { Failure } from "../../shared/ui/feedback.tsx";
 import { Button } from "../../shared/ui/primitives.tsx";
+import { Line, LoadingStatus } from "../../shared/ui/skeletons.tsx";
 import { facetNames, labelsPath } from "../classification/classification.ts";
-import { ClassificationLabelText } from "../classification/StackIcon.tsx";
+import { classificationLabelName, ClassificationLabelText } from "../classification/StackIcon.tsx";
 
 /**
  * The "Add filter" button and its popover, shared by the lists that keep their less used filters behind it. The popover
@@ -59,8 +59,17 @@ const FilterOptions = ({ value, onChange, onApply }: {
   const { state, reload } = useResource<{ labels: ClassificationLabel[] }>(labelsPath);
   const none = "data" in state && state.data.labels.length === 0 && classificationFacets.every((facet) => !value[facet]?.length);
   return <>
-  <div className="filter-options">
-    {"loading" in state ? <p className="muted" role="status">Loading labels…</p> :
+  <div className="filter-options" aria-busy={"loading" in state || undefined}>
+    {"loading" in state ? <>
+      <LoadingStatus what="labels" />
+      {/* Each group with its name in place and two label rows, the shape of the checkboxes that replace them. */}
+      {classificationFacets.map((facet) => <div className="filter-group" key={facet} aria-hidden="true">
+        <p className="filter-group-name">{facetNames[facet]}</p>
+        <div className="filter-options-list">{["5rem", "4rem"].map((width) => <span className="checkbox" key={width}>
+          <span className="skeleton-checkbox" /><Line size={width} />
+        </span>)}</div>
+      </div>)}
+    </> :
       "error" in state ? <Failure error={state.error} retry={reload} /> :
         none ? <p className="muted">No labels yet. An admin can add them in Classification.</p> :
         classificationFacets.map((facet) => {
@@ -97,7 +106,7 @@ export const AppliedFilters = ({ value, onRemove }: {
   return <ul className="applied-filters" aria-label="Applied filters">
     {labels.map(({ facet, label }) => <li key={`${facet}:${label}`}>
       <Button type="button" variant="outline" className="applied-filter"
-        aria-label={`Remove ${facetNames[facet]}: ${visibleText(label)}`} onClick={() => onRemove(facet, label)}>
+        aria-label={`Remove ${facetNames[facet]}: ${classificationLabelName(facet, label)}`} onClick={() => onRemove(facet, label)}>
         <span className="filter-facet">{facetNames[facet]}:</span>{" "}
         <ClassificationLabelText facet={facet} value={label} /><X aria-hidden="true" />
       </Button>

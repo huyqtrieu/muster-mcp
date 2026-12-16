@@ -29,6 +29,24 @@ const getOutput = z.object({
   item: authoredItemSchema,
 });
 
+const positive = z.int().positive();
+const linkedRule = z.object({ key: itemKeyShape, version: positive, level: z.enum(["must", "should"]), body: z.string() });
+const linkedTemplate = z.object({ key: itemKeyShape, version: positive, name: z.string(), body: z.string() });
+const linkedSkill = z.object({
+  key: itemKeyShape, version: positive, name: z.string(), description: z.string(), body: z.string(),
+  rules: z.array(linkedRule), templates: z.array(linkedTemplate),
+});
+// A Skill, Command or Agent Profile also carries what it links and the text delivered with it; other kinds don't.
+const standardOutput = getOutput.extend({
+  linked: z.object({
+    rules: z.array(linkedRule),
+    templates: z.array(linkedTemplate),
+    skills: z.array(linkedSkill).optional(),
+    missing: z.array(itemKeyShape),
+  }).optional(),
+  delivered: z.string().optional(),
+});
+
 // Stored discovery labels are already normalized. Describe their wire shape in
 // place of the authoring transform while deriving every other field as-is.
 const wireItem = z.union(authoredItemSchema.options.map((variant) =>
@@ -36,10 +54,10 @@ const wireItem = z.union(authoredItemSchema.options.map((variant) =>
 const wireOutput = getOutput.extend({ item: wireItem });
 const getStandardSchema = {
   "~standard": {
-    ...getOutput["~standard"],
+    ...standardOutput["~standard"],
     jsonSchema: {
-      input: getOutput["~standard"].jsonSchema.input,
-      output: wireOutput["~standard"].jsonSchema.output,
+      input: standardOutput["~standard"].jsonSchema.input,
+      output: standardOutput.extend({ item: wireItem })["~standard"].jsonSchema.output,
     },
   },
 };
@@ -66,7 +84,7 @@ const exportStandardsSchema = {
   },
 };
 
-async function readTool<Schema extends typeof listOutput | typeof getOutput | typeof listWorkflowsOutput | typeof exportOutput>(
+async function readTool<Schema extends typeof listOutput | typeof standardOutput | typeof listWorkflowsOutput | typeof exportOutput>(
   logger: LoggerService, tool: "list_standards" | "get_standard" | "list_workflows" | "export_standards", schema: Schema,
   read: () => Promise<z.input<Schema> | null>,
 ): Promise<CallToolResult> {
@@ -82,7 +100,7 @@ async function readTool<Schema extends typeof listOutput | typeof getOutput | ty
 }
 
 export function createStandardsServer(
-  approved: Pick<ApprovedStandardsService, "list" | "get" | "listWorkflows" | "exportApproved">, logger: LoggerService) {
+  approved: Pick<ApprovedStandardsService, "list" | "getStandard" | "listWorkflows" | "exportApproved">, logger: LoggerService) {
   const server = new McpServer({ name: "muster", version: "1.0.0" });
   server.registerTool("list_standards", {
     title: "List standards",
@@ -93,11 +111,11 @@ export function createStandardsServer(
   }, ({ kind, after, ...filters }) => readTool(logger, "list_standards", listOutput, () => approved.list(kind, after, filters)));
   server.registerTool("get_standard", {
     title: "Get standard",
-    description: "Read the current approved version of one Standard by its exact kind:id key.",
+    description: "Read the current approved version of one Standard by its exact kind:id key. For a Skill, Command or Agent Profile, linked lists the approved Rules and Templates it links (an Agent Profile: its Skills, each with theirs), missing names the links not yet approved, and delivered is its text followed by those Rules and Templates: follow delivered.",
     inputSchema: z.object({ key: itemKey }),
     outputSchema: getStandardSchema,
     annotations,
-  }, ({ key }) => readTool(logger, "get_standard", getOutput, () => approved.get(key)));
+  }, ({ key }) => readTool(logger, "get_standard", standardOutput, () => approved.getStandard(key)));
   server.registerTool("list_workflows", {
     title: "List workflows",
     description: "List approved workflows. Use next as after for the next page.",

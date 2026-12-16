@@ -14,7 +14,7 @@ import { displayDate, visibleText } from "../../shared/text.ts";
 import { ListDate } from "../../shared/ui/list-date.tsx";
 import { DetailHeading, JumpLink, PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Failure } from "../../shared/ui/feedback.tsx";
-import { ChangeSkeleton } from "../../shared/ui/skeletons.tsx";
+import { ChangeSkeleton, ChangesTableSkeleton } from "../../shared/ui/skeletons.tsx";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { pageSize } from "../../shared/ui/paginate.ts";
 import { Pagination } from "../../shared/ui/pagination.tsx";
@@ -89,8 +89,8 @@ export const Changes = ({ queueStatus: status, page: requestedPage, identity }: 
           <table className="data-table changes-table" aria-label="Submitted changes">
             <thead><tr>
               <th scope="col">Change</th>{statusColumn && <th scope="col" className="change-status">Status</th>}
-              <th scope="col" className="change-wide-meta">Submitted by</th>
-              <th scope="col" className="change-wide-meta">{queue ? "Submitted, oldest first" : "Submitted"}</th>
+              <th scope="col" className="change-wide-meta change-author">Submitted by</th>
+              <th scope="col" className="change-wide-meta change-date">{queue ? "Submitted, oldest first" : "Submitted"}</th>
             </tr></thead>
             <tbody>{filtered.map((change) => {
               const author = visibleText(change.author);
@@ -101,8 +101,8 @@ export const Changes = ({ queueStatus: status, page: requestedPage, identity }: 
                   <small className="change-compact-meta muted">{author} · {time}</small>
                 </th>
                 {statusColumn && <td className="change-status"><ChangeBadge status={change.status} /></td>}
-                <td className="change-wide-meta muted">{author}</td>
-                <td className="change-wide-meta muted">{time}</td>
+                <td className="change-wide-meta change-author muted">{author}</td>
+                <td className="change-wide-meta change-date muted">{time}</td>
               </tr>;
             })}</tbody>
           </table>
@@ -111,26 +111,6 @@ export const Changes = ({ queueStatus: status, page: requestedPage, identity }: 
           hrefFor={(target) => links.changeList(shownStatus, target)} />}</>}
   </>;
 };
-
-/** The table's own shape while the first page loads: its header, then six rows at the row height. */
-const ChangesTableSkeleton = ({ queue, statusColumn }: { queue: boolean; statusColumn: boolean }) => <>
-  <p className="sr-only" role="status">Loading changes…</p>
-  <div className="panel table-scroll changes-skeleton" aria-hidden="true">
-    <table className="data-table changes-table">
-      <thead><tr>
-        <th scope="col">Change</th>{statusColumn && <th scope="col" className="change-status">Status</th>}
-        <th scope="col" className="change-wide-meta">Submitted by</th>
-        <th scope="col" className="change-wide-meta">{queue ? "Submitted, oldest first" : "Submitted"}</th>
-      </tr></thead>
-      <tbody>{[0, 1, 2, 3, 4, 5].map((row) => <tr key={row}>
-        <th scope="row"><span className="skeleton-line"><Skeleton style={{ inlineSize: row % 2 ? "min(12rem, 100%)" : "min(16rem, 100%)" }} /></span></th>
-        {statusColumn && <td className="change-status"><Skeleton className="skeleton-badge" /></td>}
-        <td className="change-wide-meta"><span className="skeleton-line"><Skeleton style={{ inlineSize: "9rem" }} /></span></td>
-        <td className="change-wide-meta"><span className="skeleton-line"><Skeleton style={{ inlineSize: "3rem" }} /></span></td>
-      </tr>)}</tbody>
-    </table>
-  </div>
-</>;
 
 export const Change = ({ id, queueStatus, page, identity, mcpConnect }: {
   id: string; queueStatus: QueueStatus; page: number; identity: Identity; mcpConnect: boolean;

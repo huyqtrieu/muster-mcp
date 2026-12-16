@@ -16,7 +16,7 @@ const help = `${usage}
 
 Each directory export creates a fresh staging directory under an existing, non-symlink parent.
 --dir writes the authored layout for std build.
---native-lean writes path rules, a team-standards skill, and thin Role files without a plugin.
+--native-lean writes path rules, a team-standards skill, and Skill, thin Role and Command files without a plugin.
 --native-rules writes native Markdown and prints JSON with the scope and ordered Rule IDs.
 Without --path it exports the corpus; --path selects once in the same offline context as std why
 (Role defaults to main; no task is supplied). Installed native rules use paths, not dynamic project,

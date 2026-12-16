@@ -79,7 +79,7 @@ async function openOverlappingDraft(t, { item, title, change = openChange, retry
       return true;
     },
   }));
-  await page.goto(`${page.url().split("#")[0]}#/standards/items/${encodeURIComponent(ruleKey)}`);
+  await page.goto(`${page.url().split("#")[0]}#/library/items/${encodeURIComponent(ruleKey)}`);
   return { page, submissionCount: () => submissions };
 }
 
@@ -137,7 +137,7 @@ test("submission recovery shows an approval without replacing unfinished JSON", 
           return true;
         },
       }), { viewport: { width: 1440, height: 900 } });
-      await page.goto(`${page.url().split("#")[0]}#/standards/items/${encodeURIComponent(ruleKey)}`);
+      await page.goto(`${page.url().split("#")[0]}#/library/items/${encodeURIComponent(ruleKey)}`);
       const itemUrl = page.url();
       await page.getByRole("tab", { name: "JSON", exact: true }).click();
       const source = page.getByRole("textbox", { name: "Authored JSON", exact: true });
@@ -148,7 +148,7 @@ test("submission recovery shows an approval without replacing unfinished JSON", 
 
       const detail = page.getByRole("region", { name: "Item detail" });
       await detail.getByRole("status").getByText("Approved v2", { exact: true }).waitFor();
-      const catalog = page.getByRole("region", { name: "Standards catalog" });
+      const catalog = page.getByRole("region", { name: "Library catalog" });
       await catalog.getByRole("link", { name: "paging/orders Rule Approved v2", exact: true }).waitFor();
       assert.equal(await detail.getByText("Draft v2", { exact: true }).count(), 0);
       assert.equal(await page.getByRole("button", { name: "Submit for review" }).count(), 0);
@@ -243,7 +243,7 @@ test("a stale draft cannot be resubmitted", async (t) => {
           return true;
         },
       }));
-      await page.goto(`${page.url().split("#")[0]}#/standards/items/${encodeURIComponent(ruleKey)}`);
+      await page.goto(`${page.url().split("#")[0]}#/library/items/${encodeURIComponent(ruleKey)}`);
       const itemUrl = page.url();
       await page.getByRole("tab", { name: "JSON", exact: true }).click();
       const source = page.getByRole("textbox", { name: "Authored JSON", exact: true });
@@ -422,7 +422,7 @@ test("the item page prefills the Change title", async (t) => {
       else return false;
       return true;
     },
-  }), { initialHash: `#/standards/items/${encodeURIComponent(ruleKey)}` });
+  }), { initialHash: `#/library/items/${encodeURIComponent(ruleKey)}` });
   const title = page.getByRole("textbox", { name: "Change title" });
   await title.waitFor();
   assert.match(await title.inputValue(), /^Update /);
@@ -441,10 +441,10 @@ test("Submit drafts empty state sends authors to a new draft", async (t) => {
   const { page } = await openBatch(t, { rows: () => [] });
   await page.getByText("No drafts ready to submit.", { exact: true }).waitFor();
   const link = page.locator(".empty-state").getByRole("link", { name: "New draft", exact: true });
-  assert.equal(await link.getAttribute("href"), "#/standards/new");
+  assert.equal(await link.getAttribute("href"), "#/library/new");
   assert.equal(await link.evaluate((el) => el.className.includes("bg-primary")), true);
   await link.click();
-  await page.waitForURL(/#\/standards\/new$/);
+  await page.waitForURL(/#\/library\/new$/);
 });
 
 test("Submit drafts counts the selection and says whether each draft is new or edits an approved version", async (t) => {
@@ -458,7 +458,7 @@ test("Submit drafts counts the selection and says whether each draft is new or e
   await update.getByText("Edits approved v3", { exact: true }).waitFor();
   assert.equal(await added.getByText("New", { exact: true }).count(), 1);
   assert.equal(await page.getByText(/draft v\d/).count(), 0);
-  assert.equal(await update.getByRole("link", { name: /^Open draft/ }).getAttribute("href"), "#/standards/items/rule%3Amine%2Fupdate");
+  assert.equal(await update.getByRole("link", { name: /^Open draft/ }).getAttribute("href"), "#/library/items/rule%3Amine%2Fupdate");
   await page.getByRole("checkbox", { name: /Summary of mine\/update/ }).check();
   await page.getByText("1 selected", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Submit 1 draft for review", exact: true }).waitFor();

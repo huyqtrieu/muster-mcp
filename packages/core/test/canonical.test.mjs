@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { canonicalize, digest, loadStandards } from "@std/core";
-import { golden, goldenStandards, skill, template } from "../test-support/fixtures.mjs";
+import { command, golden, goldenStandards, skill, template } from "../test-support/fixtures.mjs";
 
 test("canonical JSON and 12-hex authored digests match the goldens for all seven kinds", async () => {
   const items = await loadStandards(goldenStandards());
@@ -139,6 +139,24 @@ test("canonical digest of a skill covers name, description and body only", async
       assert.notEqual(await digest({ ...item, [field]: `${item[field]}changed` }), hash, `${item.kind} ${field}`);
     }
   }
+});
+
+test("canonical digest of a command covers name, description, argument hint and body", async () => {
+  // Golden entry for the Command kind, added deliberately; existing digests above are unchanged.
+  const item = command();
+  const hash = "e868b3d879eb";
+  assert.equal(canonicalize(item), '{"argument_hint":"[pr-number]","body":"Review pull request $ARGUMENTS.\\n\\nList blocking findings first.\\n",'
+    + '"description":"Review a pull request against the team standards.","id":"review-pr","kind":"command","name":"Review a pull request"}');
+  assert.equal(await digest(item), hash);
+  assert.equal(await digest({ ...item, classification: { tags: ["other"], roles: ["reviewer"] } }), hash);
+  assert.equal(await digest({ ...item, classification: undefined }), hash);
+  for (const field of ["name", "description", "argument_hint", "body"]) {
+    assert.notEqual(await digest({ ...item, [field]: `${item[field]}changed` }), hash, field);
+  }
+  // Without a hint the canonical text has no argument_hint key at all.
+  const bare = command({ argument_hint: undefined });
+  assert.equal(canonicalize(bare).includes("argument_hint"), false);
+  assert.notEqual(await digest(bare), hash);
 });
 
 test("canonical digest of a project covers its Git workflow only when set", async () => {

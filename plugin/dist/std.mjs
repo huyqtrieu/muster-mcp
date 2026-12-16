@@ -14476,8 +14476,8 @@ function isRelativePath(path2) {
   return !/[\\:\u0000-\u001f\u007f]/u.test(path2) && path2.split("/").every((part) => part.length > 0 && !/[.\p{White_Space}]$/u.test(part));
 }
 function isKitPayloadPath(path2) {
-  const [root, id2, section, firstFilePart] = path2.split("/", 4);
-  return root === "kits" && !!id2 && section === "files" && !!firstFilePart && isRelativePath(path2);
+  const [root, id2, section2, firstFilePart] = path2.split("/", 4);
+  return root === "kits" && !!id2 && section2 === "files" && !!firstFilePart && isRelativePath(path2);
 }
 var init_path = __esm({
   "packages/core/src/path.ts"() {
@@ -14646,7 +14646,7 @@ function keyed(value) {
     return input;
   }, external_exports.record(text, value));
 }
-var text, strings, path, id, when, rule, detect, stack, kitFile, kit, kitDescriptorSchema, claudeEffortLevels, agent, projectGit, project, settings, fixtureSchema, nonblank, artifactKind, workspaceId, workspaceIds, stepAgent, workflowStep, readLegacyInput, workflowStepSchema, workflowEdgeSchema, workflow, skill, template, discovery, authoredItemSchema, digest, roleBindings, snapshotCompatibility, usesNativeEffort, usesGitWorkflow, snapshot, isSkillOrTemplate, withoutGitWorkflow, withoutSkillsOrTemplates, legacySnapshot, effortSnapshot, skillsSnapshot, gitWorkflowSnapshot, snapshotSchema;
+var text, strings, path, id, when, rule, detect, stack, kitFile, kit, kitDescriptorSchema, claudeEffortLevels, workspaceId, agent, projectGit, project, settings, fixtureSchema, nonblank, artifactKind, workspaceIds, stepAgent, workflowStep, readLegacyInput, workflowStepSchema, workflowEdgeSchema, workflow, links, skill, template, command, discovery, authoredItemSchema, digest, roleBindings, snapshotCompatibility, usesNativeEffort, usesGitWorkflow, linkFields, linkedFields, usedLinkFields, usesLinks, snapshot, isSkillOrTemplate, isCommand, withoutLinks, withoutCommands, withoutGitWorkflow, withoutSkillsOrTemplates, legacySnapshot, effortSnapshot, skillsSnapshot, gitWorkflowSnapshot, commandsSnapshot, linksSnapshot, snapshotSchema;
 var init_schema = __esm({
   "packages/core/src/schema.ts"() {
     "use strict";
@@ -14708,6 +14708,7 @@ var init_schema = __esm({
       files: external_exports.array(external_exports.strictObject({ path: text }))
     });
     claudeEffortLevels = providers["claude-code"].models.find((model) => model.id === "claude-opus-5-5").efforts;
+    workspaceId = external_exports.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, "expected lowercase words joined by single hyphens");
     agent = external_exports.strictObject({
       kind: external_exports.literal("agent"),
       id,
@@ -14716,6 +14717,9 @@ var init_schema = __esm({
       default_task: text.optional(),
       rules: strings,
       kits: strings,
+      /** Linked Skills and output Templates, delivered with the profile; lint owns limits, duplicates and unknown IDs. */
+      skills: external_exports.array(workspaceId).optional(),
+      templates: external_exports.array(workspaceId).optional(),
       brief_cap: external_exports.int().positive(),
       skip: external_exports.boolean(),
       native: external_exports.strictObject({
@@ -14778,7 +14782,6 @@ var init_schema = __esm({
     });
     nonblank = external_exports.string().trim().min(1);
     artifactKind = external_exports.enum(["plan", "patch", "review", "notes", "pull-request"]);
-    workspaceId = external_exports.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, "expected lowercase words joined by single hyphens");
     workspaceIds = external_exports.array(workspaceId).max(5).superRefine((ids, ctx) => {
       const seen = /* @__PURE__ */ new Set();
       ids.forEach((value, i) => {
@@ -14848,12 +14851,17 @@ var init_schema = __esm({
       edges: external_exports.array(workflowEdgeSchema).max(200),
       layout: external_exports.record(text, external_exports.strictObject({ x: external_exports.number(), y: external_exports.number() })).refine((layout) => Object.keys(layout).length <= 50, "expected at most 50 layout entries").optional()
     });
+    links = {
+      rules: external_exports.array(path).optional(),
+      templates: external_exports.array(workspaceId).optional()
+    };
     skill = external_exports.strictObject({
       kind: external_exports.literal("skill"),
       id: workspaceId,
       name: text.min(1).max(120),
       description: text.min(1),
-      body: text
+      body: text,
+      ...links
     });
     template = external_exports.strictObject({
       kind: external_exports.literal("template"),
@@ -14861,6 +14869,15 @@ var init_schema = __esm({
       name: text.min(1).max(120),
       description: text.min(1),
       body: text
+    });
+    command = external_exports.strictObject({
+      kind: external_exports.literal("command"),
+      id: workspaceId,
+      name: text.min(1).max(120),
+      description: text.min(1),
+      argument_hint: text.optional(),
+      body: text,
+      ...links
     });
     discovery = {
       classification: classificationSchema.transform((value) => Object.keys(value).length ? value : void 0).optional()
@@ -14875,7 +14892,8 @@ var init_schema = __esm({
       fixtureSchema,
       workflow.safeExtend(discovery),
       skill.extend(discovery),
-      template.extend(discovery)
+      template.extend(discovery),
+      command.extend(discovery)
     ]);
     digest = text.regex(/^[0-9a-f]{12}$/u);
     roleBindings = external_exports.preprocess(
@@ -14886,10 +14904,19 @@ var init_schema = __esm({
       legacy: { format: 2, min_runtime: "0.0.1" },
       nativeEffort: { format: 3, min_runtime: "0.0.2" },
       skills: { format: 4, min_runtime: "0.0.3" },
-      gitWorkflow: { format: 5, min_runtime: "0.0.4" }
+      gitWorkflow: { format: 5, min_runtime: "0.0.4" },
+      commands: { format: 6, min_runtime: "0.0.5" },
+      links: { format: 7, min_runtime: "0.0.6" }
     };
     usesNativeEffort = (item) => item.kind === "agent" && item.native?.effort !== void 0;
     usesGitWorkflow = (item) => item.kind === "project" && item.git !== void 0;
+    linkFields = { skill: ["rules", "templates"], command: ["rules", "templates"], agent: ["skills", "templates"] };
+    linkedFields = (item) => Object.hasOwn(linkFields, item.kind) ? linkFields[item.kind] : [];
+    usedLinkFields = (item) => linkedFields(item).filter((field) => {
+      const value = item[field];
+      return Array.isArray(value) && value.length > 0;
+    });
+    usesLinks = (item) => usedLinkFields(item).length > 0;
     snapshot = external_exports.strictObject({
       min_runtime: text,
       lint: external_exports.int().positive(),
@@ -14904,12 +14931,32 @@ var init_schema = __esm({
         kit.extend({ digest }),
         agent.extend({ digest }),
         skill.extend({ digest }),
-        template.extend({ digest })
+        template.extend({ digest }),
+        command.extend({ digest })
       ])),
       fixtures: external_exports.array(fixtureSchema.extend({ digest })),
       roles: roleBindings
     });
     isSkillOrTemplate = (item) => item.kind === "skill" || item.kind === "template";
+    isCommand = (item) => item.kind === "command";
+    withoutLinks = ({ items }, ctx) => {
+      items.forEach((item, index) => {
+        for (const field of usedLinkFields(item)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["items", index, field],
+            message: "Linked Rules, Skills and Templates require snapshot format 7."
+          });
+        }
+      });
+    };
+    withoutCommands = ({ items }, ctx) => {
+      items.forEach((item, index) => {
+        if (isCommand(item)) {
+          ctx.addIssue({ code: "custom", path: ["items", index, "kind"], message: "Commands require snapshot format 6." });
+        }
+      });
+    };
     withoutGitWorkflow = ({ projects }, ctx) => {
       projects.forEach((project2, index) => {
         if (project2.git !== void 0) {
@@ -14938,6 +14985,8 @@ var init_schema = __esm({
       });
       withoutSkillsOrTemplates(value, ctx);
       withoutGitWorkflow(value, ctx);
+      withoutCommands(value, ctx);
+      withoutLinks(value, ctx);
     });
     effortSnapshot = snapshot.extend({
       format: external_exports.literal(snapshotCompatibility.nativeEffort.format),
@@ -14945,20 +14994,39 @@ var init_schema = __esm({
     }).superRefine((value, ctx) => {
       withoutSkillsOrTemplates(value, ctx);
       withoutGitWorkflow(value, ctx);
+      withoutCommands(value, ctx);
+      withoutLinks(value, ctx);
     });
     skillsSnapshot = snapshot.extend({
       format: external_exports.literal(snapshotCompatibility.skills.format),
       min_runtime: external_exports.literal(snapshotCompatibility.skills.min_runtime)
-    }).superRefine(withoutGitWorkflow);
+    }).superRefine((value, ctx) => {
+      withoutGitWorkflow(value, ctx);
+      withoutCommands(value, ctx);
+      withoutLinks(value, ctx);
+    });
     gitWorkflowSnapshot = snapshot.extend({
       format: external_exports.literal(snapshotCompatibility.gitWorkflow.format),
       min_runtime: external_exports.literal(snapshotCompatibility.gitWorkflow.min_runtime)
+    }).superRefine((value, ctx) => {
+      withoutCommands(value, ctx);
+      withoutLinks(value, ctx);
+    });
+    commandsSnapshot = snapshot.extend({
+      format: external_exports.literal(snapshotCompatibility.commands.format),
+      min_runtime: external_exports.literal(snapshotCompatibility.commands.min_runtime)
+    }).superRefine(withoutLinks);
+    linksSnapshot = snapshot.extend({
+      format: external_exports.literal(snapshotCompatibility.links.format),
+      min_runtime: external_exports.literal(snapshotCompatibility.links.min_runtime)
     });
     snapshotSchema = external_exports.discriminatedUnion("format", [
       legacySnapshot,
       effortSnapshot,
       skillsSnapshot,
-      gitWorkflowSnapshot
+      gitWorkflowSnapshot,
+      commandsSnapshot,
+      linksSnapshot
     ]);
   }
 });
@@ -22350,7 +22418,8 @@ function identity(path2) {
     ["project", /^projects\/([^/]+)\.yaml$/u],
     ["kit", /^kits\/([^/]+)\/kit\.yaml$/u],
     ["skill", /^skills\/([^/]+)\/SKILL\.md$/u],
-    ["template", /^templates\/([^/]+)\.md$/u]
+    ["template", /^templates\/([^/]+)\.md$/u],
+    ["command", /^commands\/([^/]+)\.md$/u]
   ];
   for (const [kind, pattern] of patterns) {
     const id2 = pattern.exec(path2)?.[1];
@@ -22414,7 +22483,7 @@ async function loadStandards(files) {
     const item = identity(path2);
     if (!item) throw new Error(`${path2}: unknown standards file`);
     const text3 = sources.get(path2);
-    const markdown3 = item.kind === "skill" || item.kind === "template";
+    const markdown3 = item.kind === "skill" || item.kind === "template" || item.kind === "command";
     const value = withIdentity(markdown3 ? parseMarkdown(path2, text3) : parseYaml(path2, text3), item, path2);
     if (item.kind !== "kit") {
       items.push(validate(authoredItemSchema, value, path2));
@@ -22480,6 +22549,9 @@ function renderStandards(snapshot2, workflows = []) {
       case "template":
         files.push(markdown(`templates/${id2}.md`, item));
         break;
+      case "command":
+        files.push(markdown(`commands/${id2}.md`, item));
+        break;
       case "settings":
         files.push(yaml("settings.yaml", fields2));
         break;
@@ -22500,9 +22572,16 @@ ${yaml("SKILL.md", { name: id2, description }).text}---
 ${body}
 `;
 }
-function markdown(path2, { name, description, body }) {
+function markdown(path2, { name, description, argument_hint, body, rules, templates }) {
+  const meta3 = {
+    name,
+    description,
+    ...argument_hint === void 0 ? {} : { argument_hint },
+    ...rules?.length ? { rules } : {},
+    ...templates?.length ? { templates } : {}
+  };
   return { path: path2, text: `---
-${yaml(path2, { name, description }).text}---
+${yaml(path2, meta3).text}---
 
 ${body}
 ` };
@@ -22512,6 +22591,90 @@ var init_export_standards = __esm({
   "packages/core/src/export-standards.ts"() {
     "use strict";
     import_yaml2 = __toESM(require_dist(), 1);
+  }
+});
+
+// packages/core/src/linked.ts
+function lookUp(items, kind, ids = [], missing) {
+  return ids.flatMap((id2) => {
+    const found = items.find((item) => item.kind === kind && item.id === id2);
+    if (found) return [found];
+    missing.push(`${kind}:${id2}`);
+    return [];
+  });
+}
+function ownLinks(item, items) {
+  const missing = [];
+  if (item.kind === "agent") {
+    const skills = lookUp(items, "skill", item.skills, missing);
+    const templates2 = lookUp(items, "template", item.templates, missing);
+    return { rules: [], skills, templates: templates2, missing };
+  }
+  const rules = lookUp(items, "rule", item.rules, missing);
+  const templates = lookUp(items, "template", item.templates, missing);
+  return { rules, skills: [], templates, missing };
+}
+function resolveLinks(item, items) {
+  const own = ownLinks(item, items);
+  const skills = own.skills.map((skill2) => {
+    const { rules, templates, missing: missing2 } = ownLinks(skill2, items);
+    return { item: skill2, rules, templates, missing: missing2 };
+  });
+  const missing = [.../* @__PURE__ */ new Set([...own.missing, ...skills.flatMap((skill2) => skill2.missing)])];
+  return { rules: own.rules, templates: own.templates, skills, missing };
+}
+function unique(items) {
+  const seen = /* @__PURE__ */ new Set();
+  return items.filter(({ id: id2 }) => {
+    if (seen.has(id2)) return false;
+    seen.add(id2);
+    return true;
+  });
+}
+function renderLinkSections(links2, options = {}) {
+  const sections = [];
+  if (links2.rules.length) {
+    sections.push(section(
+      "## Rules to follow first\nFollow these approved Rules before you start.",
+      links2.rules.map(({ id: id2, level, body }) => `### ${id2} (${level})
+${trimEnd(body)}`)
+    ));
+  }
+  if (links2.templates.length) {
+    const entries = links2.templates.map(({ id: id2, name, body }) => `### ${id2} \u2014 ${name}
+${options.omitTemplates?.has(id2) ? `Given with this step as template:${id2}; not repeated here.` : trimEnd(body)}`);
+    sections.push(section("## Output format\nWrite your output in this format.", entries));
+  }
+  if (links2.missing.length) sections.push(`Not yet approved, so not included: ${links2.missing.join(", ")}.`);
+  return sections;
+}
+function renderDelivered(item, items, options = {}) {
+  const own = item.kind === "agent" ? item.instructions : item.body;
+  const links2 = resolveLinks(item, items);
+  const sections = [];
+  if (links2.skills.length) {
+    sections.push(section(
+      "## Skills\nUse these approved Skills when the task calls for them.",
+      links2.skills.map(({ item: { id: id2, name, description, body } }) => `### ${id2} \u2014 ${name}
+${description}
+
+${trimEnd(body)}`)
+    ));
+  }
+  sections.push(...renderLinkSections({
+    rules: unique([...links2.rules, ...links2.skills.flatMap(({ rules }) => rules)]),
+    templates: unique([...links2.templates, ...links2.skills.flatMap(({ templates }) => templates)]),
+    missing: links2.missing
+  }, options));
+  return sections.length ? [trimEnd(own), ...sections].join("\n\n") : own;
+}
+var section, trimEnd;
+var init_linked = __esm({
+  "packages/core/src/linked.ts"() {
+    "use strict";
+    section = (head, entries) => `${head}
+${entries.join("\n\n")}`;
+    trimEnd = (text3) => text3.replace(/\n+$/u, "");
   }
 });
 
@@ -24371,12 +24534,16 @@ function renderNativeLean(snapshot2) {
     ...contextSections(snapshot2),
     ...ruleSections(sharedRules)
   ].join("\n\n"));
-  const skills = new import_yaml3.YAMLSeq();
-  skills.items = [name];
-  skills.flow = true;
-  const roles = snapshot2.items.flatMap((item) => {
+  const { items } = snapshot2;
+  const workspaceSkills = items.flatMap((item) => item.kind === "skill" && item.id !== name ? [{ path: `.claude/skills/${item.id}/SKILL.md`, text: renderAgentSkill({ ...item, body: renderDelivered(item, items) }) }] : []);
+  const roles = items.flatMap((item) => {
     if (item.kind !== "agent" || item.skip) return [];
     const { id: id2, native } = item;
+    const linked = ownLinks(item, items);
+    const skills = new import_yaml3.YAMLSeq();
+    skills.items = [name, ...linked.skills.flatMap(({ id: id3 }) => id3 === name ? [] : [id3])];
+    skills.flow = true;
+    const body = ["Carry out the assigned task using the preloaded team standards.", ...renderLinkSections(linked)].join("\n\n");
     return [markdown2(`.claude/agents/${id2}.md`, {
       name: id2,
       description: native?.description || "Performs this team Role using the generated standards.",
@@ -24386,9 +24553,18 @@ function renderNativeLean(snapshot2) {
       disallowedTools: native?.disallowedTools,
       omitClaudeMd: true,
       skills
-    }, "Carry out the assigned task using the preloaded team standards.")];
+    }, body)];
   });
-  return [...renderNativeRules(pathRules), skill2, ...roles];
+  const commands = items.flatMap((item) => item.kind === "command" ? [renderNativeCommand(item, items)] : []);
+  return [...renderNativeRules(pathRules), skill2, ...workspaceSkills, ...roles, ...commands];
+}
+function renderNativeCommand(command2, items) {
+  const { id: id2, description, argument_hint } = command2;
+  return markdown2(
+    `.claude/commands/${id2}.md`,
+    argument_hint === void 0 ? { description } : { description, "argument-hint": argument_hint },
+    renderDelivered(command2, items)
+  );
 }
 function renderClaudeMd(snapshot2) {
   const rules = snapshot2.items.filter((item) => item.kind === "rule");
@@ -24437,6 +24613,8 @@ var init_export_native = __esm({
   "packages/core/src/export-native.ts"() {
     "use strict";
     import_yaml3 = __toESM(require_dist(), 1);
+    init_export_standards();
+    init_linked();
     init_normalize();
     init_project();
   }
@@ -24449,7 +24627,8 @@ function encode3(value, kind, path2 = []) {
   if (Array.isArray(value)) {
     const field = path2.join(".");
     const keywords = field === "keywords" || kind === "settings" && path2.length === 2 && path2[0] === "tasks";
-    if (keywords || sets.has(field)) {
+    const ordered = field === "rules" && (kind === "skill" || kind === "command");
+    if (keywords || sets.has(field) && !ordered) {
       const normalize = keywords ? normalizeKeyword : normalizeText;
       return JSON.stringify([...new Set(value.map(normalize))].sort());
     }
@@ -24468,7 +24647,12 @@ function encode3(value, kind, path2 = []) {
 }
 function canonicalize(item) {
   const authored = { kind: item.kind, id: item.id };
-  for (const field of fields[item.kind]) authored[field] = item[field];
+  const links2 = Object.hasOwn(linkFields, item.kind) ? linkFields[item.kind] : [];
+  for (const field of fields[item.kind]) {
+    const value = item[field];
+    if (links2.includes(field) && Array.isArray(value) && value.length === 0) continue;
+    authored[field] = value;
+  }
   if (item.kind === "kit") authored.files = item.files.map(({ path: path2, sha256: sha2562 }) => ({ path: path2, sha256: sha2562 }));
   return encode3(authored, item.kind);
 }
@@ -24477,17 +24661,19 @@ var init_canonical = __esm({
   "packages/core/src/canonical.ts"() {
     "use strict";
     init_normalize();
+    init_schema();
     fields = {
       rule: ["when", "slot", "level", "tasks", "keywords", "summary", "body"],
       stack: ["detect", "facts", "kits"],
       kit: ["name", "description", "summary", "when", "files"],
-      agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native"],
+      agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native", "skills", "templates"],
       project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths", "git"],
       settings: ["brief_chars", "read_chars", "pull_chars", "compact_chars", "inject_on_read", "tasks"],
       workflow: ["name", "description", "assignment_defaults", "steps", "edges"],
       fixture: ["project", "role", "path", "stacks", "task", "expect", "absent"],
-      skill: ["name", "description", "body"],
-      template: ["name", "description", "body"]
+      skill: ["name", "description", "body", "rules", "templates"],
+      template: ["name", "description", "body"],
+      command: ["name", "description", "argument_hint", "body", "rules", "templates"]
     };
     sets = /* @__PURE__ */ new Set([
       "when.paths",
@@ -24974,27 +25160,20 @@ function lintCaps(item, report2) {
       break;
     case "skill":
     case "template":
-      if (item.name.trim() === "") {
-        report2("error", `${item.kind}_name`, "name", item.kind === "skill" ? "Name the Skill." : "Name the Template.");
-      }
-      if (item.description.trim() === "") {
-        report2(
-          "error",
-          `${item.kind}_description`,
-          "description",
-          item.kind === "skill" ? "Describe when to use the Skill." : "Describe what the Template's output is for."
-        );
-      }
-      if (item.body.trim() === "") {
-        report2(
-          "error",
-          `${item.kind}_body`,
-          "body",
-          item.kind === "skill" ? "Write the Skill's instructions." : "Write the format of the Template's output."
-        );
-      }
+    case "command": {
+      const messages = namedBodyMessages[item.kind];
+      if (item.name.trim() === "") report2("error", `${item.kind}_name`, "name", messages.name);
+      if (item.description.trim() === "") report2("error", `${item.kind}_description`, "description", messages.description);
+      if (item.body.trim() === "") report2("error", `${item.kind}_body`, "body", messages.body);
       cap(`${item.kind}_body_limit`, "body", chars(item.body), 2e4);
+      if (item.kind === "command" && item.argument_hint !== void 0) {
+        if (item.argument_hint.trim() === "" || /[\r\n]/u.test(item.argument_hint)) {
+          report2("error", "command_argument_hint", "argument_hint", "Write the argument hint on one line, or leave it out.");
+        }
+        cap("command_argument_hint_limit", "argument_hint", chars(item.argument_hint), 100);
+      }
       break;
+    }
   }
 }
 function lintGlob(glob, field, report2) {
@@ -25054,6 +25233,37 @@ function lintSelectors(item, report2) {
     }
   }
 }
+function lintLinks(item, catalog, compiled, report2) {
+  if (item.kind === "skill" && item.id === reservedSkillId) {
+    if (compiled) {
+      report2("warning", "skill_reserved_id", "id", `The Skill ID ${reservedSkillId} is reserved for the generated team standards, so native export leaves this Skill out. Choose another ID.`);
+    } else {
+      report2(
+        "error",
+        "skill_reserved_id",
+        "id",
+        `The Skill ID ${reservedSkillId} is reserved for the generated team standards. Choose another ID.`
+      );
+    }
+  }
+  const fields2 = item.kind === "skill" || item.kind === "command" ? ["rules", "templates"] : item.kind === "agent" ? ["skills", "templates"] : [];
+  for (const field of fields2) {
+    const ids = item[field] ?? [];
+    const { noun, plural, limit } = linkLimits[field];
+    const code = `${item.kind}_${field.slice(0, -1)}`;
+    if (ids.length > limit) report2("error", `${code}_limit`, field, `Link at most ${limit} ${plural} (found ${ids.length}).`);
+    const seen = /* @__PURE__ */ new Set();
+    const known = catalog[field];
+    ids.forEach((id2, i) => {
+      if (seen.has(id2)) report2("error", `${code}_duplicate`, `${field}.${i}`, `${noun} ${id2} is linked more than once.`);
+      else if (known && !known.has(id2)) {
+        if (catalog.scope === "workspace") report2("error", `${code}_unknown`, `${field}.${i}`, `No ${noun} ${id2} in this workspace.`);
+        else report2("warning", `${code}_unknown`, `${field}.${i}`, `No ${noun} ${id2} in this catalog; delivery lists it as not included.`);
+      }
+      seen.add(id2);
+    });
+  }
+}
 function lintAdvisories(item, tasks, today, report2) {
   const checkTag = (tag, field) => {
     if (tasks && !tasks.has(normalizeText(tag))) {
@@ -25092,7 +25302,11 @@ function lintAdvisories(item, tasks, today, report2) {
     }
   }
 }
-function lintStandards(items, { today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), catalog = false } = {}) {
+function lintStandards(items, {
+  today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+  catalog = false,
+  workspace
+} = {}) {
   const settings2 = items.find((item) => item.kind === "settings");
   const tasks = settings2 && new Set(Object.keys(settings2.tasks).map(normalizeText));
   const nativeRoles = /* @__PURE__ */ new Set();
@@ -25100,6 +25314,9 @@ function lintStandards(items, { today = (/* @__PURE__ */ new Date()).toISOString
   const agentProfiles = agents.length ? new Set(agents.map(({ id: id2 }) => id2)) : null;
   const ids = (kind) => catalog ? new Set(items.flatMap((item) => item.kind === kind ? [item.id] : [])) : null;
   const references = { agentProfiles, skills: ids("skill"), templates: ids("template") };
+  const known = workspace && /* @__PURE__ */ new Set([...workspace, ...items.map((item) => `${item.kind}:${item.id}`)]);
+  const inWorkspace = (kind) => known ? new Set([...known].flatMap((key) => key.startsWith(`${kind}:`) ? [key.slice(kind.length + 1)] : [])) : null;
+  const links2 = known ? { rules: inWorkspace("rule"), skills: inWorkspace("skill"), templates: inWorkspace("template"), scope: "workspace" } : { rules: ids("rule"), skills: references.skills, templates: references.templates, scope: "catalog" };
   const diagnostics = [];
   for (const item of items) {
     const report2 = (severity, code, field, message) => {
@@ -25109,6 +25326,7 @@ function lintStandards(items, { today = (/* @__PURE__ */ new Date()).toISOString
     lintCaps(item, report2);
     lintSelectors(item, report2);
     lintAdvisories(item, tasks, today, report2);
+    lintLinks(item, links2, catalog, report2);
     if (item.kind === "workflow") diagnostics.push(...lintWorkflow(item, references));
     if (item.kind === "agent" && item.native) nativeRoles.add(item.id);
   }
@@ -25125,7 +25343,7 @@ function lintStandards(items, { today = (/* @__PURE__ */ new Date()).toISOString
   }
   return diagnostics;
 }
-var import_posix2, stopWords, nativeRoleTarget;
+var import_posix2, namedBodyMessages, linkLimits, reservedSkillId, stopWords, nativeRoleTarget;
 var init_lint = __esm({
   "packages/core/src/lint.ts"() {
     "use strict";
@@ -25134,6 +25352,21 @@ var init_lint = __esm({
     init_normalize();
     init_path();
     init_workflow_graph();
+    namedBodyMessages = {
+      skill: { name: "Name the Skill.", description: "Describe when to use the Skill.", body: "Write the Skill's instructions." },
+      template: {
+        name: "Name the Template.",
+        description: "Describe what the Template's output is for.",
+        body: "Write the format of the Template's output."
+      },
+      command: { name: "Name the Command.", description: "Describe what the Command does.", body: "Write the Command's prompt." }
+    };
+    linkLimits = {
+      rules: { noun: "Rule", plural: "Rules", limit: 20 },
+      templates: { noun: "Template", plural: "Templates", limit: 5 },
+      skills: { noun: "Skill", plural: "Skills", limit: 10 }
+    };
+    reservedSkillId = "team-standards";
     stopWords = /* @__PURE__ */ new Set(["a", "an", "the", "and", "or", "to", "of", "in", "add", "new"]);
     nativeRoleTarget = 8;
   }
@@ -25407,7 +25640,7 @@ async function compileStandards(items, {
     message: "Add the required Settings item."
   }] };
   const profiles = compiled.filter((item) => item.kind === "agent");
-  const compatibility = compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow : compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
+  const compatibility = compiled.some(usesLinks) ? snapshotCompatibility.links : compiled.some(isCommand) ? snapshotCompatibility.commands : compiled.some(usesGitWorkflow) ? snapshotCompatibility.gitWorkflow : compiled.some(isSkillOrTemplate) ? snapshotCompatibility.skills : profiles.some(usesNativeEffort) ? snapshotCompatibility.nativeEffort : snapshotCompatibility.legacy;
   const roles = Object.fromEntries(compiled.filter((item) => item.kind === "rule").flatMap((rule2) => {
     const bindings = profiles.filter((profile) => matchesAny(rule2.id, profile.rules)).map(({ id: id2 }) => id2);
     return bindings.length ? [[rule2.id, bindings]] : [];
@@ -25422,7 +25655,7 @@ async function compileStandards(items, {
     roles,
     stacks: compiled.filter((item) => item.kind === "stack"),
     projects: compiled.filter((item) => item.kind === "project"),
-    items: compiled.filter((item) => item.kind === "rule" || item.kind === "kit" || item.kind === "agent" || item.kind === "skill" || item.kind === "template"),
+    items: compiled.filter((item) => item.kind === "rule" || item.kind === "kit" || item.kind === "agent" || item.kind === "skill" || item.kind === "template" || item.kind === "command"),
     fixtures: compiled.filter((item) => item.kind === "fixture")
   };
   validateFixtures(snapshot2, diagnostics);
@@ -25491,9 +25724,9 @@ function rowsSize(rows) {
   return rows.reduce((size, row) => size + rowSize(row), 0);
 }
 function render(sections, truncated) {
-  const included = sections.filter((section) => section.length);
+  const included = sections.filter((section2) => section2.length);
   const parts = included.flat();
-  const text3 = included.map((section) => section.map((part) => part.text).join("\n")).join("\n\n");
+  const text3 = included.map((section2) => section2.map((part) => part.text).join("\n")).join("\n\n");
   return {
     text: text3 ? `${text3}
 ` : "",
@@ -25748,6 +25981,7 @@ var init_src = __esm({
     init_classification_schema();
     init_layout();
     init_export_standards();
+    init_linked();
     init_export_native();
     init_branch();
     init_canonical();
@@ -26511,7 +26745,7 @@ var init_export = __esm({
 
 Each directory export creates a fresh staging directory under an existing, non-symlink parent.
 --dir writes the authored layout for std build.
---native-lean writes path rules, a team-standards skill, and thin Role files without a plugin.
+--native-lean writes path rules, a team-standards skill, and Skill, thin Role and Command files without a plugin.
 --native-rules writes native Markdown and prints JSON with the scope and ordered Rule IDs.
 Without --path it exports the corpus; --path selects once in the same offline context as std why
 (Role defaults to main; no task is supplied). Installed native rules use paths, not dynamic project,
@@ -26833,7 +27067,7 @@ var init_workflow_records = __esm({
     manifest = external_exports.strictObject({
       format: external_exports.literal(1),
       assignment: external_exports.strictObject({ project: text2, role: text2, task: external_exports.string(), paths: external_exports.array(pathInRoot) }),
-      snapshot: external_exports.strictObject({ org: text2, version: external_exports.int().positive(), format: external_exports.literal([2, 3, 4, 5]), sha256: digest3 }),
+      snapshot: external_exports.strictObject({ org: text2, version: external_exports.int().positive(), format: external_exports.literal([2, 3, 4, 5, 6, 7]), sha256: digest3 }),
       runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.int().positive() }),
       brief: artifact.extend({ path: external_exports.literal("BRIEF.md") }),
       inventory: artifact.extend({ path: external_exports.literal(inventoryPath) }),
@@ -27033,10 +27267,10 @@ async function checkEvidence(run, path2, evidence, checks, bound) {
   if (evidence.runId !== bound.runId || evidence.round !== bound.round || evidence.patchSha256 !== bound.patchSha256) {
     throw new Error(`${path2}: evidence must name this run, round and exact patch digest.`);
   }
-  const expected = new Map(checks.map(({ id: id2, command }) => [id2, command]));
+  const expected = new Map(checks.map(({ id: id2, command: command2 }) => [id2, command2]));
   let blocked;
-  for (const { id: id2, command, result, log } of evidence.checks) {
-    if (expected.get(id2) !== command) throw new Error(`${path2}: unexpected, duplicate or changed check ${JSON.stringify(id2)}.`);
+  for (const { id: id2, command: command2, result, log } of evidence.checks) {
+    if (expected.get(id2) !== command2) throw new Error(`${path2}: unexpected, duplicate or changed check ${JSON.stringify(id2)}.`);
     expected.delete(id2);
     if (!log && result !== "not-run") throw new Error(`${path2}: missing log for required check ${JSON.stringify(id2)}.`);
     if (log) await runArtifact(run, log);
@@ -27081,7 +27315,7 @@ var init_workflow_records_v2 = __esm({
     manifestV2 = manifest.extend({
       format: external_exports.literal(2),
       workflow: external_exports.strictObject({ key: text2, version: external_exports.int().positive(), digest: text2 }),
-      runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.literal([1, 2, 3, 4, 5]) }),
+      runbook: artifact.extend({ path: external_exports.literal("RUNBOOK.md"), revision: external_exports.literal([1, 2, 3, 4, 5, 6]) }),
       steps: external_exports.record(stepId, external_exports.strictObject({
         role: text2,
         brief: artifact,
@@ -27421,6 +27655,14 @@ var init_workflow_graph_run = __esm({
 });
 
 // packages/runtime/src/workflow-runbook-v2.ts
+function profileItems(config2, steps = {}) {
+  return Object.fromEntries(config2.steps.flatMap((step) => {
+    const recorded = steps[step.id];
+    if (step.type !== "agent" || !recorded) return [];
+    const beyond = (staged = {}, named = []) => Object.keys(staged).filter((id2) => !named.includes(id2));
+    return [[step.id, { skills: beyond(recorded.skills, step.agent?.skills), templates: beyond(recorded.templates, step.agent?.templates) }]];
+  }));
+}
 function listItem(text3) {
   const lines = [];
   let line = "-";
@@ -27444,7 +27686,7 @@ function agentLines({ agent: agent2 }) {
   if (agent2.instructions !== void 0) lines.push(`- Instructions: in workflow-config.json`);
   return lines;
 }
-function stepSection(config2, step, position, back, revision, git) {
+function stepSection(config2, step, position, back, revision, git, profile) {
   const kind = producedKind(step);
   if (kind === "pull-request" && revision < 4) throw new Error(`Runbook revision ${revision} has no pull-request step; prepare a new bundle.`);
   const type = step.type === "agent" ? kind === "pull-request" ? "agent step that opens a pull request" : `agent step that produces ${kind === "notes" ? "notes" : `a ${kind}`}` : step.type === "gate" ? "gate (a person approves or requests changes)" : "check (the operator runs the plan's required checks)";
@@ -27461,6 +27703,12 @@ function stepSection(config2, step, position, back, revision, git) {
   }
   if (revision >= 4 && step.agent?.templates?.length) {
     lines.push(`- Templates: ${step.agent.templates.map((id2) => stepTemplatePath(step.id, id2)).join(", ")}`);
+  }
+  if (revision >= 6 && profile?.skills.length) {
+    lines.push(`- Agent Profile Skills: ${profile.skills.map((id2) => stepSkillPath(step.id, id2)).join(", ")}`);
+  }
+  if (revision >= 6 && profile?.templates.length) {
+    lines.push(`- Agent Profile Templates: ${profile.templates.map((id2) => stepTemplatePath(step.id, id2)).join(", ")}`);
   }
   lines.push(...agentLines(step));
   lines.push(`- Inputs: ${inputs.length ? inputs.join(", ") : "none"}`);
@@ -27509,7 +27757,10 @@ pull again during a run. Prepare a new bundle if the assignment, target paths,
 workflow or standards change. Briefs are advisory and grant no permissions.`;
   }
   const paragraphs = [briefs];
-  if (revision >= 4) {
+  if (revision >= 6) {
+    paragraphs.push(`Before a step's work, read its Skills and its Agent Profile's Skills; write
+the step's output in the format of its Templates and its Agent Profile's.`);
+  } else if (revision >= 4) {
     paragraphs.push(`Before a step's work, read its Skills; write the step's output in the format
 of its Templates.`);
   }
@@ -27534,11 +27785,19 @@ patch against the plan's list.`);
   }
   return paragraphs.join("\n\n");
 }
-function renderGraphRunbook(config2, revision = graphRunbookRevision, git) {
+function renderGraphRunbook(config2, revision = graphRunbookRevision, git, profile = {}) {
   const { workflow: workflow2 } = config2;
   const back = new Set(workflowEdges(config2).back);
   const steps = new Map(config2.steps.map((step) => [step.id, step]));
-  const sections = workflowOrder(config2).map((id2, index) => stepSection(config2, steps.get(id2), index + 1, back, revision, git));
+  const sections = workflowOrder(config2).map((id2, index) => stepSection(
+    config2,
+    steps.get(id2),
+    index + 1,
+    back,
+    revision,
+    git,
+    profile[id2]
+  ));
   return `# Muster workflow runbook \u2014 revision ${revision}
 
 Workflow ${quote(config2.name)}: ${quote(workflow2.key)} version ${workflow2.version},
@@ -27618,7 +27877,7 @@ it reviews or any patch that patch was built from, and any session that already
 reviewed for that step; every review needs a fresh session. A patch step
 rejects a patch a back edge sent back; submit a revised one. Do not supply an
 implementer's transcript to a reviewer. The assignment Role does not change
-between steps${revision === 1 ? "" : "; an Agent Profile only chooses its step's Brief"}.
+between steps${revision === 1 ? "" : revision >= 6 ? "; an Agent Profile chooses its step's Brief and brings the\nSkills and Templates it links" : "; an Agent Profile only chooses its step's Brief"}.
 
 ## Steps
 
@@ -27633,7 +27892,7 @@ var init_workflow_runbook_v2 = __esm({
     init_workflow();
     init_workflow_graph_run();
     init_workflow_records_v2();
-    graphRunbookRevision = 5;
+    graphRunbookRevision = 6;
     assetSlot = (asset2) => asset2 === "review" ? "reviewer" : asset2;
     remoteEffect = `- Changes the remote: it pushes one new branch and opens one pull request,
   never pushes to the base branch, never force-pushes, never merges. The
@@ -27736,16 +27995,21 @@ var init_workflow_runbook_v2 = __esm({
 function record3({ path: path2, text: text3 }) {
   return { path: path2, sha256: sha256(text3) };
 }
-function workspaceItemText(item) {
-  return item.kind === "skill" ? renderAgentSkill(item) : `${item.body}
+function workspaceItemText(item, items, omitTemplates) {
+  return item.kind === "skill" ? renderAgentSkill({ ...item, body: renderDelivered(item, items, { omitTemplates }) }) : `${item.body}
 `;
 }
-function stepItems(snapshot2, step, kind) {
-  return (step.agent?.[`${kind}s`] ?? []).map((id2) => {
+function profileLinks(snapshot2, step) {
+  const profile = snapshot2.items.find((item) => item.kind === "agent" && item.id === step.agent?.profile);
+  const linked = (kind, ids = [], named = []) => ids.filter((id2) => !named.includes(id2) && snapshot2.items.some((item) => item.kind === kind && item.id === id2));
+  return profile?.kind === "agent" ? { skills: linked("skill", profile.skills, step.agent?.skills), templates: linked("template", profile.templates, step.agent?.templates) } : { skills: [], templates: [] };
+}
+function stepItems(snapshot2, step, kind, ids, staged) {
+  return ids.map((id2) => {
     const item = snapshot2.items.find((found) => found.kind === kind && found.id === id2);
     if (item?.kind !== kind) throw new Error(`Step ${JSON.stringify(step.id)} uses ${kind} ${JSON.stringify(id2)}, which the snapshot lacks.`);
     const path2 = kind === "skill" ? stepSkillPath(step.id, id2) : stepTemplatePath(step.id, id2);
-    return [id2, { path: path2, text: workspaceItemText(item) }];
+    return [id2, { path: path2, text: workspaceItemText(item, snapshot2.items, staged) }];
   });
 }
 function renderReferences({ supplementalRules, referencedKits }, path2 = "REFERENCES.md", note) {
@@ -27827,7 +28091,6 @@ async function stageBundle(input) {
   const git = graph ? bundleGitOf(project2) : void 0;
   const composed = composeBriefWithReferences(snapshot2, assignment);
   const brief2 = { path: "BRIEF.md", text: composed.text };
-  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision, git) : runbook };
   const supporting = renderReferences(composed);
   if (staged) supporting.push({ path: workflowConfigurationPath, text: toJson(staged) });
   const steps = {};
@@ -27843,8 +28106,10 @@ async function stageBundle(input) {
         stepReferencesPath(step.id),
         "Kit file paths are relative to the bundle root."
       );
-      const skills = stepItems(snapshot2, step, "skill");
-      const templates = stepItems(snapshot2, step, "template");
+      const profile = profileLinks(snapshot2, step);
+      const templateIds = [...step.agent?.templates ?? [], ...profile.templates];
+      const skills = stepItems(snapshot2, step, "skill", [...step.agent?.skills ?? [], ...profile.skills], new Set(templateIds));
+      const templates = stepItems(snapshot2, step, "template", templateIds, new Set(templateIds));
       supporting.push(stepBrief, references, ...[...skills, ...templates].map(([, file2]) => file2));
       for (const file2 of kitFiles) {
         if (kits.has(file2.path)) continue;
@@ -27861,6 +28126,7 @@ async function stageBundle(input) {
       };
     }
   }
+  const guide = { path: "RUNBOOK.md", text: staged?.format === 2 ? renderGraphRunbook(staged, graphRunbookRevision, git, profileItems(staged, steps)) : runbook };
   if (includeSnapshot) {
     const text3 = snapshotBytes.toString("utf8");
     if (sha256(text3) !== sha256(snapshotBytes)) throw new Error(`${snapshotPath}: the snapshot bytes are not UTF-8 text.`);
@@ -27911,8 +28177,10 @@ function itemText(snapshot2, requested) {
 
 ${item.body}
 `;
-  if (item?.kind === "skill" || item?.kind === "template") return workspaceItemText(item);
-  if (item?.kind !== "kit") throw new Error(`No rule, kit, skill or template ${key} in this bundle's standards.`);
+  if (item?.kind === "skill" || item?.kind === "template") return workspaceItemText(item, snapshot2.items);
+  if (item?.kind === "command") return `${renderDelivered(item, snapshot2.items)}
+`;
+  if (item?.kind !== "kit") throw new Error(`No rule, kit, skill, template or command ${key} in this bundle's standards.`);
   const sections = [
     `### ${key}@${item.digest}`,
     `${item.name}
@@ -27982,7 +28250,7 @@ var init_pull = __esm({
     init_workflow_handoff_checks();
     init_workflow_files();
     init_workflow_stage();
-    usage2 = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>))";
+    usage2 = "Usage: std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id|command:id> | --role <role> (--path <file> | --task <text>))";
   }
 });
 
@@ -45910,10 +46178,14 @@ async function bundleAt(root, expected) {
       throw new Error("bundle.json: step Briefs differ from the workflow's agent steps; prepare a new bundle.");
     }
   }
+  const profile = data.runbook.revision >= 6 ? profileItems(config2, data.steps) : {};
   if (data.runbook.revision >= 4) {
     const staged = (recorded = {}) => Object.keys(recorded).sort();
-    const named = (ids = []) => [...ids].sort();
-    const differs = config2.steps.some((step) => step.type === "agent" && (!isDeepStrictEqual2(staged(data.steps?.[step.id]?.skills), named(step.agent?.skills)) || !isDeepStrictEqual2(staged(data.steps?.[step.id]?.templates), named(step.agent?.templates))));
+    const named = (ids) => [...ids].sort();
+    const differs = config2.steps.some((step) => step.type === "agent" && ["skills", "templates"].some((field) => {
+      const brought = step.agent?.profile === void 0 ? [] : profile[step.id]?.[field] ?? [];
+      return !isDeepStrictEqual2(staged(data.steps?.[step.id]?.[field]), named([...step.agent?.[field] ?? [], ...brought]));
+    }));
     if (differs) throw new Error("bundle.json: step Skills or Templates differ from the workflow's agent steps; prepare a new bundle.");
   } else if (config2.steps.some((step) => step.agent?.skills?.length || step.agent?.templates?.length || producedKind(step) === "pull-request")) {
     throw new Error("bundle.json: this workflow uses Skills, Templates or a pull-request step, which need runbook revision 4; prepare a new bundle.");
@@ -45924,16 +46196,18 @@ async function bundleAt(root, expected) {
   if (errors.length) {
     throw new Error(`${workflowConfigurationPath}: workflow has errors (${errors.map(({ code }) => code).join(", ")}); prepare a new bundle.`);
   }
-  await checkGit(root, data, opensPullRequest(graph), expected === void 0);
-  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config2, data.runbook.revision, data.git))) {
+  const starting = expected === void 0;
+  const snapshot2 = starting ? await readPinnedSnapshot(root, data) : void 0;
+  await checkGit(data, opensPullRequest(graph), starting, snapshot2);
+  if (snapshot2 && data.runbook.revision >= 6) checkProfiles(config2, profile, snapshot2);
+  if (data.runbook.sha256 !== sha256(renderGraphRunbook(config2, data.runbook.revision, data.git, profile))) {
     throw new Error("bundle.json: wrong runbook revision or digest; prepare a new bundle with this std version.");
   }
   return { data, digest: digest4, graph };
 }
-async function checkGit(root, data, pullRequest, starting) {
+async function checkGit(data, pullRequest, starting, snapshot2) {
   if (!starting) return;
   const guarded = pullRequest && data.git !== void 0;
-  const snapshot2 = await readPinnedSnapshot(root, data);
   if (!snapshot2) {
     if (guarded) {
       throw new Error("bundle.json: the snapshot this bundle pinned is not available to check the Project's Git workflow; pull or prepare the bundle again.");
@@ -45957,6 +46231,16 @@ async function checkGit(root, data, pullRequest, starting) {
     }
   } else if (!isDeepStrictEqual2(data.git, pinned)) {
     throw new Error(`bundle.json: git differs from the Git workflow of project ${JSON.stringify(project2)} in the pinned snapshot; prepare a new bundle.`);
+  }
+}
+function checkProfiles(config2, profile, snapshot2) {
+  for (const step of config2.steps) {
+    if (step.type !== "agent") continue;
+    const expected = profileLinks(snapshot2, step);
+    const recorded = profile[step.id] ?? { skills: [], templates: [] };
+    if (!isDeepStrictEqual2([...recorded.skills], expected.skills) || !isDeepStrictEqual2([...recorded.templates], expected.templates)) {
+      throw new Error(`bundle.json: step ${JSON.stringify(step.id)} stages other Skills or Templates than its Agent Profile links in the pinned snapshot; prepare a new bundle.`);
+    }
   }
 }
 function report(graph, state, steps) {
@@ -46104,6 +46388,7 @@ var init_workflow_handoff_v2 = __esm({
     init_workflow_handoff_checks();
     init_workflow_records_v2();
     init_workflow_runbook_v2();
+    init_workflow_stage();
     opensPullRequest = (graph) => graph.steps.some((step) => producedKind(step) === "pull-request");
     runState = ({ round, accepted, rounds, history }) => ({ round, accepted, rounds, history });
     atRound = (ctx, paused, round) => ({ ...ctx, handoff: { ...ctx.handoff, pausedSessions: paused.filter((entry) => entry.round <= round) } });
@@ -46417,7 +46702,7 @@ var init_doctor = __esm({
 // plugin/.claude-plugin/plugin.json
 var plugin_default = {
   name: "std",
-  version: "0.0.4",
+  version: "0.0.6",
   userConfig: {
     node_path: {
       type: "file",
@@ -46479,7 +46764,7 @@ try {
     const { doctor: doctor2 } = await loadCommand(() => Promise.resolve().then(() => (init_doctor(), doctor_exports)));
     await doctor2();
   } else {
-    console.error('Usage: std --version | std build <standards-dir> | std build --reset-local | std why <path> [--role <role>] | std brief --role <role> --task <sentence> [paths...] | std export --help | std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id> | --role <role> (--path <file> | --task <text>)) | std workflow prepare --dest <new-directory> [--inventory <file>] (--config <file> | --role <role> --task <text> [paths...]) | std workflow pull <workflow-key> --server <origin> --dest <new-directory> (--task <text> | --task-file <file>) [--role <role>] [--inventory <file>] [paths...] | std workflow start --bundle <dir> --run <new-dir> --inventory <file> | std workflow validate --bundle <dir> --run <dir> --inventory <file> --assets <dir> [--input <run-relative-json>] (prints "Next step: <step>", or "Next steps: <a>, <b>" when a format 2 workflow has several ready) | std doctor');
+    console.error('Usage: std --version | std build <standards-dir> | std build --reset-local | std why <path> [--role <role>] | std brief --role <role> --task <sentence> [paths...] | std export --help | std pull --bundle <dir> (--id <rule:id|kit:id|skill:id|template:id|command:id> | --role <role> (--path <file> | --task <text>)) | std workflow prepare --dest <new-directory> [--inventory <file>] (--config <file> | --role <role> --task <text> [paths...]) | std workflow pull <workflow-key> --server <origin> --dest <new-directory> (--task <text> | --task-file <file>) [--role <role>] [--inventory <file>] [paths...] | std workflow start --bundle <dir> --run <new-dir> --inventory <file> | std workflow validate --bundle <dir> --run <dir> --inventory <file> --assets <dir> [--input <run-relative-json>] (prints "Next step: <step>", or "Next steps: <a>, <b>" when a format 2 workflow has several ready) | std doctor');
     process.exitCode = 1;
   }
 } catch (error48) {

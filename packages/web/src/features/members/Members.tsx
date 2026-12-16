@@ -4,12 +4,14 @@ import { request } from "../../shared/api/authoring.ts";
 import type { TeamRole } from "../../shared/api/authoring.ts";
 import { Badge, Button, ChoiceSelect } from "../../shared/ui/primitives.tsx";
 import { visibleText } from "../../shared/text.ts";
-import { Failure, Loading } from "../../shared/ui/feedback.tsx";
+import { Failure } from "../../shared/ui/feedback.tsx";
+import { MembersSkeleton } from "../../shared/ui/skeletons.tsx";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { HoldButton } from "../../shared/ui/kokonut/hold-button.tsx";
 import { useToast } from "../../shared/ui/kokonut/promise-toast.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { useResource } from "../../shared/hooks/use-resource.ts";
+import { RoleGuide } from "./role-guide.tsx";
 
 type Member = { email: string; role: TeamRole; disabled: boolean };
 type EditableRole = Exclude<TeamRole, "admin">;
@@ -25,24 +27,27 @@ export const Members = () => {
   const { state, reload } = useResource<{ members: Member[] }>("/members");
   return <>
     <PageHeading title="Members" />
-    {"loading" in state ? <Loading what="members" /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
-      state.data.members.length === 0 ? <EmptyState title="No members to manage."
-        description="People appear here once they sign in to this workspace." /> :
-        <div className="panel table-scroll" role="region" aria-label="Member permissions" tabIndex={0}>
-          <table className="data-table members-table" role="table" aria-label="Workspace members">
-            <thead role="rowgroup"><tr role="row">
-              <th scope="col">Member</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Actions</th>
-            </tr></thead>
-            <tbody role="rowgroup">{state.data.members.map(({ email, role, disabled }) => role === "admin"
-              ? <tr role="row" key={email}>
-                <th role="rowheader" scope="row">{visibleText(email)}</th>
-                <td role="cell"><Badge variant="outline">Admin</Badge></td>
-                <td role="cell"><AccessBadge disabled={disabled} /></td>
-                <td role="cell"><small className="muted">Admin permissions are managed outside this page.</small></td>
-              </tr>
-              : <EditableMemberRow key={email} email={email} initial={{ role, disabled }} />)}</tbody>
-          </table>
-        </div>}
+    <div className="members-layout">
+      {"loading" in state ? <MembersSkeleton /> : "error" in state ? <Failure error={state.error} retry={reload} /> :
+        state.data.members.length === 0 ? <EmptyState title="No members to manage."
+          description="People appear here once they sign in to this workspace." /> :
+          <div className="panel table-scroll" role="region" aria-label="Member permissions" tabIndex={0}>
+            <table className="data-table members-table" role="table" aria-label="Workspace members">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col">Member</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Actions</th>
+              </tr></thead>
+              <tbody role="rowgroup">{state.data.members.map(({ email, role, disabled }) => role === "admin"
+                ? <tr role="row" key={email}>
+                  <th role="rowheader" scope="row">{visibleText(email)}</th>
+                  <td role="cell"><Badge variant="outline">Admin</Badge></td>
+                  <td role="cell"><AccessBadge disabled={disabled} /></td>
+                  <td role="cell"><small className="muted">Admin permissions are managed outside this page.</small></td>
+                </tr>
+                : <EditableMemberRow key={email} email={email} initial={{ role, disabled }} />)}</tbody>
+            </table>
+          </div>}
+      <RoleGuide />
+    </div>
   </>;
 };
 

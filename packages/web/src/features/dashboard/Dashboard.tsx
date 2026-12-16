@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, GitPullRequest, Plus } from "lucide-react";
 import { links } from "../../app/routes.ts";
-import { canAuthor, isActor, kindNames, request } from "../../shared/api/authoring.ts";
+import { canAuthor, isActor, kindNames, kindPlurals, request } from "../../shared/api/authoring.ts";
 import type { ChangeSummary, Identity, ItemPage, ItemSummary, Kind } from "../../shared/api/authoring.ts";
 import { useResource } from "../../shared/hooks/use-resource.ts";
 import { plural, visibleText } from "../../shared/text.ts";
@@ -9,6 +9,7 @@ import { ListDate } from "../../shared/ui/list-date.tsx";
 import { Failure } from "../../shared/ui/feedback.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { buttonVariants, Skeleton } from "../../shared/ui/primitives.tsx";
+import { RecordsSkeleton } from "../../shared/ui/skeletons.tsx";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { ChangeBadge } from "../changes/ChangeBadge.tsx";
 
@@ -16,12 +17,6 @@ import { ChangeBadge } from "../changes/ChangeBadge.tsx";
 const pageLimit = 20;
 /** Each personal panel lists at most this many entries. */
 const panelLimit = 5;
-
-const kindPlurals = {
-  rule: ["Rule", "Rules"], agent: ["Agent Profile", "Agent Profiles"], stack: ["Stack", "Stacks"], kit: ["Kit", "Kits"],
-  project: ["Project", "Projects"], settings: ["Settings", "Settings"], fixture: ["Fixture", "Fixtures"],
-  workflow: ["Workflow", "Workflows"], skill: ["Skill", "Skills"], template: ["Template", "Templates"],
-} satisfies Record<Kind, [string, string]>;
 
 type CatalogSummary = {
   /** Approved standards other than workflows, which the summary counts on their own. */
@@ -156,28 +151,17 @@ const DashboardSummary = ({ changes, identity, catalog }: { changes: ChangeSumma
       link={{ href: links.changeList("open"), label: "View open changes" }} />
     <SummaryItem id="summary-standards" tone="sage" label="Reaching agents today" busy={"loading" in catalog}
       value={failed ?? (summary && (summary.approved ? `${summary.approved}${more} approved` : "None approved yet"))}
-      detail={kinds.join(" · ")} link={{ href: links.standards, label: "View all standards" }} />
+      detail={kinds.join(" · ")} link={{ href: links.library, label: "View all in the Library" }} />
     <SummaryItem id="summary-workflows" label="Workflows" busy={"loading" in catalog}
       value={failed ?? (flows && (flows.approved ? `${flows.approved}${more} approved` : "None approved yet"))}
       detail={flowDetail || undefined} link={{ href: links.workflows, label: "View workflows" }} />
   </section>;
 };
 
-/** Three rows at the record height, standing in for a panel's list while its Changes load. */
-const RecordsSkeleton = ({ badge = false }: { badge?: boolean }) => <ul className="records" aria-hidden="true">
-  {[0, 1, 2].map((row) => <li className="record" key={row}>
-    <div className="record-primary">
-      <span className="skeleton-line"><Skeleton style={{ inlineSize: row % 2 ? "9rem" : "12rem" }} /></span>
-      <span className="skeleton-line"><Skeleton style={{ inlineSize: "6rem" }} /></span>
-    </div>
-    {badge && <Skeleton className="skeleton-badge" />}
-  </li>)}
-</ul>;
-
 const WaitingForReview = ({ changes, identity }: { changes: ChangeSummary[] | undefined; identity: Identity }) => {
   const waiting = changes && awaitingReview(changes, identity)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return <section className="panel panel-flush dashboard-personal-panel" aria-labelledby="dashboard-waiting"
+  return <section className="panel panel-flush dashboard-personal-panel dashboard-waiting" aria-labelledby="dashboard-waiting"
     data-empty={waiting?.length === 0 || undefined} aria-busy={waiting ? undefined : true}>
     <div className="row-between panel-flush-head">
       <h2 id="dashboard-waiting" className="section-heading">Waiting for your review</h2>
@@ -241,7 +225,7 @@ const YourChanges = ({ identity }: { identity: Identity }) => {
       <a className="detail-link" href={links.changeList("yours")}>View all yours<ChevronRight size={14} aria-hidden="true" /></a>
     </div>
     {"error" in state ? <div className="panel-flush-body"><Failure error={state.error} retry={reload} collection fallback="Couldn’t load your changes." /></div>
-      : !shown ? <RecordsSkeleton badge />
+      : !shown ? <RecordsSkeleton badge rows={panelLimit} />
       : shown.length ? <ChangeRecords changes={shown} byline={false} />
       : <div className="panel-flush-body"><EmptyState framed={false} title="You haven’t submitted any changes."
         description="Changes you submit for review appear here, with their decisions."
@@ -260,7 +244,7 @@ const RecentlyDecided = ({ changes }: { changes: ChangeSummary[] | undefined }) 
       <h2 id="dashboard-recent-changes" className="section-heading">Recently decided</h2>
       <a className="detail-link" href={links.changeList("all")}>View all changes<ChevronRight size={14} aria-hidden="true" /></a>
     </div>
-    {!shown ? <RecordsSkeleton badge /> : shown.length ? <ChangeRecords changes={shown} decided /> : <div className="panel-flush-body"><EmptyState framed={false}
+    {!shown ? <RecordsSkeleton badge rows={panelLimit} /> : shown.length ? <ChangeRecords changes={shown} decided /> : <div className="panel-flush-body"><EmptyState framed={false}
       title="No changes have been decided yet." description="Approved and rejected changes appear here." /></div>}
   </section>;
 };

@@ -3,11 +3,12 @@ import { ClassificationEnabled } from "../features/classification/classification
 import { canAuthor, type Identity } from "../shared/api/authoring.ts";
 import { Members } from "../features/members/Members.tsx";
 import { useWorkspaceNavigation, type RegisterDepartureGuard } from "./use-workspace-navigation.ts";
-import { links, readRoute, routePath } from "./routes.ts";
+import { legacyLibraryHash, links, readRoute, routePath } from "./routes.ts";
 import type { Route } from "./routes.ts";
-import { Empty, Failure, Loading } from "../shared/ui/feedback.tsx";
+import { Empty, Failure } from "../shared/ui/feedback.tsx";
 import { PageHeading } from "../shared/ui/page-heading.tsx";
 import { Brand, locationLabel, ShellSkeleton, WorkspaceShell } from "./WorkspaceShell.tsx";
+import { routeSkeleton } from "./route-skeleton.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { useSession } from "./use-session.ts";
 
@@ -28,7 +29,7 @@ const ClassificationAdmin = lazy(() => import("../features/classification/Classi
 export const App = () => {
   const { session, checkSession, ending, signOutError, endDemo } = useSession();
   const { hash, registerDepartureGuard, confirmDeparture } = useWorkspaceNavigation();
-  const path = routePath(hash);
+  const path = routePath(legacyLibraryHash(hash) ?? hash);
   const previousPath = useRef(path);
   const previousSession = useRef(session.state);
   const refocus = useRef(false);
@@ -45,7 +46,10 @@ export const App = () => {
     previousPath.current = path;
     previousSession.current = session.state;
   }, [path, session.state]);
-  const route = readRoute(hash);
+  // An old #/standards address is rewritten before it renders, so it never shows as not found.
+  const legacy = legacyLibraryHash(hash);
+  useLayoutEffect(() => { if (legacy) window.location.replace(legacy); }, [legacy]);
+  const route = readRoute(legacy ?? hash);
   const pageLabel = session.state === "ready" ? locationLabel(route) : "Sign in";
   useEffect(() => {
     document.title = `${pageLabel} | Muster`;
@@ -64,7 +68,8 @@ export const App = () => {
       <WorkspaceShell route={route} identity={session.identity} demo={session.demo} mcpConnect={session.mcpConnect}
         ending={ending} onSignOut={signOut}>
         {signOutError !== undefined && <Failure error={signOutError} />}
-        <Suspense fallback={<Loading what="workspace" />}>
+        {/* While a page's code loads, its own skeleton stands in the content area, as the page would show it. */}
+        <Suspense fallback={routeSkeleton(route, session.identity)}>
           <div className="workspace-view" key={"filters" in route ? "catalog" : route.view}>
             <Workspace route={route} identity={session.identity} mcpConnect={session.mcpConnect}
               registerDepartureGuard={registerDepartureGuard} />
@@ -94,7 +99,7 @@ const Workspace = ({ route, identity, mcpConnect, registerDepartureGuard }: {
       // Workflows are edited on their own screen; an old standards link to one moves there.
       if (route.key.startsWith("workflow:")) return <Redirect to={links.workflow(route.key)} />;
     // falls through
-    case "standards":
+    case "library":
     case "version": return <StandardsWorkspace identity={identity} mcpConnect={mcpConnect} route={route} />;
     case "new-draft": return canAuthor(identity) ? <NewDraft identity={identity} /> : <>
       <PageHeading title="Access restricted" /><Empty>Only team members can author a draft.</Empty>
@@ -126,7 +131,7 @@ const Workspace = ({ route, identity, mcpConnect, registerDepartureGuard }: {
     </>;
     default: return <>
       <PageHeading title="Page not found" />
-      <div><a href={links.standards}>Go to standards</a></div>
+      <div><a href={links.library}>Go to the Library</a></div>
     </>;
   }
 };

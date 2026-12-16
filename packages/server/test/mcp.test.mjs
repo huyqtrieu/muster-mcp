@@ -3,10 +3,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
+import { renderDelivered } from "@std/core";
 import { backend } from "../test-support/harness.mjs";
 import { review, submit } from "../../worker/test-support/changes.mjs";
 import { read } from "../../worker/test-support/http.mjs";
-import { keyFor, rule, save, skill, template, workflow } from "../../worker/test-support/items.mjs";
+import { command, keyFor, rule, save, skill, template, workflow } from "../../worker/test-support/items.mjs";
 
 const enabled = { skip: process.env.STD_AUTHORING_BACKEND !== "postgres" };
 const path = "/api/mcp/tokens";
@@ -202,7 +203,11 @@ test("2025 and pinned 2026 MCP clients read only approved versions on the same e
       assert.equal(validateCursor({ after: invalid }).valid, false, `invalid cursor: ${invalid}`);
     }
     assert.equal(validateDetail({ ...detail.structuredContent, key: "missing-kind" }).valid, false);
-    for (const expected of extra) {
+    for (const stored of extra) {
+      // An Agent Profile also says what it delivers; without links, that is its own instructions.
+      const expected = stored.item.kind === "agent" ? {
+        ...stored, linked: { rules: [], templates: [], skills: [], missing: [] }, delivered: stored.item.instructions,
+      } : stored;
       const response = await client.callTool({ name: "get_standard", arguments: { key: expected.key } });
       assert.deepEqual(response.structuredContent, expected);
       assert.deepEqual(JSON.parse(response.content[0].text), expected);
@@ -295,6 +300,109 @@ test("MCP lists and exports an approved Skill and Template and never a draft", e
   assert.deepEqual(structuredContent.items.map(({ key, item }) => [key, item]), [
     ["skill:create-pr", approvedSkill], ["template:pr-description", approvedTemplate],
   ]);
+});
+
+test("MCP lists, reads and exports an approved Command and never a draft", enabled, async (t) => {
+  const api = await backend(t, { mcp: true });
+  const [member, maintainer, admin] = await Promise.all(["member", "maintainer", "admin"].map(api.signIn));
+  const approved = command("review-pr");
+  const saved = await read(await save(api, member, approved));
+  const change = await read(await submit(api, member, [{ key: saved.key, etag: saved.draft.etag }]), 201);
+  await read(await review(api, maintainer, change.id, "approve"));
+  await read(await save(api, member, command("draft-only")));
+  const { secret } = await read(await issue(api, admin), 201);
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+  const client = new Client({ name: "synthetic-test", version: "1.0.0" });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", api.url), {
+    requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+  }));
+  const list = await client.callTool({ name: "list_standards", arguments: { kind: "command" } });
+  assert.deepEqual(list.structuredContent, {
+    items: [{ key: "command:review-pr", kind: "command", id: "review-pr", version: 1 }], next: null,
+  });
+  const detail = await client.callTool({ name: "get_standard", arguments: { key: "command:review-pr" } });
+  assert.ok(!detail.isError, JSON.stringify(detail.content));
+  assert.deepEqual(detail.structuredContent.item, approved);
+  assert.equal(detail.structuredContent.item.body, approved.body);
+  const { structuredContent } = await client.callTool({ name: "export_standards", arguments: {} });
+  assert.deepEqual(structuredContent.items.map(({ key, item }) => [key, item]), [["command:review-pr", approved]]);
+});
+
+test("MCP get_standard delivers a Skill, Command or Agent Profile with the approved versions it links", enabled, async (t) => {
+  const api = await backend(t, { mcp: true });
+  const [member, maintainer, admin] = await Promise.all(["member", "maintainer", "admin"].map(api.signIn));
+  // Saved as drafts and never approved, so delivery lists them as not included.
+  for (const item of [rule("team/draft-only", "Not approved."), skill("draft-only")]) await read(await save(api, member, item));
+  const size = rule("team/pr-size", "Keep a pull request under 400 lines.");
+  const pr = template("pr-description");
+  const createPr = { ...skill("create-pr"), rules: ["team/pr-size", "team/draft-only"], templates: ["pr-description"] };
+  const reviewPr = { ...command("review-pr"), rules: ["team/pr-size"], templates: ["pr-description"] };
+  const reviewer = {
+    kind: "agent", id: "reviewer", rules: ["team/**"], kits: [], brief_cap: 5000, done: ["List the findings."], skip: false,
+    instructions: "Review the change.\n", skills: ["create-pr", "draft-only"], templates: ["pr-description"],
+  };
+  const saved = new Map();
+  for (const item of [size, pr, createPr, reviewPr, reviewer]) {
+    const { key, draft } = await read(await save(api, member, item));
+    saved.set(key, draft);
+  }
+  const change = await read(await submit(api, member, [...saved].map(([key, draft]) => ({ key, etag: draft.etag }))), 201);
+  await read(await review(api, maintainer, change.id, "approve"));
+  // A newer draft of a linked Rule is not what agents get.
+  await read(await save(api, member, { ...size, body: "A private draft change." }, saved.get("rule:team/pr-size").etag));
+  const { secret } = await read(await issue(api, admin), 201);
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+  const client = new Client({ name: "synthetic-test", version: "1.0.0" });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", api.url), {
+    requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+  }));
+  const get = async (key) => {
+    const response = await client.callTool({ name: "get_standard", arguments: { key } });
+    assert.ok(!response.isError, JSON.stringify(response.content));
+    return response.structuredContent;
+  };
+  const approved = [size, pr, createPr];
+  const sizeLink = { key: "rule:team/pr-size", version: 1, level: "must", body: size.body };
+  const prLink = { key: "template:pr-description", version: 1, name: pr.name, body: pr.body };
+  const base = (item) => {
+    const key = `${item.kind}:${item.id}`;
+    return { key, version: 1, digest: saved.get(key).digest, item };
+  };
+
+  const skillDetail = await get("skill:create-pr");
+  assert.deepEqual(skillDetail, {
+    ...base(createPr),
+    linked: { rules: [sizeLink], templates: [prLink], missing: ["rule:team/draft-only"] },
+    delivered: renderDelivered(createPr, approved),
+  });
+  assert.ok(skillDetail.delivered.includes(`### team/pr-size (must)\n${size.body}`), skillDetail.delivered);
+  assert.ok(!skillDetail.delivered.includes("A private draft change."));
+  assert.ok(skillDetail.delivered.endsWith("Not yet approved, so not included: rule:team/draft-only."), skillDetail.delivered);
+
+  assert.deepEqual(await get("command:review-pr"), {
+    ...base(reviewPr),
+    linked: { rules: [sizeLink], templates: [prLink], missing: [] },
+    delivered: renderDelivered(reviewPr, approved),
+  });
+  assert.deepEqual(await get("agent:reviewer"), {
+    ...base(reviewer),
+    linked: {
+      rules: [],
+      templates: [prLink],
+      skills: [{
+        key: "skill:create-pr", version: 1, name: createPr.name, description: createPr.description, body: createPr.body,
+        rules: [sizeLink], templates: [prLink],
+      }],
+      missing: ["skill:draft-only", "rule:team/draft-only"],
+    },
+    delivered: renderDelivered(reviewer, approved),
+  });
+  // A Rule keeps exactly the shape it had, at its approved version.
+  assert.deepEqual(await get("rule:team/pr-size"), base(size));
+  const blocked = await client.callTool({ name: "get_standard", arguments: { key: "skill:draft-only" } });
+  assert.equal(blocked.isError, true);
 });
 
 test("export_standards never returns drafts", enabled, async (t) => {

@@ -13,6 +13,10 @@ export const template = (id, body = "## Summary\n\n## Why\n\n## How it was teste
   kind: "template", id, name: "Pull request description", description: "The pull request description.", body,
 });
 
+export const command = (id, body = "Review pull request $ARGUMENTS and list the risks.\n") => ({
+  kind: "command", id, name: "Review a pull request", description: "Review a pull request.", body, argument_hint: "<pull request number>",
+});
+
 export function workflow(id) {
   const agent = (extra = {}) => ({ provider: "claude-code", ...extra });
   return {

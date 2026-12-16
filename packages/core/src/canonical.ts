@@ -1,5 +1,5 @@
 import { normalizeKeyword, normalizeText } from "./normalize.ts";
-import type { AuthoredItem } from "./schema.ts";
+import { linkFields, type AuthoredItem } from "./schema.ts";
 
 type Kind = AuthoredItem["kind"];
 type AuthoredFields = { [K in Kind]: readonly (keyof Extract<AuthoredItem, { kind: K }>)[] };
@@ -8,13 +8,14 @@ const fields = {
   rule: ["when", "slot", "level", "tasks", "keywords", "summary", "body"],
   stack: ["detect", "facts", "kits"],
   kit: ["name", "description", "summary", "when", "files"],
-  agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native"],
+  agent: ["instructions", "done", "default_task", "rules", "kits", "brief_cap", "skip", "native", "skills", "templates"],
   project: ["match", "mode", "config", "ungated", "stack_overrides", "log_paths", "git"],
   settings: ["brief_chars", "read_chars", "pull_chars", "compact_chars", "inject_on_read", "tasks"],
   workflow: ["name", "description", "assignment_defaults", "steps", "edges"],
   fixture: ["project", "role", "path", "stacks", "task", "expect", "absent"],
-  skill: ["name", "description", "body"],
+  skill: ["name", "description", "body", "rules", "templates"],
   template: ["name", "description", "body"],
+  command: ["name", "description", "argument_hint", "body", "rules", "templates"],
 } as const satisfies AuthoredFields;
 
 // steps[].agent.assets stays ordered on purpose: asset order is intentional.
@@ -30,7 +31,9 @@ function encode(value: unknown, kind: Kind, path: readonly string[] = []): strin
   if (Array.isArray(value)) {
     const field = path.join(".");
     const keywords = field === "keywords" || (kind === "settings" && path.length === 2 && path[0] === "tasks");
-    if (keywords || sets.has(field)) {
+    // A Skill's or Command's linked Rules are delivered in authored order, unlike an Agent Profile's rule globs.
+    const ordered = field === "rules" && (kind === "skill" || kind === "command");
+    if (keywords || (sets.has(field) && !ordered)) {
       const normalize = keywords ? normalizeKeyword : normalizeText;
       return JSON.stringify([...new Set((value as string[]).map(normalize))].sort());
     }
@@ -54,7 +57,13 @@ function encode(value: unknown, kind: Kind, path: readonly string[] = []): strin
 /** Canonical JSON of the authored fields described in docs/architecture.md. */
 export function canonicalize(item: AuthoredItem): string {
   const authored: Record<string, unknown> = { kind: item.kind, id: item.id };
-  for (const field of fields[item.kind]) authored[field] = (item as Record<string, unknown>)[field];
+  const links: readonly string[] = Object.hasOwn(linkFields, item.kind) ? linkFields[item.kind as keyof typeof linkFields] : [];
+  for (const field of fields[item.kind]) {
+    const value = (item as Record<string, unknown>)[field];
+    // Empty link lists mean no links, so items without links keep their digests.
+    if (links.includes(field) && Array.isArray(value) && value.length === 0) continue;
+    authored[field] = value;
+  }
   if (item.kind === "kit") authored.files = item.files.map(({ path, sha256 }) => ({ path, sha256 }));
   return encode(authored, item.kind);
 }

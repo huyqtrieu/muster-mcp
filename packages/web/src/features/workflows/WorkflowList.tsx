@@ -15,6 +15,8 @@ import { Failure } from "../../shared/ui/feedback.tsx";
 import { EmptyState } from "../../shared/ui/kokonut/empty-state.tsx";
 import { PageHeading } from "../../shared/ui/page-heading.tsx";
 import { Badge, Button, buttonVariants, ChoiceSelect, Skeleton } from "../../shared/ui/primitives.tsx";
+import { Line, WorkflowListSkeleton } from "../../shared/ui/skeletons.tsx";
+import { pageNotes } from "../../shared/page-notes.ts";
 import { VersionState } from "../../shared/standards/version-state.tsx";
 import { SearchField } from "../../shared/ui/search-field.tsx";
 import { reviewStatus, type ReviewStatus, type StatusFilter } from "../../shared/standards/review-status.ts";
@@ -187,7 +189,7 @@ export const WorkflowList = ({ identity, page: requestedPage, status }: { identi
 
   return <>
     <PageHeading title="Workflows" action={!firstRun && newWorkflow || undefined} />
-    <p className="page-note">Team workflows chain agent steps and review gates. This screen doesn’t start agent sessions.</p>
+    <p className="page-note">{pageNotes.workflows}</p>
     {browserDraft !== undefined && <section className="notice workflow-import" aria-labelledby={importHeading}>
       <h2 id={importHeading}>Import your browser configuration as a workflow</h2>
       <p>This browser kept “{visibleText(browserDraft)}” from the earlier Workflows screen. Importing opens it as a Plan, implement,
@@ -245,7 +247,7 @@ export const WorkflowList = ({ identity, page: requestedPage, status }: { identi
         </Button>}
       </div>
     </form>
-    {"loading" in state && !listed && <WorkflowSkeleton />}
+    {"loading" in state && !listed && <WorkflowListSkeleton />}
     {"error" in state && <Failure error={state.error} retry={reload} collection fallback="Couldn't load workflows." />}
     {listed && (shown.length === 0 ? firstRun
       ? <EmptyState title="No workflows yet." description="Start from an example, such as plan, implement and review." action={newWorkflow || undefined} />
@@ -263,28 +265,6 @@ export const WorkflowList = ({ identity, page: requestedPage, status }: { identi
     {paged.pages > 1 && <Pagination {...paged} hrefFor={(next) => links.workflowList(next, status)} />}
   </>;
 };
-
-/** Placeholder rows in the list's own frame, so the first results replace them without moving the page. */
-const WorkflowSkeleton = () => (
-  <div className="workflow-records workflow-skeleton" aria-hidden="true">
-    <div className="workflow-table-heading">
-      <span>Name</span><span>Steps</span><span>Providers</span><span className="workflow-status"><span>Approved</span><span>Draft</span></span><span>Updated</span><span />
-    </div>
-    <ul className="workflow-list">
-      {["52%", "68%", "40%"].map((width) => <li key={width} className="workflow-row">
-        <span className="workflow-name">
-          <strong className="skeleton-line"><Skeleton style={{ inlineSize: width }} /></strong>
-          <small className="skeleton-line"><Skeleton style={{ inlineSize: "8rem" }} /></small>
-        </span>
-        <span className="skeleton-line"><Skeleton style={{ inlineSize: "3rem" }} /></span>
-        <span className="workflow-providers"><Skeleton className="skeleton-badge" /></span>
-        <span className="workflow-status"><Skeleton className="skeleton-badge" /><span /></span>
-        <span className="skeleton-line"><Skeleton style={{ inlineSize: "6rem" }} /></span>
-        <span />
-      </li>)}
-    </ul>
-  </div>
-);
 
 /** Shown before the rest fold into a count, so every row keeps to one line at desktop widths. */
 const shownProviders = 2;
@@ -314,10 +294,11 @@ const WorkflowRow = ({ row, canDuplicate }: { row: Row; canDuplicate: boolean })
     </span>
     <span className="workflow-steps">
       {row.stepCount !== null ? `${row.stepCount} ${row.stepCount === 1 ? "step" : "steps"}`
-        : loading ? <span className="muted"><span aria-hidden="true">…</span><span className="sr-only">Loading details</span></span>
+        : loading ? <><Line size="3rem" /><span className="sr-only">Loading details</span></>
         : <span className="muted">Details unavailable</span>}
     </span>
-    <Providers ids={row.providerIds} />
+    {loading ? <span className="workflow-providers" aria-hidden="true"><Skeleton className="skeleton-badge" /></span>
+      : <Providers ids={row.providerIds} />}
     <span className="workflow-status">
       <VersionState approvedVersion={row.approvedVersion} draftVersion={row.draftVersion} inReview={row.inReview} />
     </span>
